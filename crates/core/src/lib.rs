@@ -2,7 +2,8 @@
 //!
 //! [`hotkey`] описывает клавиши и синтаксис комбинаций из конфига, [`input`] — единый
 //! интерфейс, за которым прячутся вызовы конкретной ОС, [`engine`] сопоставляет поток
-//! событий с правилами, [`action`] запускает действия, [`config`] читает настройки.
+//! событий с правилами, [`action`] запускает действия, [`recode`] меняет раскладку текста
+//! по таблице кодов клавиш, [`config`] читает настройки.
 
 pub mod action;
 pub mod config;
@@ -10,6 +11,7 @@ pub mod engine;
 pub mod hotkey;
 pub mod input;
 pub mod journal;
+pub mod recode;
 
 pub use config::Config;
 pub use engine::{Engine, Fire, Outcome, Rule, RuleKind};
