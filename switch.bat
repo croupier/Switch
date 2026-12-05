@@ -51,10 +51,10 @@ echo   3  записать double_hotkey
 echo   4  самопроверка: отправить комбинацию и посмотреть, видит ли её слушатель
 echo   5  открыть конфиг в Notepad++
 echo   6  открыть журнал
-echo   0  выход
+echo   0  выход (по Enter)
 echo.
 set "SEL="
-set /p "SEL=Пункт: "
+set /p "SEL=Пункт (по Enter - 0, выход): "
 if not defined SEL exit /b 0
 
 :run
@@ -92,9 +92,9 @@ goto after
 :selftest
 rem Пустой ответ = пустая строка в --selftest: программа сама возьмёт комбинацию из конфига.
 set "COMBO="
-set /p "COMBO=Комбинация (Enter - hotkey из конфига): "
+set /p "COMBO=Комбинация (по Enter - hotkey из конфига): "
 set "TIMES="
-set /p "TIMES=Сколько раз (Enter - 2): "
+set /p "TIMES=Сколько раз (по Enter - 2): "
 if not defined TIMES set "TIMES=2"
 "%EXE%" --selftest "%COMBO%" --count "%TIMES%"
 goto after
