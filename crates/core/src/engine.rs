@@ -74,6 +74,9 @@ pub struct Engine {
     held: Vec<Held>,
     ignore_injected: bool,
     last_event_ms: Option<u64>,
+    /// Выключен движок или нет. Клик по иконке в трее ставит паузу, и тогда программа ведёт себя
+    /// так, будто её не запустили: клавиши идут приложениям нетронутыми.
+    enabled: bool,
 }
 
 impl Engine {
@@ -85,11 +88,25 @@ impl Engine {
             held: Vec::new(),
             ignore_injected,
             last_event_ms: None,
+            enabled: true,
         }
     }
 
     pub fn rules(&self) -> &[Rule] {
         &self.rules
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// Включить/выключить срабатывания. При паузе состояние обнуляется сразу, чтобы клавиши,
+    /// нажатые «пока нас не было», не всплыли после включения.
+    pub fn set_enabled(&mut self, on: bool) {
+        self.enabled = on;
+        if !on {
+            self.reset();
+        }
     }
 
     pub fn on_key(&mut self, ev: KeyEvent) -> Outcome {
@@ -103,6 +120,12 @@ impl Engine {
             self.reset();
         }
         self.last_event_ms = Some(ev.at_ms);
+        if !self.enabled {
+            // Пауза: ни срабатываний, ни скрытия клавиш. Состояние чистим на каждом событии —
+            // иначе удержанная во время паузы клавиша «вспомнится» сразу после включения.
+            self.reset();
+            return Outcome::default();
+        }
         let key = ev.key;
 
         if !ev.down {
@@ -517,5 +540,46 @@ mod tests {
         let again = e.on_key(down(f12, 40));
         assert_eq!(again.fires.len(), 1);
         assert!(again.consume);
+    }
+
+    #[test]
+    fn paused_engine_fires_nothing_and_hides_nothing() {
+        // Пауза из трея: программа обязана вести себя так, будто её нет, — даже по правилу,
+        // которое в рабочем режиме прячет клавиши.
+        let mut e = engine("lctrl+shift", 1, 0, true);
+        assert!(e.is_enabled(), "по умолчанию движок включён");
+        e.set_enabled(false);
+        e.on_key(down(LCTRL, 0));
+        let out = e.on_key(down(LSHIFT, 10));
+        assert!(out.fires.is_empty(), "на паузе срабатываний нет");
+        assert!(!out.consume, "на паузе клавиши видны приложениям");
+        assert!(!e.on_key(up(LSHIFT, 20)).consume);
+        assert!(!e.on_key(up(LCTRL, 30)).consume);
+        e.set_enabled(true);
+        e.on_key(down(LCTRL, 40));
+        assert_eq!(
+            e.on_key(down(LSHIFT, 50)).fires.len(),
+            1,
+            "после включения то же правило снова работает"
+        );
+    }
+
+    #[test]
+    fn press_during_pause_is_forgotten_after_resume() {
+        // Ctrl физически удержан через всю паузу. Движуру об этом неизвестно — он забыл нажатие,
+        // значит комбинация не замкнётся без нового «вниз» для Ctrl. Так честнее, чем считать
+        // удержанной клавишу, нажатую «когда нас не было».
+        let mut e = engine("lctrl+shift", 1, 0, false);
+        e.on_key(down(LCTRL, 0));
+        e.set_enabled(false);
+        assert!(e.on_key(down(LALT, 10)).fires.is_empty());
+        e.set_enabled(true);
+        assert!(
+            e.on_key(down(LSHIFT, 20)).fires.is_empty(),
+            "ctrl, нажатый до паузы, после включения не вспоминается"
+        );
+        e.on_key(up(LSHIFT, 25));
+        e.on_key(down(LCTRL, 30));
+        assert_eq!(e.on_key(down(LSHIFT, 40)).fires.len(), 1);
     }
 }
