@@ -56,10 +56,19 @@ struct Armed {
     keys: Vec<PhysicalKey>,
 }
 
+/// Удерживаемая сейчас клавиша и признак того, что её нажатие уже решено спрятать.
+/// Флаг нужен, чтобы скрыть и отпускание: приложение, увидев «отпустили» без «нажали»,
+/// осталось бы с несогласованным состоянием модификатора.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Held {
+    key: PhysicalKey,
+    hidden: bool,
+}
+
 pub struct Engine {
     rules: Vec<Rule>,
     armed: Vec<Option<Armed>>,
-    held: Vec<(PhysicalKey, bool)>,
+    held: Vec<Held>,
     ignore_injected: bool,
     last_event_ms: Option<u64>,
 }
@@ -94,20 +103,25 @@ impl Engine {
         let key = ev.key;
 
         if !ev.down {
-            self.held.retain(|(h, _)| *h != key);
-            return Outcome::default();
+            // Отпускаем: если нажатие этой клавиши спрятали, спрячем и отпускание.
+            let hidden = self.held.iter().any(|h| h.key == key && h.hidden);
+            self.held.retain(|h| h.key != key);
+            return Outcome {
+                fires: Vec::new(),
+                consume: hidden,
+            };
         }
 
-        if let Some(pos) = self.held.iter().position(|(h, _)| *h == key) {
+        if let Some(pos) = self.held.iter().position(|h| h.key == key) {
             // Автоповтор удерживаемой клавиши: не новое нажатие, только сохраняем consume.
-            let consume = self.held[pos].1;
+            let consume = self.held[pos].hidden;
             return Outcome {
                 fires: Vec::new(),
                 consume,
             };
         }
 
-        self.held.push((key, false));
+        self.held.push(Held { key, hidden: false });
 
         // Любое постороннее нажатие сбрасывает взведённые двойные правила.
         for (i, rule) in self.rules.iter().enumerate() {
@@ -116,7 +130,7 @@ impl Engine {
             }
         }
 
-        let pressed = self.held.iter().map(|(h, _)| *h).collect::<Vec<_>>();
+        let pressed = self.held.iter().map(|h| h.key).collect::<Vec<_>>();
         let mut out = Outcome::default();
         for (i, rule) in self.rules.iter().enumerate() {
             if !rule.spec.completes(&pressed, key) {
@@ -154,8 +168,8 @@ impl Engine {
             if let Some(fire) = fire {
                 if rule.consume {
                     out.consume = true;
-                    if let Some(slot) = self.held.iter_mut().find(|(h, _)| *h == key) {
-                        slot.1 = true;
+                    if let Some(slot) = self.held.iter_mut().find(|h| h.key == key) {
+                        slot.hidden = true;
                     }
                 }
                 out.fires.push(fire);
@@ -435,6 +449,46 @@ mod tests {
     }
 
     #[test]
+    fn hidden_combo_key_hides_its_release_too() {
+        // Комбинация ctrl+shift со «спрятать»: скрыть надо и замыкающую клавишу, и её
+        // отпускание, иначе приложение получит «shift отпущен», которого оно не видело.
+        let mut e = engine("lctrl+shift", 1, 0, true);
+        assert!(!e.on_key(down(LCTRL, 0)).consume, "обычная клавиша видна");
+        let out = e.on_key(down(LSHIFT, 10));
+        assert_eq!(out.fires.len(), 1);
+        assert!(out.consume);
+        assert!(e.on_key(down(LSHIFT, 20)).consume, "автоповтор скрыт");
+        assert!(e.on_key(up(LSHIFT, 30)).consume);
+        assert!(!e.on_key(up(LCTRL, 40)).consume, "ctrl не прятался");
+    }
+
+    #[test]
+    fn double_tap_hides_only_the_firing_press() {
+        // Первое нажатие двойной комбинации спрятать нельзя: в момент него ещё неизвестно,
+        // будет ли второе. Одиночный Shift приложения не интересует, теряется ничего.
+        let mut e = engine("shift", 2, 350, true);
+        assert!(
+            !e.on_key(down(LSHIFT, 0)).consume,
+            "первое нажатие только взводит"
+        );
+        assert!(!e.on_key(up(LSHIFT, 10)).consume);
+        let out = e.on_key(down(LSHIFT, 100));
+        assert_eq!(out.fires.len(), 1);
+        assert!(out.consume, "второе нажатие спрятано");
+        assert!(e.on_key(up(LSHIFT, 110)).consume, "и спрятанное отпускание");
+    }
+
+    #[test]
+    fn consume_off_keeps_everything_visible() {
+        let mut e = engine("lctrl+shift", 1, 0, false);
+        e.on_key(down(LCTRL, 0));
+        let out = e.on_key(down(LSHIFT, 10));
+        assert_eq!(out.fires.len(), 1);
+        assert!(!out.consume);
+        assert!(!e.on_key(up(LSHIFT, 20)).consume);
+    }
+
+    #[test]
     fn consume_follows_rule_and_survives_auto_repeat() {
         let mut e = engine("lctrl+lalt+f12", 1, 0, true);
         let f12 = PhysicalKey {
@@ -451,6 +505,14 @@ mod tests {
             "автоповтор скрытой клавиши тоже скрыт"
         );
         assert!(!e.on_key(down(LALT, 25)).consume);
-        assert!(!e.on_key(up(f12, 30)).consume);
+        assert!(
+            e.on_key(up(f12, 30)).consume,
+            "скрытое нажатие обязано скрыть и своё отпускание"
+        );
+        // Клавиша «забыта» после отпускания, поэтому следующее нажатие при всё ещё удержанных
+        // Ctrl+Alt — это новое замыкание, и оно снова спрятано.
+        let again = e.on_key(down(f12, 40));
+        assert_eq!(again.fires.len(), 1);
+        assert!(again.consume);
     }
 }
