@@ -48,6 +48,9 @@ struct Options {
     /// Спрятать срабатывание от приложений поверх конфига: полезно, когда в файле стоит
     /// `consume_hotkey: false`, а проверить перехват нужно без правки настроек.
     consume: bool,
+    /// Сигнал работающему слушателю: `reload` или `takeover`. Отдельный режим — сам ничего не
+    /// слушает и не пишет конфиг, только стучится в чужое окно.
+    signal: Option<String>,
     count: u8,
     gap_ms: u64,
     hold_ms: u64,
@@ -68,6 +71,7 @@ impl Default for Options {
             send: None,
             selftest: None,
             record: None,
+            signal: None,
             spy: false,
             spy_ms: 0,
             consume: false,
@@ -122,6 +126,21 @@ pub fn main() -> ExitCode {
         println!("{}", config::log_path(opts.config.as_deref()).display());
         return ExitCode::SUCCESS;
     }
+    // --signal reload|takeover: постучаться в окно работающего слушателя и выйти. Режиму
+    // записи комбинации он нужен автоматически, человеку — как способ применить конфиг, не трогая
+    // иконку в трее.
+    if let Some(name) = &opts.signal {
+        return match send_signal(name) {
+            Ok(text) => {
+                println!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("switch: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     // --init: готовит файл со значениями по умолчанию и печатает путь к нему. Один запуск,
     // который можно вставить в скрипт: после него конфиг точно существует.
     if opts.init {
@@ -167,6 +186,35 @@ pub fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+/// Расшифровать имя сигнала из командной строки и послать его слушателю.
+///
+/// Ошибку возвращаем текстом: режим `--signal` вызывается из скрипта, и человеку нужно видеть,
+/// почему конфиг не применился — слушатель не запущен, имя не угадано, окно не нашлось.
+#[cfg(windows)]
+fn send_signal(name: &str) -> Result<String, String> {
+    let signal = match name.to_ascii_lowercase().as_str() {
+        "reload" => switch_win::ipc::Signal::Reload,
+        "takeover" => switch_win::ipc::Signal::Takeover,
+        other => {
+            return Err(format!(
+                "--signal: ждали reload или takeover, получено {other:?}"
+            ));
+        }
+    };
+    switch_win::ipc::post(signal).map(|()| {
+        format!(
+            "сигнал {name} отправлен слушателю (pid {})",
+            std::process::id()
+        )
+    })
+}
+
+#[cfg(not(windows))]
+fn send_signal(name: &str) -> Result<String, String> {
+    let _ = name;
+    Err("сигналы работающему слушателю пока умеет отправлять только Windows".into())
 }
 
 fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<(), String> {
@@ -305,6 +353,13 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     #[cfg(windows)]
     if opts.selftest.is_none() {
         tray::spawn(Arc::clone(journal), Arc::clone(&engine));
+        // Приёмник сигналов — там же, где и всё остальное, что видно без окна: режим записи
+        // комбинации после сохранения конфига стучится именно сюда, и слушателю не нужно умирать,
+        // чтобы применить настройку. Пока только пишем в журнал: применение — следующий шаг.
+        let journal = Arc::clone(journal);
+        switch_win::ipc::spawn(move |signal, from| {
+            journal.line(&format!("ipc: пришёл сигнал {signal:?} от pid {from}"));
+        });
     }
     // Обработчик вызывается из потока хука, поэтому движок и отправка событий в рабочий поток
     // спрятаны за `Arc<Mutex<..>>`. Возвращаемое `Control` говорит хуку, что делать с нажатием.
@@ -1094,6 +1149,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
             "setwordhotkey" => opts.record = Some(RuleKind::WordHotkey),
             "setdoublehotkey" => opts.record = Some(RuleKind::DoubleHotkey),
             "spykeys" | "spy" => opts.spy = true,
+            "signal" => opts.signal = Some(value(&arg)?),
             "spyms" => opts.spy_ms = number(&arg, value(&arg)?)?,
             "consume" => opts.consume = true,
             // Имя ключа не подбираем: человек увидит ровно то, что набрал.
@@ -1121,6 +1177,18 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
     if opts.spy_ms > 0 && !opts.spy {
         return Err("--spy-ms работает только вместе с --spy-keys".into());
     }
+    // --signal — один удар в чужое окно: ни слушать, ни писать, ни отправять в этом запуске
+    // нечего, а молча проигнорированный второй ключ выглядел бы как выполненное действие.
+    if opts.signal.is_some()
+        && (opts.send.is_some()
+            || opts.selftest.is_some()
+            || opts.record.is_some()
+            || opts.spy
+            || opts.consume
+            || opts.init)
+    {
+        return Err("--signal не совмещается ни с одним другим действием".into());
+    }
     Ok(opts)
 }
 
@@ -1133,6 +1201,8 @@ switch — переключатель раскладки, этап 1 (горяч
   switch --set-hotkey                      записать одинарную комбинацию и сохранить в конфиг
   switch --set-word-hotkey                 записать комбинацию перекодировки последнего слова
   switch --set-double-hotkey               записать клавишу для двойного нажатия
+  switch --signal reload                   сказать работающему слушателю перечитать конфиг
+  switch --signal takeover                 попросить работающий слушатель штатно выгрузиться
   switch --send \"ctrl+shift\" [--count 2]     отправить комбинацию в систему (проверка)
   switch --selftest \"rctrl\" --count 2        слушать и сразу отправить самому себе
   switch --selftest \"\"                       то же, но с комбинацией из конфига
@@ -1245,6 +1315,30 @@ mod tests {
             flags(&["--set-double-hotkey"]).record,
             Some(RuleKind::DoubleHotkey)
         );
+    }
+
+    #[test]
+    fn signal_takes_a_name_and_nothing_else() {
+        // Имя сигнала человек набирает руками, поэтому ключ обязан сохранить его как есть и
+        // потребовать значение.
+        assert_eq!(
+            flags(&["--signal", "reload"]).signal.as_deref(),
+            Some("reload")
+        );
+        let err = parse_args(["--signal"].iter().map(|s| s.to_string()))
+            .err()
+            .expect("--signal без значения — ошибка");
+        assert!(err.contains("--signal"), "{err}");
+        // Совместить сигнал с любым действием — значит получить запуск, который сделал половину
+        // и отчитался как целиком.
+        let err = parse_args(
+            ["--signal", "reload", "--set-hotkey"]
+                .iter()
+                .map(|s| s.to_string()),
+        )
+        .err()
+        .expect("сигнал с записью хоткея обязан отклоняться");
+        assert!(err.contains("--signal"), "{err}");
     }
 
     #[test]

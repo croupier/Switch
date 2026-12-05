@@ -6,6 +6,7 @@ pub mod focus;
 pub mod hook;
 pub mod inject;
 pub mod instance;
+pub mod ipc;
 pub mod vk;
 pub mod window;
 

@@ -1,0 +1,220 @@
+//! Односторонний сигнал «в работающий слушатель» из другой копии программы.
+//!
+//! Зачем нужен. Конфиг читается один раз при старте, а записать его может отдельный запуск той же
+//! программы: `switch.exe --set-hotkey`, `--set-double-hotkey`, позже — окно настроек. Без сигнала
+//! человеку приходится самому искать иконку в трее и перезапускать слушателя, а это ровно то, что
+//! раздражает в аналогах. Второй случай — запуск нового экземпляра: прежний обязан штатно
+//! выгрузиться, иначе мьютекс слушателя (`instance`) не отдаст имя, а force-kill оставит журнал
+//! недописанным.
+//!
+//! Почему message-only окно, а не именованное событие. Событие (`SetEvent`/`WaitForSingleObject`)
+//! глобально на сессию: его услышит любой слушатель, а не тот, кому писали, и передать по нему
+//! ничего нельзя. Окно адресуется конкретно: класс `QEX.Switch.listener` в системе ровно у одного
+//! слушателя (второй не запускается тем же мьютексом), а `lParam` везёт pid отправителя — с ним в
+//! журнале видно, кто именно дёрнул конфиг.
+//!
+//! Почему не `ReadDirectoryChangesW`. Наблюдение за папкой поймало бы и ручную правку в редакторе,
+//! но это не сигнал от нашей утилиты: редакторы пишут файл по несколько раз, нужен дебаунс, и
+//! «сохранили случайно» от «сохранили осознанно» не отличить.
+//!
+//! Идентификаторы сообщений берём через `RegisterWindowMessageW`, а не выдумываем `WM_APP+n`:
+//! система выдаёт один и тот же id всем процессам, зарегистрировавшим одинаковую строку, поэтому
+//! отправителю не нужно знать ничего о получателе, а чужое окно наше сообщение проигнорирует.
+
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::thread;
+
+use windows::Win32::Foundation::{
+    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW, GetMessageW,
+    HWND_MESSAGE, MSG, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
+    TranslateMessage, WM_DESTROY, WNDCLASSW,
+};
+use windows::core::PCWSTR;
+
+/// Класс окна слушателя. Имя — единственное, чем нас находят в другой копии программы, поэтому
+/// менять его можно только вместе со всеми собранными сборками.
+const CLASS: &str = "QEX.Switch.listener";
+
+/// Что именно просим сделать у работающего слушателя.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Signal {
+    /// Конфиг перезаписан нашей же утилитой — перечитать и пересобрать правила.
+    Reload,
+    /// Запустилась новая копия: прежняя обязана штатно выйти и освободить имя слушателя.
+    Takeover,
+}
+
+impl Signal {
+    /// Строка для `RegisterWindowMessageW`. Префикс `QEX.` — чтобы не пересечься с чужими
+    /// зарегистрированными сообщениями.
+    fn name(self) -> &'static str {
+        match self {
+            Signal::Reload => "QEX.Switch.reload",
+            Signal::Takeover => "QEX.Switch.takeover",
+        }
+    }
+
+    /// Id сообщения в этом процессе. `RegisterWindowMessageW` идемпотентна: повторный вызов с той
+    /// же строкой вернёт тот же id, так что звать её можно и в отправителе, и в обработчике.
+    pub fn message_id(self) -> u32 {
+        let wide: Vec<u16> = self
+            .name()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        // SAFETY: буфер живёт до конца вызова, строка ASCII-совместима и оканчивается нулём.
+        unsafe { RegisterWindowMessageW(PCWSTR(wide.as_ptr())) }
+    }
+}
+
+/// Обработчик сигналов. Как и в `hook`, оконная процедура обязана быть свободной функцией, поэтому
+/// замыкание лежит в статике: ставит его [`spawn`], вызывает — та же нить, что крутит цикл сообщений.
+///
+/// Второй аргумент — pid процесса, приславшего сигнал (он приходит в `lParam`). Без него в журнале
+/// две перезагрузки конфига выглядят одинаково, а понять, кто именно их устроил, нужно.
+type Handler = Arc<dyn Fn(Signal, u32) + Send + Sync + 'static>;
+
+static HANDLER: Mutex<Option<Handler>> = Mutex::new(None);
+
+/// Держим id, чтобы в процедуре не звать `RegisterWindowMessageW` на каждое сообщение.
+static IDS: Mutex<Option<(u32, u32)>> = Mutex::new(None);
+
+/// Запустить приёмник сигналов. Вызывать один раз на процесс: окно с таким классом в системе
+/// должно быть одно, иначе отправитель будет postить в первое попавшееся.
+///
+/// Поток демонический: `JoinHandle` выбрасывается, окно живёт, пока жив процесс. Терять его
+/// незачем — слушатель один, и второй spawn означал бы второй слушатель.
+pub fn spawn(on_signal: impl Fn(Signal, u32) + Send + Sync + 'static) {
+    let handler: Handler = Arc::new(on_signal);
+    *HANDLER.lock().expect("handler lock poisoned") = Some(handler);
+    if thread::Builder::new()
+        .name("switch-ipc".into())
+        .spawn(run)
+        .is_err()
+    {
+        // Нить не поднялась — значит человек получит только ручное перезагружение конфига.
+        // Причина уже в статике не нужна: журнал пишет вызывающий.
+        *HANDLER.lock().expect("handler lock poisoned") = None;
+    }
+}
+
+/// Поставить окно и крутить его цикл сообщений, пока поток не попросят закрыть.
+fn run() {
+    let ids = (Signal::Reload.message_id(), Signal::Takeover.message_id());
+    *IDS.lock().expect("ids lock poisoned") = Some(ids);
+
+    let Ok(module) = (unsafe { GetModuleHandleW(None) }) else {
+        return;
+    };
+    let wide: Vec<u16> = CLASS.encode_utf16().chain(std::iter::once(0)).collect();
+    let class = WNDCLASSW {
+        lpfnWndProc: Some(wnd_proc),
+        hInstance: module.into(),
+        lpszClassName: PCWSTR(wide.as_ptr()),
+        ..Default::default()
+    };
+    // Нулевой код — класс уже зарегистрирован этим процессом: повторный spawn. Окно всё равно
+    // нужно создать, поэтому отличаем «уже есть» от настоящей ошибки по последнему коду.
+    if unsafe { RegisterClassW(&class) } == 0
+        && unsafe { GetLastError() } != ERROR_CLASS_ALREADY_EXISTS
+    {
+        return;
+    }
+
+    // HWND_MESSAGE — окно без родителя: невидимое, без пункта в панели и без алт-таба, живёт
+    // только для перекидывания сообщений.
+    let Ok(hwnd) = (unsafe {
+        CreateWindowExW(
+            Default::default(),
+            PCWSTR(wide.as_ptr()),
+            PCWSTR(wide.as_ptr()),
+            Default::default(),
+            0,
+            0,
+            0,
+            0,
+            Some(HWND_MESSAGE),
+            None,
+            Some(module.into()),
+            None,
+        )
+    }) else {
+        return;
+    };
+
+    let mut msg = MSG::default();
+    // Возврат <= 0 — WM_QUIT: его постит себе же поток в обработчике WM_DESTROY. Поток демонический,
+    // поэтому судьба цикла ничего не решает для процесса.
+    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
+        unsafe {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    unsafe {
+        let _ = DestroyWindow(hwnd);
+    }
+}
+
+unsafe extern "system" fn wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let known = IDS.lock().ok().and_then(|g| *g);
+    if let Some((reload, takeover)) = known
+        && (msg == reload || msg == takeover)
+    {
+        let signal = if msg == reload {
+            Signal::Reload
+        } else {
+            Signal::Takeover
+        };
+        let handler = HANDLER.lock().map(|g| g.clone()).ok().flatten();
+        if let Some(handler) = handler {
+            // pid отправителя передаёт `post` через lParam. Ноль означает, что стукнул не наш
+            // CLI: зарегистрировать то же имя сообщения может любая программа, и в журнале это
+            // будет видно по pid 0.
+            handler(signal, lparam.0.max(0) as u32);
+        }
+        return LRESULT(0);
+    }
+    if msg == WM_DESTROY {
+        unsafe { PostQuitMessage(0) };
+        return LRESULT(0);
+    }
+    // SAFETY: всё остальное отдаём стандартной процедуре — иначе окно не получит WM_QUIT.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+/// Послать сигнал работающему слушателю. Ошибку возвращаем текстом: вызывающий — CLI, ему нужно
+/// напечатать человеку, почему ничего не применилось.
+pub fn post(signal: Signal) -> Result<(), String> {
+    let wide: Vec<u16> = CLASS.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: строки UTF-16 с нулём на конце, указатели живы до конца вызова.
+    let Ok(hwnd) = (unsafe { FindWindowExW(None, None, PCWSTR(wide.as_ptr()), PCWSTR::null()) })
+    else {
+        return Err(format!(
+            "слушатель не найден по классу {CLASS}: значит он не запущен (или запущен из другой \
+             учётной записи)"
+        ));
+    };
+    // pid отправителя в lParam — чтобы в журнале слушателя было видно, кто дёрнул конфиг.
+    let from = std::process::id() as usize;
+    // SAFETY: PostMessageW только кладёт сообщение в очередь чужого потока.
+    unsafe {
+        PostMessageW(
+            Some(hwnd),
+            signal.message_id(),
+            WPARAM(0),
+            LPARAM(from as isize),
+        )
+    }
+    .map_err(|e| format!("PostMessageW: {e}"))
+}
