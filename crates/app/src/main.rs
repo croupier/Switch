@@ -1,5 +1,9 @@
 //! switch: слушает горячие клавиши и запускает действие по срабатыванию.
 
+// Модуль = отдельный файл той же программы. Здесь он отвечает за консольную запись комбинации.
+mod record;
+
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -11,13 +15,18 @@ use switch_core::action::{self, ActionError, ResolvedAction};
 use switch_core::config::{self, Action as ActionConfig, Config, LoadedConfig};
 use switch_core::engine::{Engine, Fire, RuleKind};
 use switch_core::hotkey::{PhysicalKey, Side, Spec, Token};
-use switch_core::input::{BackendError, EventHandler, InputBackend, KeyEvent};
+// `Control` — ответ обработчика на каждое событие: пропустить клавишу, спрятать её от
+// приложений или завершить подписку. Раньше обработчик возвращал `bool` («спрятать?»), и для
+// записи хоткея этого не хватало: поток нужно уметь останавливать по времени, а не по клавише.
+use switch_core::input::{BackendError, Control, EventHandler, InputBackend, KeyEvent};
 use switch_core::journal::Journal;
 
 struct Options {
     config: Option<PathBuf>,
     send: Option<String>,
     selftest: Option<String>,
+    /// Какое поле конфига записать интерактивно: `hotkey` или `double_hotkey`.
+    record: Option<RuleKind>,
     count: u8,
     gap_ms: u64,
     hold_ms: u64,
@@ -32,6 +41,7 @@ impl Default for Options {
             config: None,
             send: None,
             selftest: None,
+            record: None,
             count: 1,
             gap_ms: 120,
             hold_ms: 40,
@@ -96,6 +106,24 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         eprintln!("switch: журнал пишется только в консоль (файл недоступен)");
     }
 
+    // Режим записи комбинации — самостоятельная ветка: правила могут быть пустыми или битыми,
+    // именно поэтому мы сюда пришли, а слушать клавиатуру «в бою» ещё не обязаны.
+    if let Some(kind) = opts.record {
+        return record_and_save(loaded, journal, kind);
+    }
+
+    // --send только отправляет комбинацию: её должен поймать другой запущенный switch.
+    // Правила и действия для этого не нужны — иначе проверить клавишу нельзя, пока в конфиге
+    // опечатка (её как раз и хотят найти этим запуском).
+    if opts.selftest.is_none()
+        && let Some(spec_raw) = &opts.send
+    {
+        let spec = Spec::parse(spec_raw).map_err(|e| e.to_string())?;
+        return start_injector(Arc::clone(journal), spec, opts, false)
+            .join()
+            .map_err(|_| "отправка прервана".into());
+    }
+
     let rules = loaded.config.rules().map_err(|e| e.to_string())?;
     if rules.is_empty() {
         return Err("нет ни одного правила: задайте hotkey или double_hotkey в конфиге".into());
@@ -131,15 +159,7 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         ));
     }
 
-    // --send только отправляет комбинацию: её должен поймать другой запущенный switch.
-    if let Some(spec_raw) = &opts.send
-        && opts.selftest.is_none()
-    {
-        let spec = Spec::parse(spec_raw).map_err(|e| e.to_string())?;
-        return start_injector(Arc::clone(journal), spec, opts, false)
-            .join()
-            .map_err(|_| "отправка прервана".into());
-    }
+    // --selftest слушает и тут же отправляет комбинацию себе: без правил и действий смысл теряется.
     if let Some(spec_raw) = &opts.selftest {
         let spec = Spec::parse(spec_raw).map_err(|e| e.to_string())?;
         start_injector(Arc::clone(journal), spec, opts, true);
@@ -150,17 +170,28 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         rules,
         loaded.config.ignore_injected,
     )));
-    let handler: EventHandler = Arc::new(std::sync::Mutex::new(move |ev: KeyEvent| -> bool {
+    // Обработчик вызывается из потока хука, поэтому движок и отправка событий в рабочий поток
+    // спрятаны за `Arc<Mutex<..>>`. Возвращаемое `Control` говорит хуку, что делать с нажатием.
+    let handler: EventHandler = Arc::new(std::sync::Mutex::new(move |ev: KeyEvent| -> Control {
         let mut guard = match engine.lock() {
             Ok(guard) => guard,
-            Err(_) => return false,
+            // Если замок «отравлен» паникой другого потока, правильнее пустить клавишу дальше,
+            // чем навсегда перекрыть пользователю ввод.
+            Err(_) => return Control::Pass,
         };
         let out = guard.on_key(ev);
+        // Освобождаем замок до запуска действия: `deliver` работает в своём потоке и тоже
+        // пишет в журнал.
         drop(guard);
         for fire in out.fires {
             let _ = tx.send(fire);
         }
-        out.consume
+        if out.consume {
+            // Конфиг просит спрятать срабатывание: приложения его не увидят.
+            Control::Consume
+        } else {
+            Control::Pass
+        }
     }));
 
     journal.line("listen: ожидание клавиш (Ctrl+C останавливает)");
@@ -216,6 +247,137 @@ fn deliver(journal: &Journal, actions: &Actions, fire: Fire) {
         )),
         Err(err) => journal.line(&format!("action error: {err}")),
     }
+}
+
+/// --set-hotkey / --set-double-hotkey: спросить комбинацию с клавиатуры и записать её в конфиг.
+///
+/// Порядок «показать текущее → записать → показать → спросить → сохранить» важен: пользователь
+/// видит, что именно программа поняла, и только потом разрешает ей трогать файл.
+fn record_and_save(
+    loaded: &LoadedConfig,
+    journal: &Arc<Journal>,
+    kind: RuleKind,
+) -> Result<(), String> {
+    let field = kind.as_str();
+    let current = match kind {
+        RuleKind::Hotkey => &loaded.config.hotkey,
+        RuleKind::DoubleHotkey => &loaded.config.double_hotkey,
+    };
+    println!("switch: запись правила {field} в {}", loaded.path.display());
+    // Текущее значение показываем так, как его понимает программа: «ctrl+shit» — опечатка, и
+    // лучше увидеть её до записи, чем после.
+    match Spec::parse(current) {
+        Ok(spec) => println!("сейчас: {} (в файле {current:?})", spec.display()),
+        Err(err) => println!("сейчас: {current:?} — {err}"),
+    }
+    println!("{}", prompt_for(kind));
+    println!("Esc отменяет, Ctrl+C прерывает: в обоих случаях файл остаётся как был.");
+
+    let mut backend = make_backend().map_err(|e| e.to_string())?;
+    // `as_mut()` даёт `&mut dyn InputBackend` из `Box<dyn InputBackend>` — функция-обёртка
+    // `stop_listen` спрячет платформенную специфику (см. ниже).
+    let recorded = record::record(backend.as_mut(), stop_listen);
+    let spec = match recorded {
+        record::Recorded::Done(spec) => spec,
+        record::Recorded::Cancelled => {
+            println!("отменено, файл не изменён");
+            return Ok(());
+        }
+        record::Recorded::TimedOut => {
+            println!("нажатий не было, файл не изменён");
+            return Ok(());
+        }
+        record::Recorded::Failed(err) => return Err(err),
+    };
+
+    // Строку собрали мы сами, но писать в конфиг то, что не сможем прочитать обратно, нельзя.
+    let parsed = Spec::parse(&spec)
+        .map_err(|e| format!("внутренняя ошибка: записанная комбинация {spec} не читается: {e}"))?;
+    if matches!(kind, RuleKind::Hotkey)
+        && let Some(hint) = record::hint(&spec)
+    {
+        println!("предупреждение: {hint}");
+    }
+    if matches!(kind, RuleKind::DoubleHotkey) && parsed.tokens.len() > 1 {
+        println!(
+            "предупреждение: двойное нажатие из {0} клавиш придётся два раза подряд удерживать \
+             синхронно — надёжнее одна клавиша",
+            parsed.tokens.len()
+        );
+    }
+    if !ask_save(field, &spec) {
+        println!("отменено, файл не изменён");
+        return Ok(());
+    }
+
+    config::set_hotkey(&loaded.path, kind, &spec).map_err(|e| e.to_string())?;
+    journal.line(&format!(
+        "config: {field} = {spec} ({} записано)",
+        loaded.path.display()
+    ));
+    println!("сохранено: {field} = {spec}");
+    // Значение читается один раз при старте, поэтому запущенный слушатель его ещё не знает.
+    println!(
+        "чтобы новое значение заработало, перезапустите switch (или выполните команду перезапуска, \
+         если он в автозапуске)"
+    );
+
+    // Перечитываем файл и показываем те же предупреждения, которые услышит слушатель при старте
+    // (например, пересечение `hotkey` и `double_hotkey`).
+    match config::load(Some(&loaded.path)) {
+        Ok(reloaded) => {
+            for warning in &reloaded.warnings {
+                println!("предупреждение: {warning}");
+                journal.line(&format!("warning: {warning}"));
+            }
+        }
+        Err(err) => println!("предупреждение: не удалось перечитать конфиг: {err}"),
+    }
+    Ok(())
+}
+
+fn prompt_for(kind: RuleKind) -> &'static str {
+    match kind {
+        RuleKind::Hotkey => {
+            "Нажмите комбинацию целиком: зажмите первую клавишу, затем остальные, и отпустите всё."
+        }
+        RuleKind::DoubleHotkey => {
+            "Нажмите один раз ту клавишу, которую будете двойным нажатием переключать раскладку."
+        }
+    }
+}
+
+/// Спрашивает подтверждение. Пустой ответ — «нет»: случайный Enter не должен менять конфиг.
+fn ask_save(field: &str, spec: &str) -> bool {
+    let stdin = io::stdin();
+    loop {
+        // `print!` не переводит строку и буферизуется, поэтому flush обязателен — иначе
+        // приглашение останется в буфере и человек его не увидит.
+        print!("Сохранить {field} = {spec}? [y/д — да, n/нет — оставить как было] ");
+        let _ = io::stdout().flush();
+        let mut line = String::new();
+        // read_line возвращает Ok(0) на конце потока (Ctrl+Z в Windows, Ctrl+D в Unix) — «нет».
+        match stdin.read_line(&mut line) {
+            Ok(0) | Err(_) => return false,
+            Ok(_) => {}
+        }
+        // Считаем ответ по нормализованной строке: регистр и пробелы не должны запутать.
+        match line.trim().to_lowercase().as_str() {
+            "y" | "yes" | "д" | "да" | "н" => return true,
+            "" | "n" | "no" | "т" | "нет" => return false,
+            other => println!("не понял {other:?} — ответьте y или n"),
+        }
+    }
+}
+
+/// Просит активный слушатель клавиатуры завершиться.
+///
+/// Обёртка нужна, чтобы остальной код не знал про Windows: сам вызов прячется за `cfg`, и на
+/// платформах без реализации запись просто не сможет дождаться события (этап macOS/Linux
+/// подставит сюда свой механизм).
+fn stop_listen() {
+    #[cfg(windows)]
+    switch_win::stop_listen();
 }
 
 fn prepare_actions(config: &Config, dir: &Path) -> Result<Actions, ActionError> {
@@ -317,9 +479,22 @@ fn resolve(base: &Path, path: &str) -> PathBuf {
     if p.is_absolute() { p } else { base.join(p) }
 }
 
+/// Ключ приводится к «сплюснутой» форме: остаются только буквы и цифры в нижнем регистре.
+/// Так `--set-hotkey`, `--setHotKey` и `--Set_HotKey` — один и тот же ключ, и опечатка в
+/// регистре не превращается в «неизвестный аргумент».
+fn flag_key(arg: &str) -> String {
+    arg.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
     let mut opts = Options::default();
+    // `while let Some(arg) = args.next()` вместо `for`: ключам нужны следующие за ними значения,
+    // и итератор позволяет забрать их вручную.
     while let Some(arg) = args.next() {
+        // Замыкания-помощники читают следующее значение; имя в сообщении — то, что набрал человек.
         let mut value = |name: &str| -> Result<String, String> {
             args.next()
                 .ok_or_else(|| format!("{name} требует значение"))
@@ -328,18 +503,30 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
             raw.parse()
                 .map_err(|_| format!("{name}: нужно целое число"))
         };
-        match arg.as_str() {
-            "--config" => opts.config = Some(PathBuf::from(value("--config")?)),
-            "--send" => opts.send = Some(value("--send")?),
-            "--selftest" => opts.selftest = Some(value("--selftest")?),
-            "--count" => opts.count = number("--count", value("--count")?)? as u8,
-            "--gap-ms" => opts.gap_ms = number("--gap-ms", value("--gap-ms")?)?,
-            "--hold-ms" => opts.hold_ms = number("--hold-ms", value("--hold-ms")?)?,
-            "--linger-ms" => opts.linger_ms = number("--linger-ms", value("--linger-ms")?)?,
-            "--print-config" => opts.print_config = true,
-            "--help" | "-h" => opts.help = true,
-            other => return Err(format!("неизвестный аргумент {other:?}")),
+        // Аргумент без прочерка — не ключ: иначе `switch config.json` молча съел бы файл.
+        if !arg.starts_with('-') {
+            return Err(format!("ожидался ключ вида --help, получено {arg:?}"));
         }
+        match flag_key(&arg).as_str() {
+            "config" => opts.config = Some(PathBuf::from(value(&arg)?)),
+            "send" => opts.send = Some(value(&arg)?),
+            "selftest" => opts.selftest = Some(value(&arg)?),
+            "count" => opts.count = number(&arg, value(&arg)?)? as u8,
+            "gapms" => opts.gap_ms = number(&arg, value(&arg)?)?,
+            "holdms" => opts.hold_ms = number(&arg, value(&arg)?)?,
+            "lingerms" => opts.linger_ms = number(&arg, value(&arg)?)?,
+            "printconfig" => opts.print_config = true,
+            "help" | "h" => opts.help = true,
+            "sethotkey" => opts.record = Some(RuleKind::Hotkey),
+            "setdoublehotkey" => opts.record = Some(RuleKind::DoubleHotkey),
+            // Имя ключа не подбираем: человек увидит ровно то, что набрал.
+            _ => return Err(format!("неизвестный аргумент {arg:?}")),
+        }
+    }
+    // Запись комбинации сама слушает клавиатуру, поэтому не совмещается с отправкой и
+    // самопроверкой: иначе непонятно, чьи нажатия записывать.
+    if opts.record.is_some() && (opts.send.is_some() || opts.selftest.is_some()) {
+        return Err("--set-hotkey/--set-double-hotkey не совмещаются с --send и --selftest".into());
     }
     Ok(opts)
 }
@@ -350,13 +537,21 @@ switch — переключатель раскладки, этап 1 (горяч
 
 Использование:
   switch [--config <файл>]                 слушать клавиши
+  switch --set-hotkey                      записать одинарную комбинацию и сохранить в конфиг
+  switch --set-double-hotkey               записать клавишу для двойного нажатия
   switch --send \"ctrl+shift\" [--count 2]     отправить комбинацию в систему (проверка)
   switch --selftest \"rctrl\" --count 2        слушать и сразу отправить самому себе
   switch --print-config                    показать путь к конфигу
 
+Регистр и вид ключа не важны: --set-hotkey, --SetHotKey и --set_hotkey — один ключ.
+
+Запись (--set-hotkey): программа показывает каждую нажатую клавишу, затем просит подтвердить
+сохранение. Меняется только одно поле файла, остальные настройки и порядок ключей остаются.
+Esc до первого нажатия и Ctrl+C отменяют без записи в файл.
+
 Клавиши в конфиге: ctrl/shift/alt/win с префиксом l или r (lctrl, rshift), буквы, цифры,
 f1-f24, num0-num9, space, enter, numenter, tab, esc, стрелки и прочая пунктуация.
-Без префикса — любая сторона.
+Без префикса — любая сторона. Записанная комбинация выглядит как \"LCtrl+Shift\".
 
 Конфиг (JSON, см. --print-config):
   hotkey                 одинарная комбинация, например \"ctrl+shift\"

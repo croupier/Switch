@@ -363,6 +363,8 @@ impl Spec {
         a.len() == b.len() && a.iter().all(|k| b.contains(k))
     }
 
+    /// Человекочитаемая форма для лога и конфига. Поле `raw` (то, что было написано в файле)
+    /// при этом не меняется: иначе сравнение двух правил ломалось бы из-за регистра.
     pub fn display(&self) -> String {
         let mut out = String::new();
         for (i, t) in self.tokens.iter().enumerate() {
@@ -481,6 +483,75 @@ mod tests {
     fn round_trips_display() {
         assert_eq!(Spec::parse("lctrl+shift").unwrap().display(), "LCtrl+Shift");
         assert_eq!(Spec::parse("rshift").unwrap().display(), "RShift");
+    }
+
+    #[test]
+    fn every_displayed_name_parses_back() {
+        // Консольная запись хоткея сохраняет ровно то, что показывает `display()`, поэтому
+        // каждое имя обязано разбираться обратно и давать то же самое. Иначе после перезапуска
+        // записанная комбинация стала бы другой клавишей.
+        let names = [
+            "Ctrl",
+            "Shift",
+            "Alt",
+            "Win",
+            "A",
+            "Z",
+            "5",
+            "F1",
+            "F13",
+            "F24",
+            "Num5",
+            "Space",
+            "Enter",
+            "NumEnter",
+            "Tab",
+            "Esc",
+            "Backspace",
+            "Del",
+            "Ins",
+            "Home",
+            "End",
+            "PgUp",
+            "PgDn",
+            "Up",
+            "Down",
+            "Left",
+            "Right",
+            "-",
+            "=",
+            "[",
+            "]",
+            "\\",
+            ";",
+            "'",
+            ",",
+            ".",
+            "/",
+            "`",
+            "CapsLock",
+            "PrtSc",
+            "Apps",
+        ];
+        for name in names {
+            let spec = Spec::parse(name).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(
+                spec.display(),
+                name,
+                "{name}: потеряли имя при обратном разборе"
+            );
+            assert_eq!(
+                Spec::parse(&spec.display()).unwrap(),
+                spec,
+                "{name}: дубликат не совпал"
+            );
+        }
+        // Комбинация из нескольких клавиш тоже обязана проходить по кругу. Сравнение — по
+        // клавишам: `display()` переписывает `raw` на канонический вид, а он в `PartialEq` входит.
+        let combo = Spec::parse("lctrl+rshift+f13").unwrap();
+        let again = Spec::parse(&combo.display()).unwrap();
+        assert_eq!(again.tokens, combo.tokens);
+        assert_eq!(again.display(), combo.display());
     }
 
     #[test]

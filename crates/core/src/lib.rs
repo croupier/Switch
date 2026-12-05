@@ -14,4 +14,4 @@ pub mod journal;
 pub use config::Config;
 pub use engine::{Engine, Fire, Outcome, Rule, RuleKind};
 pub use hotkey::{KeyId, PhysicalKey, Side, Spec, SpecError};
-pub use input::{BackendError, EventHandler, InputBackend, KeyEvent};
+pub use input::{BackendError, Control, EventHandler, InputBackend, KeyEvent};

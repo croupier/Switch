@@ -16,10 +16,15 @@ pub struct KeyEvent {
     pub at_ms: u64,
 }
 
-/// Возврат обработчика: true — событие не уходит в приложения.
-pub type Consume = bool;
+/// Решение обработчика по событию: пропустить, спрятать или остановить поток событий.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    Pass,
+    Consume,
+    Stop,
+}
 
-pub type EventHandler = Arc<Mutex<dyn FnMut(KeyEvent) -> Consume + Send>>;
+pub type EventHandler = Arc<Mutex<dyn FnMut(KeyEvent) -> Control + Send>>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum BackendError {
@@ -35,6 +40,7 @@ pub enum BackendError {
 
 pub trait InputBackend: Send {
     /// Блокирует вызывающий поток и вызывает `on_event` для каждого события клавиатуры.
+    /// `Control::Stop` завершает поток событий и снимает подписку.
     fn listen(&mut self, on_event: EventHandler) -> Result<(), BackendError>;
 
     /// Только для самопроверки: воспроизвести комбинацию реальным вводом в систему.

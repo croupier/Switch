@@ -82,6 +82,11 @@ pub enum ConfigError {
         path: PathBuf,
         source: serde_json::Error,
     },
+    #[error("не удалось сериализовать {path}: {source}")]
+    Serialize {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
     #[error("hotkey: {0}")]
     Hotkey(#[source] SpecError),
     #[error("double_hotkey: {0}")]
@@ -184,6 +189,50 @@ pub fn load(explicit: Option<&Path>) -> Result<LoadedConfig, ConfigError> {
     })
 }
 
+/// Меняет только одно поле: файл перечитывается как JSON, поэтому порядок ключей и
+/// остальные настройки сохраняются.
+pub fn set_hotkey(path: &Path, kind: RuleKind, spec: &str) -> Result<(), ConfigError> {
+    let read = |source: std::io::Error| ConfigError::Read {
+        path: path.to_path_buf(),
+        source,
+    };
+    let raw = fs::read_to_string(path).map_err(read)?;
+    let mut value: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|source| ConfigError::Parse {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    let Some(obj) = value.as_object_mut() else {
+        let io = std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "в файле ожидался JSON-объект",
+        );
+        return Err(ConfigError::Parse {
+            path: path.to_path_buf(),
+            source: serde_json::Error::io(io),
+        });
+    };
+    obj.insert(
+        kind.as_str().to_string(),
+        serde_json::Value::String(spec.to_string()),
+    );
+    let text = serde_json::to_string_pretty(&value).map_err(|source| ConfigError::Serialize {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    fs::write(
+        path,
+        format!(
+            "{text}
+"
+        ),
+    )
+    .map_err(|source| ConfigError::Write {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
 impl Config {
     pub fn rules(&self) -> Result<Vec<Rule>, ConfigError> {
         let mut rules = Vec::new();
@@ -249,5 +298,89 @@ impl Config {
             RuleKind::Hotkey => &self.action,
             RuleKind::DoubleHotkey => self.double_action.as_ref().unwrap_or(&self.action),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Временный файл с уникальным именем: тесты не должны мешать друг другу и пользователю.
+    fn temp_config(text: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "qex-switch-test-{}-{}.json",
+            std::process::id(),
+            uuid_like()
+        ));
+        fs::write(&path, text).expect("write temp config");
+        path
+    }
+
+    fn uuid_like() -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (std::time::SystemTime::now(), std::thread::current().id()).hash(&mut hasher);
+        hasher.finish()
+    }
+
+    #[test]
+    fn set_hotkey_touches_only_its_field() {
+        let path = temp_config(
+            r#"{
+  "hotkey": "ctrl+shift",
+  "double_hotkey": "shift",
+  "double_press_window_ms": 400,
+  "consume_hotkey": true,
+  "ignore_injected": false,
+  "log_file": "custom.log",
+  "action": { "program": "a.exe", "args": ["x"], "env": {} },
+  "double_action": null
+}
+"#,
+        );
+        set_hotkey(&path, RuleKind::DoubleHotkey, "RShift").expect("set_hotkey");
+        let raw = fs::read_to_string(&path).expect("read back");
+        let value: serde_json::Value = serde_json::from_str(&raw).expect("still json");
+
+        // Только одно поле изменилось...
+        assert_eq!(value["double_hotkey"], serde_json::json!("RShift"));
+        // ...а остальные остались и по значению, и по порядку ключей (preserve_order).
+        let keys: Vec<&String> = value.as_object().unwrap().keys().collect();
+        assert_eq!(
+            keys,
+            vec![
+                "hotkey",
+                "double_hotkey",
+                "double_press_window_ms",
+                "consume_hotkey",
+                "ignore_injected",
+                "log_file",
+                "action",
+                "double_action"
+            ]
+        );
+        assert_eq!(value["hotkey"], serde_json::json!("ctrl+shift"));
+        assert_eq!(value["double_press_window_ms"], serde_json::json!(400));
+        assert_eq!(value["consume_hotkey"], serde_json::json!(true));
+        assert_eq!(value["log_file"], serde_json::json!("custom.log"));
+        assert_eq!(value["action"]["program"], serde_json::json!("a.exe"));
+        assert!(
+            raw.ends_with("}\n"),
+            "файл обязан заканчиваться переводом строки"
+        );
+
+        let loaded = load(Some(&path)).expect("reload");
+        assert_eq!(loaded.config.double_hotkey, "RShift");
+        fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn set_hotkey_rejects_broken_file() {
+        let path = temp_config("{ это не json");
+        let err = set_hotkey(&path, RuleKind::Hotkey, "LCtrl+Shift").unwrap_err();
+        assert!(matches!(err, ConfigError::Parse { .. }), "{err}");
+        // Файл не должен быть испорчен попыткой записи.
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ это не json");
+        fs::remove_file(&path).ok();
     }
 }
