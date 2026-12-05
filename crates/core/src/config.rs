@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 use crate::engine::{Rule, RuleKind};
 use crate::hotkey::{Spec, SpecError};
 
-pub const APP_DIR_NAME: &str = "QexSwitch";
 pub const CONFIG_FILE_NAME: &str = "config.json";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,35 +102,33 @@ pub struct LoadedConfig {
     pub warnings: Vec<String>,
 }
 
-/// Порядок поиска: явный путь → `%APPDATA%\QexSwitch\config.json` → `./config.json`.
+/// Порядок поиска: явный путь → `config.json` рядом с бинарником → `./config.json`.
 /// Если ничего не найдено, возвращается путь для создания файла по умолчанию.
 pub fn locate(explicit: Option<&Path>) -> PathBuf {
     if let Some(p) = explicit {
         return p.to_path_buf();
     }
-    let user = default_config_path();
-    if user.exists() {
-        return user;
+    let app = default_config_path();
+    if app.exists() {
+        return app;
     }
     let local = PathBuf::from(CONFIG_FILE_NAME);
     if local.exists() {
         return local;
     }
-    user
+    app
 }
 
+/// Каталог приложения — папка, откуда запущен исполняемый файл.
+///
+/// Настройки лежат рядом с бинарником, а не в профиле пользователя: тогда вся конфигурация
+/// переезжает с одной машины на другую вместе с папкой, а `--config` остаётся способом
+/// указать другой файл. `Option` потому, что ОС не всегда может сообщить путь процесса
+/// (например, если бинарник уже удалён во время работы) — тогда остаётся текущая папка.
 pub fn config_dir() -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        std::env::var_os("APPDATA").map(|v| PathBuf::from(v).join(APP_DIR_NAME))
-    }
-    #[cfg(not(windows))]
-    {
-        let base = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
-        base.map(|d| d.join(APP_DIR_NAME))
-    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(PathBuf::from))
 }
 
 pub fn default_config_path() -> PathBuf {
@@ -322,6 +319,20 @@ mod tests {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         (std::time::SystemTime::now(), std::thread::current().id()).hash(&mut hasher);
         hasher.finish()
+    }
+
+    /// Конфиг по умолчанию ищется в папке приложения, а не в профиле пользователя.
+    /// `current_exe` под тестом — файл тестового раннера, у него тоже есть своя папка.
+    #[test]
+    fn default_config_sits_next_to_the_executable() {
+        let exe = std::env::current_exe().expect("exe path is known under the test runner");
+        assert_eq!(
+            default_config_path(),
+            exe.parent()
+                .expect("the executable lives in a directory")
+                .join(CONFIG_FILE_NAME)
+        );
+        assert!(config_dir().is_some());
     }
 
     #[test]
