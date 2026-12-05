@@ -12,9 +12,14 @@ use std::thread;
 use std::time::Duration;
 
 use switch_core::action::{self, ActionError, ResolvedAction};
+// Конвейер перекодировки живёт в ядре (`recode_selection`), а `Clipboard`/`Hotkeys` — это договорённость,
+// которую ниже реализуют этот модуль (нажатия) и `switch_win::clipboard` (буфер).
+use switch_core::clipboard::{
+    Clipboard, Hotkeys, Outcome as RecodeOutcome, Peek, recode_selection,
+};
 use switch_core::config::{self, Action as ActionConfig, Config, LoadedConfig};
 use switch_core::engine::{Engine, Fire, RuleKind};
-use switch_core::hotkey::{PhysicalKey, Side, Spec, Token};
+use switch_core::hotkey::{KeyId, PhysicalKey, Side, Spec, Token};
 // `Control` — ответ обработчика на каждое событие: пропустить клавишу, спрятать её от
 // приложений или завершить подписку. Раньше обработчик возвращал `bool` («спрятать?»), и для
 // записи хоткея этого не хватало: поток нужно уметь останавливать по времени, а не по клавише.
@@ -307,10 +312,13 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     journal.line("listen: ожидание клавиш (Ctrl+C останавливает)");
     let worker_journal = Arc::clone(journal);
     let worker_actions = Arc::clone(&actions);
+    // Длительность «удержания» синтетических Ctrl+C/Ctrl+V берём из того же ключа --hold-ms,
+    // что и у --send: пользователь уже умеет подстраивать её под медленные приложения.
+    let worker_hold = opts.hold_ms;
     let worker = thread::spawn(move || {
         while let Ok(task) = rx.recv() {
             match task {
-                Task::Deliver(fire) => deliver(&worker_journal, &worker_actions, fire),
+                Task::Deliver(fire) => deliver(&worker_journal, &worker_actions, fire, worker_hold),
                 Task::Skipped(reason) => {
                     worker_journal.line(&format!("gate: пропуск срабатывания — {reason}"));
                     println!("пропуск: {reason} — действие не запускаем, клавиши ушли в окно");
@@ -351,7 +359,7 @@ impl Actions {
     }
 }
 
-fn deliver(journal: &Journal, actions: &Actions, fire: Fire) {
+fn deliver(journal: &Journal, actions: &Actions, fire: Fire, hold_ms: u64) {
     let keys = fire
         .keys
         .iter()
@@ -371,6 +379,22 @@ fn deliver(journal: &Journal, actions: &Actions, fire: Fire) {
         fire.kind.as_str(),
         keys
     );
+
+    // Шаг 1.1–1.5 утверждённой схемы: бэкап буфера → Ctrl+C → сравнение → перекодировка →
+    // Ctrl+V → возврат бэкапа. Гейт консоли отработал раньше, в потоке хука, поэтому сюда
+    // доходит только фокус у обычного приложения. Действие по срабатыванию (пока это stub.exe)
+    // запускаем после: перекодировка — основное, действие осталось как проверка этапа 1.
+    match run_recode(journal, hold_ms) {
+        Ok(outcome) => {
+            journal.line(&format!("recode: {outcome}"));
+            println!("перекодировка: {outcome}");
+        }
+        Err(err) => {
+            journal.line(&format!("recode error: {err}"));
+            println!("перекодировка не удалась: {err}");
+        }
+    }
+
     let prepared = actions.for_kind(fire.kind);
     match action::run(&prepared.action, &fire, &prepared.resolved) {
         Ok(status) => journal.line(&format!(
@@ -378,6 +402,123 @@ fn deliver(journal: &Journal, actions: &Actions, fire: Fire) {
             prepared.resolved.program.display()
         )),
         Err(err) => journal.line(&format!("action error: {err}")),
+    }
+}
+
+/// Собрать и прогнать конвейер перекодировки. Возвращает исход — ядро само решает, где встать.
+fn run_recode(journal: &Journal, hold_ms: u64) -> Result<RecodeOutcome, String> {
+    let Some(clipboard) = make_clipboard() else {
+        return Err("буфер обмена на этой платформе ещё не подключён".into());
+    };
+    let Some(backend) = make_keys(hold_ms, journal) else {
+        return Err("симуляция Ctrl+C/Ctrl+V на этой платформе недоступна".into());
+    };
+    let mut clipboard = LoggedClipboard {
+        inner: clipboard,
+        journal,
+    };
+    let mut keys = backend;
+    recode_selection(&mut clipboard, &mut keys).map_err(|err| err.to_string())
+}
+
+/// Буфер обмена этой ОС. Ядру нужен трейт, а не конкретный тип — так macOS и Linux подставятся
+/// своими реализациями, не трогая алгоритм.
+fn make_clipboard() -> Option<Box<dyn Clipboard>> {
+    #[cfg(windows)]
+    {
+        Some(Box::new(switch_win::clipboard::WinClipboard::new()))
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Нажатия Ctrl+C и Ctrl+V для конвейера.
+///
+/// Модификатор берём правым Ctrl намеренно: наш хоткей по умолчанию — левые Ctrl+Shift, и в момент
+/// срабатывания левый Ctrl физически удержан. Если бы мы синтетически отпустили именно его,
+/// приложение осталось бы без модификатора, а правый Ctrl — отдельная клавиша со своим кодом и её
+/// отпускание левый не трогает.
+struct TapKeys<'a> {
+    backend: Box<dyn InputBackend>,
+    copy: Vec<PhysicalKey>,
+    paste: Vec<PhysicalKey>,
+    hold_ms: u64,
+    journal: &'a Journal,
+}
+
+fn make_keys<'a>(hold_ms: u64, journal: &'a Journal) -> Option<TapKeys<'a>> {
+    let backend = make_injector()?;
+    let ctrl = PhysicalKey::new(KeyId::Ctrl, Side::Right);
+    let letter = |c: char| PhysicalKey::new(KeyId::Char(c), Side::Any);
+    Some(TapKeys {
+        backend,
+        copy: vec![ctrl, letter('c')],
+        paste: vec![ctrl, letter('v')],
+        hold_ms,
+        journal,
+    })
+}
+
+impl Hotkeys for TapKeys<'_> {
+    fn copy(&mut self) -> Result<(), BackendError> {
+        self.journal.line("keys: отправляем Ctrl+C (правый Ctrl)");
+        tap(self.backend.as_mut(), &self.copy, self.hold_ms)
+    }
+
+    fn paste(&mut self) -> Result<(), BackendError> {
+        self.journal.line("keys: отправляем Ctrl+V (правый Ctrl)");
+        tap(self.backend.as_mut(), &self.paste, self.hold_ms)
+    }
+}
+
+/// Обёртка буфера: каждая операция оставляет строку в журнале, чтобы по `switch.log` было видно,
+/// на каком именно шаге конвейер остановился (буфер занят, выделения нет, вставка не дошла).
+struct LoggedClipboard<'a> {
+    inner: Box<dyn Clipboard>,
+    journal: &'a Journal,
+}
+
+impl Clipboard for LoggedClipboard<'_> {
+    fn peek(&mut self) -> Result<Peek, BackendError> {
+        let peek = self.inner.peek()?;
+        self.journal.line(&format!(
+            "clipboard: текст {} символов, прочие форматы: {}",
+            peek.text.as_deref().map(|t| t.chars().count()).unwrap_or(0),
+            if peek.extra.is_empty() {
+                "нет".to_string()
+            } else {
+                peek.extra.join(", ")
+            }
+        ));
+        Ok(peek)
+    }
+
+    fn set_text(&mut self, text: &str) -> Result<(), BackendError> {
+        self.journal.line(&format!(
+            "clipboard: записываем {} символов",
+            text.chars().count()
+        ));
+        self.inner.set_text(text)
+    }
+
+    fn clear(&mut self) -> Result<(), BackendError> {
+        self.journal
+            .line("clipboard: освобождаем (бэкапа текста не было)");
+        self.inner.clear()
+    }
+
+    fn wait_change(&mut self, before: &Option<String>) -> Result<Option<String>, BackendError> {
+        let after = self.inner.wait_change(before)?;
+        self.journal.line(&format!(
+            "clipboard: после Ctrl+C {}",
+            match &after {
+                Some(text) => format!("пришёл текст ({} символов)", text.chars().count()),
+                None => "без изменений — выделения нет".to_string(),
+            }
+        ));
+        Ok(after)
     }
 }
 
@@ -796,10 +937,20 @@ Esc до первого нажатия и Ctrl+C отменяют без зап�
 ранний выглядит мёртвым. --send, --spy-keys и --set-hotkey работают рядом со слушателем намеренно.
 
 Гейт консоли: если окно под фокусом терминальное (класс ConsoleWindowClass,
-CASCADIA_HOSTING_WINDOW_CLASS, WindowsTerminal) или процесс из стоп-листа (cmd, pwsh, powershell,
+CASCADIA_HOSTING_WINDOW_CLASS, PseudoConsoleWindow) или процесс из стоп-листа (cmd, pwsh, powershell,
 wt, conhost, far, alacritty и другие), срабатывание пропускаем целиком — клавиши не прячутся,
 действие не запускается. Причина: следующий шаг — перекодировка — шлёт Ctrl+C, а в консоли это
 убивает процесс.
+
+Перекодировка выделенного текста (то, что происходит после пройденного гейта):
+  1.1 посмотреть буфер обмена и запомнить его текст;
+  1.2 отправить Ctrl+C (правым Ctrl — левый в этот момент физически удержан как часть хоткея);
+  1.3 дождаться изменения буфера: не изменился — выделения нет, и ничего не трогаем;
+  1.4 поменять каждый символ по таблице кодов клавиш (ghbdtn → привет), активный язык не смотрим;
+  1.5 положить перекодированный текст в буфер, отправить Ctrl+V и вернуть буфер из бэкапа.
+Если в буфере есть форматы, которые мы не умеем восстановить (картинка, файлы из проводника),
+шаг 1.2 даже не начинается. Каждый шаг пишет строку в журнал, поэтому по switch.log видно, на каком
+именно всё встало. Действие из конфига (stub.exe) запускается после перекодировки.
 
 Клавиши в конфиге: ctrl/shift/alt/win с префиксом l или r (lctrl, rshift), буквы, цифры,
 f1-f24, num0-num9, space, enter, numenter, tab, esc, стрелки и прочая пунктуация.

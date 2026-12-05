@@ -34,6 +34,8 @@ pub enum BackendError {
     UnknownKey(String),
     #[error("не удалось отправить событие ввода: {0}")]
     Inject(String),
+    #[error("буфер обмена недоступен: {0}")]
+    Clipboard(String),
     #[error("платформа ещё не поддерживается этим этапом")]
     Unsupported,
 }

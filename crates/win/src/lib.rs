@@ -1,5 +1,6 @@
 //! Windows-реализация [`InputBackend`]: низкоуровневый хук клавиатуры + SendInput.
 
+pub mod clipboard;
 pub mod focus;
 pub mod hook;
 pub mod inject;

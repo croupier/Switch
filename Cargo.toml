@@ -23,4 +23,8 @@ windows = { version = "0.62", features = [
     # Нужен для CreateMutexW: её сигнатура ссылается на SECURITY_ATTRIBUTES из этого же набора.
     "Win32_Security",
     "Win32_System_Threading",
+    # Буфер обмена: OpenClipboard/SetClipboardData/EnumClipboardFormats.
+    "Win32_System_DataExchange",
+    # GlobalAlloc/GlobalLock/GlobalSize — блоки памяти для CF_UNICODETEXT.
+    "Win32_System_Memory",
 ] }
