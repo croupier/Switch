@@ -8,10 +8,12 @@
 //! 2. По таймеру поток хука сам не проснётся: единственное, что в нём происходит, — событие
 //!    клавиатуры. Значит, чтобы закончить запись, когда пользователь уже отнял руки от
 //!    клавиатуры, основной поток должен явно «вытолкнуть» слушателя наружу функцией `stop`.
-//! 3. Нажатия приходят пачками: Ctrl, затем Shift, пауза, отпускание. Одного факта «всё
-//!    отпущено» мало — вдруг пользователь собирался добавить третью клавишу. Поэтому после
-//!    отпускания открывается короткое окно, и если новых нажатий в нём не было, комбинация
-//!    считается записанной.
+//! 3. Нажатия приходят пачками: Ctrl, затем Shift, пауза, отпускание. Комбинация закончена в
+//!    тот момент, когда отпущена последняя клавиша, — пока что-то зажато, пользователь ещё
+//!    набирает. Раньше после отпускания держалось окно в 600 мс «вдруг добавят клавишу», и в
+//!    это окно попадали случайные нажатия: в записанную комбинацию влезали Backspace и цифры,
+//!    которые человек бил уже по другой причине. Теперь способ добавить клавишу один — держать
+//!    уже нажатые. Откат последней — Backspace, отмена — Esc.
 //!
 //! Вся логика окон считает время в миллисекундах из `KeyEvent::at_ms`, поэтому её можно тестировать
 //! без ОС и без реального ожидания — как движок сопоставления правил.
@@ -27,10 +29,6 @@ use switch_core::input::{Control, EventHandler, InputBackend, KeyEvent, now_ms};
 
 /// Сколько ждём первое нажатие, прежде чем признать, что записывать никто не собирается.
 pub const WAIT_TIMEOUT_MS: u64 = 120_000;
-
-/// Комбинация закончена, если все клавиши отпущены и новых нет столько времени.
-/// 600 мс — компромисс: дольше люди обычно уже начинают следующую комбинацию.
-pub const RELEASE_WINDOW_MS: u64 = 600;
 
 /// Результат записи. `Done` содержит ровно то, что ляжет в поле `hotkey`, — строку вида
 /// «LCtrl+Shift», то есть ту же, которую мы показали пользователю.
@@ -108,17 +106,15 @@ enum Step {
     Cancel,
 }
 
-/// Состояние записи: что уже попало в комбинацию, что ещё зажато и когда открылось окно.
+/// Состояние записи: что уже попало в комбинацию и что ещё зажато.
 #[derive(Debug)]
 struct Recorder {
     /// Записанное: порядок нажатий, без повторов.
     combo: Vec<PhysicalKey>,
     /// Физически удерживаемые сейчас клавиши. Нужны, чтобы отличить автоповтор (Windows шлёт
-    /// повторные «нажатия», пока держишь клавишу) от новой клавишы в комбинации.
+    /// повторные «нажатия», пока держишь клавишу) от новой клавишы в комбинации, и чтобы понять,
+    /// что пользователь ещё не закончил набирать.
     held: Vec<PhysicalKey>,
-    /// Миллисекунды, когда отпущена последняя клавиша; `None` — что-то ещё зажато.
-    /// `Option<u64>` — это «либо есть момент, либо ничего».
-    released_at_ms: Option<u64>,
     /// Отсчёт для `WAIT_TIMEOUT_MS`.
     started_at_ms: u64,
     /// Подсказка про лимит клавиш показывается один раз, а не на каждое лишнее нажатие.
@@ -130,7 +126,6 @@ impl Default for Recorder {
         Self {
             combo: Vec::new(),
             held: Vec::new(),
-            released_at_ms: None,
             started_at_ms: now_ms(),
             capped_hinted: false,
         }
@@ -144,6 +139,11 @@ impl Recorder {
             // Проверка «время вышло» выполняется на каждом витке, а не только по таймауту:
             // непрерывный поток автоповторов не должен удерживать цикл вечно.
             if let Some(done) = self.finished(now_ms()) {
+                // Итог показываем один раз — здесь, а не в обработчике события: иначе каждое
+                // отпускание печатало бы «получено» заново.
+                if let Recorded::Done(spec) = &done {
+                    println!("  получено: {spec}");
+                }
                 return done;
             }
             let left = self.left_ms(now_ms());
@@ -153,8 +153,8 @@ impl Recorder {
                         return Recorded::Cancelled;
                     }
                 }
-                // Событий не было отведённое время: возможно, всё отпустили — решает `finished`
-                // на следующем витке цикла.
+                // Событий не было отведённое время: `finished` на следующем витке решит,
+                // истёк ли общий таймаут ожидания.
                 Err(RecvTimeoutError::Timeout) => {}
                 // Поток слушателя завершился сам (хук сняли извне или не удалось подписаться).
                 // Клавиши есть — отдаём их, нет — пусть разбирается вызывающий код.
@@ -165,7 +165,8 @@ impl Recorder {
         }
     }
 
-    /// Обработка одного события клавиатуры. `ev.at_ms` — время события, оно же и часы записи.
+    /// Обработка одного события клавиатуры. Время события здесь не нужно: сроки считает цикл
+    /// `run` по часам `now_ms`, а состояние меняется только от фактов «нажато»/«отпущено».
     fn on_key(&mut self, ev: KeyEvent) -> Step {
         if ev.down {
             // Автоповтор удерживаемой клавиши — то же нажатие, а не новая клавиша.
@@ -177,11 +178,27 @@ impl Recorder {
                 println!("  отмена");
                 return Step::Cancel;
             }
+            // Backspace — откат последней клавиши, а не клавиша комбинации: иначе «зажал,
+            // опечатался, поправился» записалось бы как Ctrl+Shift+Backspace.
+            if ev.key.id == KeyId::Named(NamedKey::Backspace) {
+                match self.combo.pop() {
+                    Some(removed) => println!("  убрали: {}", removed.display()),
+                    // Откатываться некуда — запись пустая, это отмена.
+                    None => {
+                        println!("  отмена");
+                        return Step::Cancel;
+                    }
+                }
+                if self.combo.is_empty() {
+                    println!("  отмена");
+                    return Step::Cancel;
+                }
+                return Step::Keep;
+            }
             self.held.push(ev.key);
-            // Клавишу отпустили и нажали снова — в список не добавляем, но окно закрываем:
-            // пользователь продолжает набирать ту же комбинацию.
+            // Клавишу отпустили и нажали снова, не выпуская остальные: это та же комбинация,
+            // дубликат в конфиг не пишем.
             if self.combo.contains(&ev.key) {
-                self.released_at_ms = None;
                 return Step::Keep;
             }
             if self.combo.len() >= MAX_TOKENS {
@@ -194,38 +211,29 @@ impl Recorder {
                 return Step::Keep;
             }
             self.combo.push(ev.key);
-            self.released_at_ms = None;
             println!("  клавиша: {}", ev.key.display());
             return Step::Keep;
         }
 
         // Отпускание: убираем клавишу из удерживаемых. `retain` оставляет только те элементы,
         // для которых условие истинно (звёздочка разыменовывает ссылку на клавишу).
+        // Больше ничего: «отпустили последнюю» означает «готово», и решает это `finished`.
         self.held.retain(|k| *k != ev.key);
-        // Всё отпущено — открываем окно, в котором можно либо добавить клавишу, либо закончить.
-        if !self.combo.is_empty() && self.held.is_empty() && self.released_at_ms.is_none() {
-            self.released_at_ms = Some(ev.at_ms);
-            println!("  получено: {}", display(&self.combo));
-        }
         Step::Keep
     }
 
     /// Сколько миллисекунд подождать следующее событие.
     fn left_ms(&self, now: u64) -> u64 {
         // `saturating_sub` даёт 0 вместо паники, если срок уже просрочен.
-        match self.released_at_ms {
-            Some(at) => (at + RELEASE_WINDOW_MS).saturating_sub(now),
-            None => (self.started_at_ms + WAIT_TIMEOUT_MS).saturating_sub(now),
-        }
+        (self.started_at_ms + WAIT_TIMEOUT_MS).saturating_sub(now)
     }
 
     /// Пора заканчивать? Возвращает `Some(итог)`, если соответствующий срок прошёл.
     fn finished(&self, now: u64) -> Option<Recorded> {
-        // `if ... && ...` с проверкой `Some(...)` — «цепочка let» (let-chains), доступная
-        // начиная с редакции 2024: иначе пришлось бы писать вложенный if.
-        if let Some(at) = self.released_at_ms
-            && now >= at + RELEASE_WINDOW_MS
-        {
+        // Всё отпущено и что-то набрано — комбинация готова в этот же момент. Окно «вдруг
+        // добавят клавишу» убрано нарочно: в него попадали случайные нажатия, к записи
+        // отношения не имеющие.
+        if !self.combo.is_empty() && self.held.is_empty() {
             return Some(self.current());
         }
         if now >= self.started_at_ms + WAIT_TIMEOUT_MS {
@@ -300,6 +308,10 @@ mod tests {
         id: KeyId::Named(NamedKey::Escape),
         side: Side::Any,
     };
+    const BS: PhysicalKey = PhysicalKey {
+        id: KeyId::Named(NamedKey::Backspace),
+        side: Side::Any,
+    };
     const F13: PhysicalKey = PhysicalKey {
         id: KeyId::Function(13),
         side: Side::Any,
@@ -327,6 +339,8 @@ mod tests {
     }
 
     /// Прогоняет список событий и возвращает итог в момент `now`.
+    /// Годится для проверок «что набралось», но не для проверок завершения: тот, кто дописал
+    /// клавишу после завершения, в `run` уже не попал бы — для него есть `replay_run`.
     fn replay(events: &[KeyEvent], now: u64) -> Recorded {
         let mut rec = recorder();
         for &e in events {
@@ -336,53 +350,65 @@ mod tests {
         }
         match rec.finished(now) {
             Some(done) => done,
-            // Срок не прошёл — отдаем снимок (этот путь в тестах про окно не используется).
+            // Срок не прошёл — отдаём снимок.
             None => rec.current(),
         }
     }
 
+    /// Прогон точь-в-точь как цикл `run`: обработали событие, проверили, не пора ли кончать.
+    /// Возвращает итог и сколько событий успели разобрать — остальное рекордер не увидел.
+    fn replay_run(events: &[KeyEvent]) -> (Recorded, usize) {
+        let mut rec = recorder();
+        for (i, &e) in events.iter().enumerate() {
+            if rec.on_key(e) == Step::Cancel {
+                return (Recorded::Cancelled, i + 1);
+            }
+            // В `run` проверка стоит перед ожиданием, то есть сразу после предыдущего события.
+            if let Some(done) = rec.finished(e.at_ms) {
+                return (done, i + 1);
+            }
+        }
+        (rec.current(), events.len())
+    }
+
     #[test]
-    fn combo_completes_after_release_window() {
+    fn combo_completes_the_moment_everything_is_released() {
         let events = [
             ev(LCTRL, true, 100),
             ev(LSHIFT, true, 140),
             ev(LSHIFT, false, 300),
             ev(LCTRL, false, 320),
         ];
-        // Сразу после отпускания окно ещё открыто...
-        assert_eq!(replay(&events, 320), Recorded::Done("LCtrl+LShift".into()));
-        // ...а через `RELEASE_WINDOW_MS` запись считается законченной сама.
+        // Пока что-то зажато — не готово.
         let mut rec = recorder();
-        for &e in &events {
+        for &e in &events[..3] {
             rec.on_key(e);
         }
-        assert_eq!(rec.finished(320 + RELEASE_WINDOW_MS - 1), None);
+        assert_eq!(rec.finished(300), None, "LCtrl ещё нажат");
+        // Отпустили последнюю — готова в этот же момент, без всякого окна.
+        rec.on_key(events[3]);
         assert_eq!(
-            rec.finished(320 + RELEASE_WINDOW_MS),
-            Some(Recorded::Done("LCtrl+LShift".into()))
+            rec.finished(320),
+            Some(Recorded::Done("LCtrl+LShift".into())),
+            "через 0 мс после отпускания комбинация уже записана"
         );
     }
 
     #[test]
-    fn extra_key_inside_window_extends_combo() {
-        // Третья клавиша приходит до конца окна — значит, комбинация ещё набирается.
-        let mut rec = recorder();
-        for e in [
+    fn key_after_release_is_not_part_of_combo() {
+        // Ровно тот случай, который портил конфиг раньше: между отпусканием и новой клавишей
+        // любая пауза — запись уже закончена, пятая клавиша не нужна.
+        let events = [
             ev(LCTRL, true, 100),
             ev(LSHIFT, true, 140),
             ev(LSHIFT, false, 300),
             ev(LCTRL, false, 320),
-        ] {
-            rec.on_key(e);
-        }
-        assert_eq!(rec.finished(700), None, "окно 320+600=920 ещё открыто");
-        for e in [ev(F13, true, 700), ev(F13, false, 800)] {
-            rec.on_key(e);
-        }
-        assert_eq!(
-            rec.finished(800 + RELEASE_WINDOW_MS),
-            Some(Recorded::Done("LCtrl+LShift+F13".into()))
-        );
+            ev(F13, true, 700),
+            ev(F13, false, 800),
+        ];
+        let (done, used) = replay_run(&events);
+        assert_eq!(done, Recorded::Done("LCtrl+LShift".into()));
+        assert_eq!(used, 4, "F13 рекордер уже не видел");
     }
 
     #[test]
@@ -393,25 +419,22 @@ mod tests {
             ev(LSHIFT, true, 160),
             ev(LSHIFT, false, 400),
         ];
-        assert_eq!(
-            replay(&events, 400 + RELEASE_WINDOW_MS),
-            Recorded::Done("LShift".into())
-        );
+        assert_eq!(replay(&events, 400), Recorded::Done("LShift".into()));
     }
 
     #[test]
-    fn repress_of_a_recorded_key_does_not_duplicate_it() {
-        // Отпустили Shift и нажали снова — клавиша та же, дубликата в конфиге быть не должно.
+    fn repress_of_a_recorded_key_does_not_extend_the_combo() {
+        // Отпустили Shift и нажали снова: раньше это молча продлевало окно и запись не
+        // кончалась. Теперь первая же пауза между нажатиями завершает комбинацию.
         let events = [
             ev(LSHIFT, true, 100),
             ev(LSHIFT, false, 200),
             ev(LSHIFT, true, 300),
             ev(LSHIFT, false, 400),
         ];
-        assert_eq!(
-            replay(&events, 400 + RELEASE_WINDOW_MS),
-            Recorded::Done("LShift".into())
-        );
+        let (done, used) = replay_run(&events);
+        assert_eq!(done, Recorded::Done("LShift".into()));
+        assert_eq!(used, 2);
     }
 
     #[test]
@@ -429,9 +452,57 @@ mod tests {
                     ev(ESC, false, 250),
                     ev(LCTRL, false, 300)
                 ],
-                300 + RELEASE_WINDOW_MS
+                300
             ),
             Recorded::Done("LCtrl+Esc".into())
+        );
+    }
+
+    #[test]
+    fn backspace_rolls_back_the_last_key() {
+        // Опечатались третьей клавишей, откатили её, не выпуская модификаторы — в конфиге
+        // остаётся то, что реально держат.
+        let events = [
+            ev(LCTRL, true, 100),
+            ev(LSHIFT, true, 140),
+            ev(Q, true, 200),
+            ev(Q, false, 260),
+            ev(BS, true, 300),
+            ev(BS, false, 360),
+            ev(LSHIFT, false, 400),
+            ev(LCTRL, false, 420),
+        ];
+        let (done, used) = replay_run(&events);
+        assert_eq!(done, Recorded::Done("LCtrl+LShift".into()));
+        assert_eq!(
+            used,
+            events.len(),
+            "откат не завершает запись, ждём отпускания"
+        );
+    }
+
+    #[test]
+    fn backspace_without_a_combo_cancels() {
+        // Откатываться некуда: пустая комбинация и Backspace = отмена, как Esc.
+        let (done, used) = replay_run(&[ev(BS, true, 100), ev(BS, false, 200)]);
+        assert_eq!(done, Recorded::Cancelled);
+        assert_eq!(used, 1);
+    }
+
+    #[test]
+    fn backspace_never_becomes_a_combo_key() {
+        // Хоткей «Ctrl+Backspace» recorder не запишет: Backspace — служебный. Это сознательный
+        // размен (откат важнее), и он описан в приглашении.
+        let (done, _) = replay_run(&[
+            ev(LCTRL, true, 100),
+            ev(BS, true, 150),
+            ev(BS, false, 200),
+            ev(LCTRL, false, 250),
+        ]);
+        assert_eq!(
+            done,
+            Recorded::Cancelled,
+            "под Ctrl откатили единственную клавишу"
         );
     }
 
@@ -440,7 +511,7 @@ mod tests {
         let rec = recorder();
         assert_eq!(rec.finished(WAIT_TIMEOUT_MS - 1), None);
         assert_eq!(rec.finished(WAIT_TIMEOUT_MS), Some(Recorded::TimedOut));
-        // Пока клавиши не нажаты, окно отпускания не открывается, и ждать надо долго.
+        // Пока клавиши не нажаты, ждать надо до общего таймаута: завершать нечего.
         assert_eq!(rec.left_ms(0), WAIT_TIMEOUT_MS);
     }
 
@@ -460,22 +531,21 @@ mod tests {
             ev(LCTRL, false, 250),
         ];
         assert_eq!(
-            replay(&events, 250 + RELEASE_WINDOW_MS),
+            replay(&events, 250),
             Recorded::Done("LCtrl+LShift+RAlt+F13".into())
         );
         assert_eq!(MAX_TOKENS, 4);
     }
 
     #[test]
-    fn waiting_for_next_event_shrinks_after_release() {
+    fn waiting_is_bounded_by_the_overall_timeout() {
         let mut rec = recorder();
         rec.on_key(ev(LCTRL, true, 1_000));
-        // Пока клавиша зажата, окно отпускания не открыто, и ждём до общего таймаута:
-        // отсчёт от момента нажатия (1000) до конца ожидания (120000).
+        // Пока клавиша зажата, ждём до общего таймаута: отсчёт от старта (0) до 120 000.
         assert_eq!(rec.left_ms(1_000), WAIT_TIMEOUT_MS - 1_000);
         rec.on_key(ev(LCTRL, false, 1_500));
-        assert_eq!(rec.left_ms(1_500), RELEASE_WINDOW_MS);
-        assert_eq!(rec.left_ms(1_500 + RELEASE_WINDOW_MS), 0);
+        // Отпускание больше не сокращает ожидание: оно завершает запись, и решает это `finished`.
+        assert_eq!(rec.left_ms(1_500), WAIT_TIMEOUT_MS - 1_500);
         // Просроченный срок не уходит в минус — `saturating_sub` даёт ноль.
         assert_eq!(rec.left_ms(1_000_000), 0);
     }

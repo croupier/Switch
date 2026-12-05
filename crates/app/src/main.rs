@@ -325,7 +325,9 @@ fn record_and_save(
         Err(err) => println!("сейчас: {current:?} — {err}"),
     }
     println!("{}", prompt_for(kind));
-    println!("Esc отменяет, Ctrl+C прерывает: в обоих случаях файл остаётся как был.");
+    println!(
+        "Esc или Backspace без нажатых клавиш отменяют, Ctrl+C прерывает: файл остаётся как был."
+    );
 
     let mut backend = make_backend().map_err(|e| e.to_string())?;
     // `as_mut()` даёт `&mut dyn InputBackend` из `Box<dyn InputBackend>` — функция-обёртка
@@ -393,7 +395,8 @@ fn record_and_save(
 fn prompt_for(kind: RuleKind) -> &'static str {
     match kind {
         RuleKind::Hotkey => {
-            "Нажмите комбинацию целиком: зажмите первую клавишу, затем остальные, и отпустите всё."
+            "Зажмите первую клавишу, затем, не отпуская её, остальные, и отпустите всё: \
+             запись закончится в момент отпускания. Backspace убирает последнюю клавишу."
         }
         RuleKind::DoubleHotkey => {
             "Нажмите один раз ту клавишу, которую будете двойным нажатием переключать раскладку."
