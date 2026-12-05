@@ -6,9 +6,9 @@ use crate::input::KeyEvent;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuleKind {
+    /// Одиночное нажатие комбинации: перекодировать выделение, а без него — последнее слово.
     Hotkey,
-    /// Перекодировка последнего набранного слова: если выделения нет, клавиши выделяет действие.
-    WordHotkey,
+    /// Два подряд нажатия одной клавиши в окне `Rule::window_ms`.
     DoubleHotkey,
 }
 
@@ -16,7 +16,6 @@ impl RuleKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Hotkey => "hotkey",
-            Self::WordHotkey => "word_hotkey",
             Self::DoubleHotkey => "double_hotkey",
         }
     }

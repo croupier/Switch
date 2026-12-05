@@ -26,14 +26,10 @@ pub struct Action {
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     /// Основная комбинация, например `"ctrl+shift"` или `"lctrl+lshift"`.
-    pub hotkey: String,
-    /// Комбинация для перекодировки последнего набранного слова: там, где выделения нет, действие
-    /// само выделит слово правым аккордом `RCtrl+RShift+←` и пройдёт тот же конвейер.
     ///
-    /// Пустая строка — действие выключено, остаётся только перекодировка выделения по `hotkey`.
-    /// Ровно та же комбинация, что в `hotkey`, — не конфликт: правила склеиваются в одно
-    /// (см. [`Config::rules`]), и одно нажатие делает «если есть выделение — его, иначе слово».
-    pub word_hotkey: String,
+    /// По ней идёт единое поведение: есть выделение — перекодировать его, нет — выделить и
+    /// перекодировать последнее набранное слово.
+    pub hotkey: String,
     /// Двойное подряд нажатие одной и той же клавиши, например `"shift"` или `"rctrl"`.
     /// Пустая строка — правило выключено.
     pub double_hotkey: String,
@@ -56,7 +52,6 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             hotkey: "ctrl+shift".into(),
-            word_hotkey: "ctrl+shift".into(),
             double_hotkey: "shift".into(),
             double_press_window_ms: 350,
             consume_hotkey: true,
@@ -100,8 +95,6 @@ pub enum ConfigError {
     },
     #[error("hotkey: {0}")]
     Hotkey(#[source] SpecError),
-    #[error("word_hotkey: {0}")]
-    WordHotkey(#[source] SpecError),
     #[error("double_hotkey: {0}")]
     DoubleHotkey(#[source] SpecError),
 }
@@ -264,13 +257,12 @@ pub fn set_hotkey(path: &Path, kind: RuleKind, spec: &str) -> Result<(), ConfigE
 }
 
 impl Config {
-    /// Правила для движка в порядке `hotkey`, `word_hotkey`, `double_hotkey`.
+    /// Правила для движка: `hotkey` (одинарное нажатие) и `double_hotkey` (два подряд).
     ///
-    /// `hotkey` и `word_hotkey` с одним и тем же набором клавиш дают ОДНО правило вида
-    /// `word_hotkey`: движок перебирает все правила и на одно нажатие отдаёт столько
-    /// срабатываний, сколько совпало, а два срабатывания означали бы две перекодировки подряд.
-    /// Разные комбинации остаются двумя независимыми целями — по `hotkey` только выделение,
-    /// по `word_hotkey` «выделение, иначе последнее слово».
+    /// Оба правила заводятся всегда, когда поля заполнены, и движок следит за ними параллельно:
+    /// `Engine::on_key` перебирает все правила на каждое нажатие, а у двойного свой слот
+    /// взведения. Одна и та же комбинация в обоих полях на двойное нажатие даст два
+    /// срабатывания — об этом предупреждает [`Config::validate`].
     pub fn rules(&self) -> Result<Vec<Rule>, ConfigError> {
         // Пустое поле — правило выключено; сообщение об ошибке несёт имя поля, чтобы человек
         // понял, какой ключ конфига починить.
@@ -282,35 +274,11 @@ impl Config {
                     Spec::parse(raw).map(Some).map_err(wrap)
                 }
             };
-        let main = parse(&self.hotkey, ConfigError::Hotkey)?;
-        let word = parse(&self.word_hotkey, ConfigError::WordHotkey)?;
-
         let mut rules = Vec::new();
-        let merged = match (&main, &word) {
-            (Some(main), Some(word)) => main.same_tokens(word),
-            _ => false,
-        };
-        // Правило от `hotkey`: при совпадении оно сразу получает вид `word_hotkey` — поведение
-        // «сначала выделение, иначе слово» включает и прошлое действие, отдельная цель не нужна.
-        if let Some(spec) = &main {
+        if let Some(spec) = parse(&self.hotkey, ConfigError::Hotkey)? {
             rules.push(Rule {
-                kind: if merged {
-                    RuleKind::WordHotkey
-                } else {
-                    RuleKind::Hotkey
-                },
-                spec: spec.clone(),
-                press_count: 1,
-                window_ms: 0,
-                consume: self.consume_hotkey,
-            });
-        }
-        if let Some(spec) = &word
-            && !merged
-        {
-            rules.push(Rule {
-                kind: RuleKind::WordHotkey,
-                spec: spec.clone(),
+                kind: RuleKind::Hotkey,
+                spec,
                 press_count: 1,
                 window_ms: 0,
                 consume: self.consume_hotkey,
@@ -335,78 +303,24 @@ impl Config {
         let main = (!self.hotkey.trim().is_empty())
             .then(|| Spec::parse(&self.hotkey).ok())
             .flatten();
-        let word = (!self.word_hotkey.trim().is_empty())
-            .then(|| Spec::parse(&self.word_hotkey).ok())
-            .flatten();
         let double = (!self.double_hotkey.trim().is_empty())
             .then(|| Spec::parse(&self.double_hotkey).ok())
             .flatten();
-        // Двойное нажатие той же клавиши, что стоит в одинарной комбинации, срабатывает вместе с
-        // ней: предупреждаем для каждой одинарной цели.
-        let merged = match (&main, &word) {
-            (Some(main), Some(word)) => main.same_tokens(word),
-            _ => false,
-        };
-        let mut singles: Vec<(&str, &Spec)> = Vec::new();
-        if let Some(spec) = main.as_ref() {
-            singles.push(("hotkey", spec));
-        }
-        // Склеенное с hotkey правило уже предупреждено под именем `hotkey`: то же самое вторым
-        // голосом пользователю не нужно.
-        if let Some(spec) = word.as_ref()
-            && !merged
+        // Двойное нажатие той же клавиши, что стоит в одинарной комбинации, засчитывается и как
+        // одинарное: движок следит за правилами параллельно, и перекодировок будет две.
+        if let (Some(main), Some(double)) = (&main, &double)
+            && double.tokens.iter().any(|t| main.tokens.contains(t))
         {
-            singles.push(("word_hotkey", spec));
+            warnings.push(format!(
+                "правила hotkey={} и double_hotkey={} используют общие клавиши: двойное нажатие \
+                 посчитается и одинарным; у double_hotkey клавиша, не входящая в hotkey, надёжнее",
+                main.display(),
+                double.display()
+            ));
         }
-        for (name, single) in singles {
-            let Some(double) = double.as_ref() else {
-                continue;
-            };
-            if double.tokens.iter().any(|t| single.tokens.contains(t)) {
-                warnings.push(format!(
-                    "правила {name}={} и double_hotkey={} используют общие клавиши: двойное нажатие может \
-                     считаться вместе с одинарным; у double_hotkey клавиша, не входящая в {name}, надёжнее",
-                    single.display(),
-                    double.display()
-                ));
-            }
-        }
-        if let (Some(main), Some(word)) = (&main, &word) {
-            if main.same_tokens(word) {
-                // Совпадение намеренное: правила склеиваются, отдельного предупреждения нет.
-            } else {
-                // Стороны в предупреждениях различаем по смыслу: `Ctrl+Shift` и `LCtrl+LShift` —
-                // разные записи, но левое нажатие подходит обеим, и перекодировка прошла бы дважды.
-                let ids = |spec: &Spec| {
-                    let mut keys: Vec<_> = spec.tokens.iter().map(|t| t.id).collect();
-                    keys.sort();
-                    keys
-                };
-                if ids(main) == ids(word) {
-                    warnings.push(format!(
-                        "правила hotkey={} и word_hotkey={} различаются только сторонами клавиш: \
-                         движок считает их разными комбинациями, но одно нажатие подходит обеим — \
-                         надёжнее записать одинаково",
-                        main.display(),
-                        word.display()
-                    ));
-                } else if main.contains_tokens(word) || word.contains_tokens(main) {
-                    warnings.push(format!(
-                        "правило hotkey={} целиком входит в word_hotkey={} (или наоборот): удержание \
-                         лишних клавиш запустит обе перекодировки подряд",
-                        main.display(),
-                        word.display()
-                    ));
-                }
-            }
-        }
-        if self.hotkey.trim().is_empty()
-            && self.word_hotkey.trim().is_empty()
-            && self.double_hotkey.trim().is_empty()
-        {
+        if self.hotkey.trim().is_empty() && self.double_hotkey.trim().is_empty() {
             warnings.push(
-                "ни hotkey, ни word_hotkey, ни double_hotkey не заданы — приложение будет только писать лог"
-                    .into(),
+                "ни hotkey, ни double_hotkey не заданы — приложение будет только писать лог".into(),
             );
         }
         if self.double_press_window_ms == 0 && !self.double_hotkey.trim().is_empty() {
@@ -417,9 +331,7 @@ impl Config {
 
     pub fn action_for(&self, kind: RuleKind) -> &Action {
         match kind {
-            // Действие у перекодировки выделения и перекодировки слова одно: разница только в том,
-            // разрешено ли ядру выделять слово самим (см. RuleKind::WordHotkey в приложении).
-            RuleKind::Hotkey | RuleKind::WordHotkey => &self.action,
+            RuleKind::Hotkey => &self.action,
             RuleKind::DoubleHotkey => self.double_action.as_ref().unwrap_or(&self.action),
         }
     }
@@ -524,34 +436,29 @@ mod tests {
     }
 
     #[test]
-    fn same_word_hotkey_becomes_a_single_rule() {
-        // Движок отдаёт по одному срабатыванию на каждое совпавшее правило, поэтому одинаковые
-        // комбинации обязаны склеиться: иначе перекодировка прошла бы дважды за одно нажатие.
+    fn single_and_double_are_two_parallel_rules() {
+        // Оба правила заводятся всегда, когда поля заполнены: движок перебирает их на каждое
+        // нажатие, и взведение двойного не мешает одинарному.
         let config = Config {
             hotkey: "lshift+rshift".into(),
-            word_hotkey: "RShift+LShift".into(),
-            double_hotkey: "".into(),
+            double_hotkey: "rctrl".into(),
+            double_press_window_ms: 400,
             ..Default::default()
         };
         let rules = config.rules().expect("rules");
         let kinds: Vec<&str> = rules.iter().map(|r| r.kind.as_str()).collect();
-        assert_eq!(kinds, vec!["word_hotkey"]);
-        // После склейки остаётся одна запись — из `hotkey`, в том порядке, в котором её написал
-        // человек; вид при этом «слово», потому что поведение включает оба действия.
-        assert_eq!(rules[0].spec.display(), "LShift+RShift");
-        assert!(
-            config.validate().is_empty(),
-            "совпадение — ожидаемая настройка, не ошибка: {:?}",
-            config.validate()
-        );
+        assert_eq!(kinds, vec!["hotkey", "double_hotkey"]);
+        assert_eq!(rules[0].press_count, 1);
+        assert_eq!(rules[1].press_count, 2);
+        assert_eq!(rules[1].window_ms, 400);
+        assert!(config.validate().is_empty(), "{:?}", config.validate());
     }
 
     #[test]
-    fn empty_word_hotkey_keeps_the_previous_behaviour() {
+    fn only_the_single_hotkey_is_enough() {
         let config = Config {
             hotkey: "lctrl+rctrl".into(),
-            word_hotkey: "".into(),
-            double_hotkey: "shift".into(),
+            double_hotkey: "".into(),
             ..Default::default()
         };
         let kinds: Vec<&str> = config
@@ -560,30 +467,31 @@ mod tests {
             .iter()
             .map(|r| r.kind.as_str())
             .collect();
-        assert_eq!(kinds, vec!["hotkey", "double_hotkey"]);
-    }
-
-    #[test]
-    fn different_word_hotkey_is_its_own_rule() {
-        let config = Config {
-            hotkey: "lshift+rshift".into(),
-            word_hotkey: "lctrl+rctrl".into(),
-            double_hotkey: "".into(),
-            ..Default::default()
-        };
-        let rules = config.rules().expect("rules");
-        let kinds: Vec<&str> = rules.iter().map(|r| r.kind.as_str()).collect();
-        assert_eq!(kinds, vec!["hotkey", "word_hotkey"]);
-        // Разные комбинации не требуют предупреждений.
+        assert_eq!(kinds, vec!["hotkey"]);
         assert!(config.validate().is_empty(), "{:?}", config.validate());
     }
 
     #[test]
-    fn merged_pair_warns_about_double_overlap_once() {
-        // Совпавшие правила — одна цель, и предупреждение про double_hotkey тоже одно.
+    fn only_the_double_hotkey_is_enough() {
+        let config = Config {
+            hotkey: "".into(),
+            double_hotkey: "rctrl".into(),
+            ..Default::default()
+        };
+        let kinds: Vec<&str> = config
+            .rules()
+            .expect("rules")
+            .iter()
+            .map(|r| r.kind.as_str())
+            .collect();
+        assert_eq!(kinds, vec!["double_hotkey"]);
+        assert!(config.validate().is_empty(), "{:?}", config.validate());
+    }
+
+    #[test]
+    fn shared_keys_warn_that_a_double_press_counts_twice() {
         let config = Config {
             hotkey: "ctrl+shift".into(),
-            word_hotkey: "ctrl+shift".into(),
             double_hotkey: "shift".into(),
             ..Default::default()
         };
@@ -597,69 +505,22 @@ mod tests {
     }
 
     #[test]
-    fn word_hotkey_works_without_the_main_hotkey() {
-        // Пользователь вправе оставить только перекодировку слова: `hotkey` пустой, и правило
-        // всё равно строится — под своим видом.
-        let config = Config {
-            hotkey: "".into(),
-            word_hotkey: "lctrl+rctrl".into(),
-            double_hotkey: "".into(),
-            ..Default::default()
-        };
-        let kinds: Vec<&str> = config
-            .rules()
-            .expect("rules")
-            .iter()
-            .map(|r| r.kind.as_str())
-            .collect();
-        assert_eq!(kinds, vec!["word_hotkey"]);
-        assert!(config.validate().is_empty(), "{:?}", config.validate());
-    }
-
-    #[test]
-    fn ambiguous_word_hotkey_pairs_warn() {
-        // Различаются только сторонами: левое нажатие подходит обеим комбинациям.
-        let sides = Config {
-            hotkey: "ctrl+shift".into(),
-            word_hotkey: "lctrl+lshift".into(),
-            double_hotkey: "".into(),
-            ..Default::default()
-        };
-        assert_eq!(sides.rules().expect("rules").len(), 2);
-        let warnings = sides.validate();
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert!(warnings[0].contains("только сторонами"), "{}", warnings[0]);
-
-        // Одна комбинация целиком внутри другой.
-        let nested = Config {
-            hotkey: "ctrl+shift".into(),
-            word_hotkey: "ctrl+shift+left".into(),
-            double_hotkey: "".into(),
-            ..Default::default()
-        };
-        let warnings = nested.validate();
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert!(warnings[0].contains("входит"), "{}", warnings[0]);
-    }
-
-    #[test]
     fn empty_everything_warns_about_a_quiet_start() {
         let config = Config {
             hotkey: "".into(),
-            word_hotkey: "".into(),
             double_hotkey: "".into(),
             ..Default::default()
         };
         assert!(config.rules().expect("rules").is_empty());
         let warnings = config.validate();
         assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert!(warnings[0].contains("word_hotkey"), "{}", warnings[0]);
+        assert!(warnings[0].contains("double_hotkey"), "{}", warnings[0]);
     }
 
     #[test]
-    fn default_config_offers_word_recoding_on_the_main_hotkey() {
-        // Свежий конфиг должен быть полезным сразу: точка входа по умолчанию одна, и она делает
-        // «выделение, иначе слово».
+    fn default_config_starts_with_both_rules() {
+        // Свежий конфиг должен быть полезным сразу: одна точка входа делает «выделение, иначе
+        // слово», и двойное нажатие заведено отдельным правилом.
         let config = Config::default();
         let kinds: Vec<&str> = config
             .rules()
@@ -667,36 +528,26 @@ mod tests {
             .iter()
             .map(|r| r.kind.as_str())
             .collect();
-        assert_eq!(kinds, vec!["word_hotkey", "double_hotkey"]);
+        assert_eq!(kinds, vec!["hotkey", "double_hotkey"]);
     }
 
     #[test]
-    fn set_word_hotkey_writes_the_new_field() {
-        // Старый файл без нового поля читается (serde default), а запись добавляет поле в конец,
-        // не трогая порядок существующих ключей.
+    fn stale_word_hotkey_is_reported_by_name() {
+        // Поле `word_hotkey` удалено, а `Config` закрыт от неизвестных ключей: старый файл обязан
+        // дать ошибку, в которой имя поля названо, — иначе человек будет править не то.
         let path = temp_config(
             r#"{
   "hotkey": "lshift+rshift",
-  "double_hotkey": "shift",
-  "consume_hotkey": true
+  "word_hotkey": "lshift+rshift",
+  "double_hotkey": ""
 }
 "#,
         );
-        set_hotkey(&path, RuleKind::WordHotkey, "lctrl+rctrl").expect("set_hotkey");
-        let raw = fs::read_to_string(&path).expect("read back");
-        let value: serde_json::Value = serde_json::from_str(&raw).expect("still json");
-        let keys: Vec<&String> = value.as_object().unwrap().keys().collect();
-        assert_eq!(
-            keys,
-            vec!["hotkey", "double_hotkey", "consume_hotkey", "word_hotkey"]
-        );
-        assert_eq!(value["word_hotkey"], serde_json::json!("lctrl+rctrl"));
-        assert!(
-            raw.ends_with("}\n"),
-            "файл обязан заканчиваться переводом строки"
-        );
-        let loaded = load(Some(&path)).expect("reload");
-        assert_eq!(loaded.config.word_hotkey, "lctrl+rctrl");
+        let err = match load(Some(&path)) {
+            Ok(_) => panic!("старый конфиг с word_hotkey не должен читаться"),
+            Err(e) => e,
+        };
+        assert!(format!("{err}").contains("word_hotkey"), "{err}");
         fs::remove_file(&path).ok();
     }
 }

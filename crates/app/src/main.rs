@@ -574,9 +574,7 @@ struct Actions {
 impl Actions {
     fn for_kind(&self, kind: RuleKind) -> &Prepared {
         match kind {
-            // Действие одно на обе перекодировки: разница только в том, разрешено ли ядру самим
-            // выделить слово, и её видит конвейер, а не конфиг действия.
-            RuleKind::Hotkey | RuleKind::WordHotkey => &self.hotkey,
+            RuleKind::Hotkey => &self.hotkey,
             RuleKind::DoubleHotkey => &self.double,
         }
     }
@@ -608,9 +606,10 @@ fn deliver(journal: &Journal, actions: &Actions, fire: Fire, hold_ms: u64, settl
     // только фокус у обычного приложения. Действие по срабатыванию (пока это stub.exe) запускаем
     // после: перекодировка — основное, действие осталось как проверка этапа 1.
     wait_hotkey_release(&fire.keys, journal);
-    // Правило `word_hotkey` даёт конвейеру право выделить последнее слово, если своего выделения
-    // нет; обычное `hotkey` этого не делает — там пользователь ждёт реакции только на выделение.
-    let word_fallback = matches!(fire.kind, RuleKind::WordHotkey);
+    // Слово по основному хоткею и двойное нажатие различаются не правилом, а видом срабатывания:
+    // `hotkey` разрешает конвейеру выделить последнее слово, если своего выделения нет, а
+    // `double_hotkey` работает только с тем, что уже выделено.
+    let word_fallback = matches!(fire.kind, RuleKind::Hotkey);
     match run_recode(journal, hold_ms, settle_ms, word_fallback) {
         Ok(outcome) => {
             journal.line(&format!("recode: {outcome}"));
@@ -917,7 +916,6 @@ fn record_and_save(
     let field = kind.as_str();
     let current = match kind {
         RuleKind::Hotkey => &loaded.config.hotkey,
-        RuleKind::WordHotkey => &loaded.config.word_hotkey,
         RuleKind::DoubleHotkey => &loaded.config.double_hotkey,
     };
     println!("switch: запись правила {field} в {}", loaded.path.display());
@@ -952,7 +950,7 @@ fn record_and_save(
     // Строку собрали мы сами, но писать в конфиг то, что не сможем прочитать обратно, нельзя.
     let parsed = Spec::parse(&spec)
         .map_err(|e| format!("внутренняя ошибка: записанная комбинация {spec} не читается: {e}"))?;
-    if matches!(kind, RuleKind::Hotkey | RuleKind::WordHotkey)
+    if matches!(kind, RuleKind::Hotkey)
         && let Some(hint) = record::hint(&spec)
     {
         println!("предупреждение: {hint}");
@@ -1073,12 +1071,9 @@ fn prompt_for(kind: RuleKind) -> &'static str {
     match kind {
         RuleKind::Hotkey => {
             "Зажмите первую клавишу, затем, не отпуская её, остальные, и отпустите всё: \
-             запись закончится в момент отпускания. Backspace убирает последнюю клавишу."
-        }
-        RuleKind::WordHotkey => {
-            "Зажмите и отпустите комбинацию для перекодировки последнего слова. Там, где выделения \
-             нет, программа выделит слово сама; та же комбинация, что в hotkey, означает «сначала \
-             выделение, иначе слово»."
+             запись закончится в момент отпускания. Backspace убирает последнюю клавишу. \
+             По этой комбинации программа перекодирует выделение, а без выделения — последнее \
+             набранное слово."
         }
         RuleKind::DoubleHotkey => {
             "Нажмите один раз ту клавишу, которую будете двойным нажатием переключать раскладку."
@@ -1263,7 +1258,6 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
             "init" => opts.init = true,
             "help" | "h" => opts.help = true,
             "sethotkey" => opts.record = Some(RuleKind::Hotkey),
-            "setwordhotkey" => opts.record = Some(RuleKind::WordHotkey),
             "setdoublehotkey" => opts.record = Some(RuleKind::DoubleHotkey),
             "spykeys" | "spy" => opts.spy = true,
             "signal" => opts.signal = Some(value(&arg)?),
@@ -1316,7 +1310,6 @@ switch — переключатель раскладки, этап 1 (горяч
 Использование:
   switch [--config <файл>]                 слушать клавиши
   switch --set-hotkey                      записать одинарную комбинацию и сохранить в конфиг
-  switch --set-word-hotkey                 записать комбинацию перекодировки последнего слова
   switch --set-double-hotkey               записать клавишу для двойного нажатия
   switch --signal reload                   сказать работающему слушателю перечитать конфиг
   switch --signal takeover                 попросить работающий слушатель штатно выгрузиться
@@ -1383,10 +1376,8 @@ f1-f24, num0-num9, space, enter, numenter, tab, esc, стрелки и проч�
 --config перебивает этот путь. Файл создаётся значениями по умолчанию при первом запуске.
 
 Конфиг (JSON):
-  hotkey                 одинарная комбинация, например \"ctrl+shift\"
-  word_hotkey            комбинация перекодировки последнего набранного слова; пусто — действие
-                         выключено, та же строка, что в hotkey, — одно нажатие делает «выделение,
-                         если оно есть, иначе слово»
+  hotkey                 одинарная комбинация, например \"ctrl+shift\"; по ней перекодировка
+                         выделения, а без выделения — последнего набранного слова
   double_hotkey          двойное подряд нажатие одной клавиши, например \"shift\"
   double_press_window_ms окно между двумя нажатиями
   consume_hotkey         прятать нажатие от приложений (по умолчанию true — хоткей наш)
@@ -1425,13 +1416,15 @@ mod tests {
         // комбинацию.
         assert_eq!(flags(&["--set-hotkey"]).record, Some(RuleKind::Hotkey));
         assert_eq!(
-            flags(&["--Set_Word-Hotkey"]).record,
-            Some(RuleKind::WordHotkey)
-        );
-        assert_eq!(
             flags(&["--set-double-hotkey"]).record,
             Some(RuleKind::DoubleHotkey)
         );
+        // Слово как отдельная цель снято: старый ключ должен отказывать внятно, а не записывать
+        // в несуществующее поле.
+        let err = parse_args(["--set-word-hotkey"].iter().map(|s| s.to_string()))
+            .err()
+            .expect("--set-word-hotkey больше нет");
+        assert!(err.contains("неизвестный аргумент"), "{err}");
     }
 
     #[test]
