@@ -7,6 +7,8 @@ use crate::input::KeyEvent;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuleKind {
     Hotkey,
+    /// Перекодировка последнего набранного слова: если выделения нет, клавиши выделяет действие.
+    WordHotkey,
     DoubleHotkey,
 }
 
@@ -14,6 +16,7 @@ impl RuleKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Hotkey => "hotkey",
+            Self::WordHotkey => "word_hotkey",
             Self::DoubleHotkey => "double_hotkey",
         }
     }

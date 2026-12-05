@@ -363,6 +363,21 @@ impl Spec {
         a.len() == b.len() && a.iter().all(|k| b.contains(k))
     }
 
+    /// Те же клавиши в том же составе, записанные в другом порядке или регистре: `"ctrl+shift"` и
+    /// `"shift+ctrl"` — одна комбинация. Сторона (L/R) различие сохраняет: `LCtrl+Shift` и
+    /// `RCtrl+Shift` склеивать нельзя, это разные нажатия. На этом сравнении держится склейка
+    /// `hotkey` и `word_hotkey`.
+    pub fn same_tokens(&self, other: &Spec) -> bool {
+        self.tokens.len() == other.tokens.len() && self.contains_tokens(other)
+    }
+
+    /// Все клавиши `other` есть в `self` (в том числе когда комбинации равны). Нужен для
+    /// предупреждения: если `ctrl+shift` целиком входит в `ctrl+shift+left`, одно нажатие
+    /// запустит оба правила.
+    pub fn contains_tokens(&self, other: &Spec) -> bool {
+        other.tokens.iter().all(|t| self.tokens.contains(t))
+    }
+
     /// Человекочитаемая форма для лога и конфига. Поле `raw` (то, что было написано в файле)
     /// при этом не меняется: иначе сравнение двух правил ломалось бы из-за регистра.
     pub fn display(&self) -> String {
@@ -483,6 +498,26 @@ mod tests {
     fn round_trips_display() {
         assert_eq!(Spec::parse("lctrl+shift").unwrap().display(), "LCtrl+Shift");
         assert_eq!(Spec::parse("rshift").unwrap().display(), "RShift");
+    }
+
+    #[test]
+    fn token_comparison_ignores_order_but_not_sides() {
+        let a = Spec::parse("ctrl+shift").unwrap();
+        // Тот же набор в обратном порядке — та же комбинация.
+        assert!(a.same_tokens(&Spec::parse("shift+ctrl").unwrap()));
+        // Явные стороны делают комбинацию другой: левое нажатие под `Ctrl+Shift` подходит, а под
+        // `LCtrl+LShift` — нет, и склейка таких правил была бы неожиданной.
+        assert!(!a.same_tokens(&Spec::parse("lctrl+lshift").unwrap()));
+        assert!(
+            !Spec::parse("lctrl+shift")
+                .unwrap()
+                .same_tokens(&Spec::parse("rctrl+shift").unwrap())
+        );
+        assert!(!a.same_tokens(&Spec::parse("ctrl+shift+left").unwrap()));
+        // Вхождение одностороннее: короткая комбинация целиком сидит в длинной.
+        let long = Spec::parse("ctrl+shift+left").unwrap();
+        assert!(long.contains_tokens(&a));
+        assert!(!a.contains_tokens(&long));
     }
 
     #[test]

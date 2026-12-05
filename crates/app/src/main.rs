@@ -364,7 +364,9 @@ struct Actions {
 impl Actions {
     fn for_kind(&self, kind: RuleKind) -> &Prepared {
         match kind {
-            RuleKind::Hotkey => &self.hotkey,
+            // Действие одно на обе перекодировки: разница только в том, разрешено ли ядру самим
+            // выделить слово, и её видит конвейер, а не конфиг действия.
+            RuleKind::Hotkey | RuleKind::WordHotkey => &self.hotkey,
             RuleKind::DoubleHotkey => &self.double,
         }
     }
@@ -654,6 +656,7 @@ fn record_and_save(
     let field = kind.as_str();
     let current = match kind {
         RuleKind::Hotkey => &loaded.config.hotkey,
+        RuleKind::WordHotkey => &loaded.config.word_hotkey,
         RuleKind::DoubleHotkey => &loaded.config.double_hotkey,
     };
     println!("switch: запись правила {field} в {}", loaded.path.display());
@@ -688,7 +691,7 @@ fn record_and_save(
     // Строку собрали мы сами, но писать в конфиг то, что не сможем прочитать обратно, нельзя.
     let parsed = Spec::parse(&spec)
         .map_err(|e| format!("внутренняя ошибка: записанная комбинация {spec} не читается: {e}"))?;
-    if matches!(kind, RuleKind::Hotkey)
+    if matches!(kind, RuleKind::Hotkey | RuleKind::WordHotkey)
         && let Some(hint) = record::hint(&spec)
     {
         println!("предупреждение: {hint}");
@@ -809,6 +812,11 @@ fn prompt_for(kind: RuleKind) -> &'static str {
         RuleKind::Hotkey => {
             "Зажмите первую клавишу, затем, не отпуская её, остальные, и отпустите всё: \
              запись закончится в момент отпускания. Backspace убирает последнюю клавишу."
+        }
+        RuleKind::WordHotkey => {
+            "Зажмите и отпустите комбинацию для перекодировки последнего слова. Там, где выделения \
+             нет, программа выделит слово сама; та же комбинация, что в hotkey, означает «сначала \
+             выделение, иначе слово»."
         }
         RuleKind::DoubleHotkey => {
             "Нажмите один раз ту клавишу, которую будете двойным нажатием переключать раскладку."
@@ -993,6 +1001,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
             "init" => opts.init = true,
             "help" | "h" => opts.help = true,
             "sethotkey" => opts.record = Some(RuleKind::Hotkey),
+            "setwordhotkey" => opts.record = Some(RuleKind::WordHotkey),
             "setdoublehotkey" => opts.record = Some(RuleKind::DoubleHotkey),
             "spykeys" | "spy" => opts.spy = true,
             "spyms" => opts.spy_ms = number(&arg, value(&arg)?)?,
@@ -1032,6 +1041,7 @@ switch — переключатель раскладки, этап 1 (горяч
 Использование:
   switch [--config <файл>]                 слушать клавиши
   switch --set-hotkey                      записать одинарную комбинацию и сохранить в конфиг
+  switch --set-word-hotkey                 записать комбинацию перекодировки последнего слова
   switch --set-double-hotkey               записать клавишу для двойного нажатия
   switch --send \"ctrl+shift\" [--count 2]     отправить комбинацию в систему (проверка)
   switch --selftest \"rctrl\" --count 2        слушать и сразу отправить самому себе
@@ -1097,6 +1107,9 @@ f1-f24, num0-num9, space, enter, numenter, tab, esc, стрелки и проч�
 
 Конфиг (JSON):
   hotkey                 одинарная комбинация, например \"ctrl+shift\"
+  word_hotkey            комбинация перекодировки последнего набранного слова; пусто — действие
+                         выключено, та же строка, что в hotkey, — одно нажатие делает «выделение,
+                         если оно есть, иначе слово»
   double_hotkey          двойное подряд нажатие одной клавиши, например \"shift\"
   double_press_window_ms окно между двумя нажатиями
   consume_hotkey         прятать нажатие от приложений (по умолчанию true — хоткей наш)
@@ -1107,7 +1120,7 @@ f1-f24, num0-num9, space, enter, numenter, tab, esc, стрелки и проч�
 
 #[cfg(test)]
 mod tests {
-    use super::{Options, parse_args};
+    use super::{Options, RuleKind, parse_args};
 
     fn flags(args: &[&str]) -> Options {
         // разобрать аргументы, упасть с объяснением при ошибке
@@ -1127,6 +1140,21 @@ mod tests {
             .config
             .expect("--config сохраняет путь");
         assert!(path.ends_with("a.json"));
+    }
+
+    #[test]
+    fn record_flags_choose_the_rule_field() {
+        // Каждый ключ пишет своё поле конфига: перепутать их — значит молча перезаписать другую
+        // комбинацию.
+        assert_eq!(flags(&["--set-hotkey"]).record, Some(RuleKind::Hotkey));
+        assert_eq!(
+            flags(&["--Set_Word-Hotkey"]).record,
+            Some(RuleKind::WordHotkey)
+        );
+        assert_eq!(
+            flags(&["--set-double-hotkey"]).record,
+            Some(RuleKind::DoubleHotkey)
+        );
     }
 
     #[test]
