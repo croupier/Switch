@@ -33,6 +33,7 @@ struct Options {
     linger_ms: u64,
     help: bool,
     print_config: bool,
+    init: bool, // создать конфиг по умолчанию и напечатать путь к нему
 }
 
 impl Default for Options {
@@ -48,6 +49,7 @@ impl Default for Options {
             linger_ms: 700,
             help: false,
             print_config: false,
+            init: false,
         }
     }
 }
@@ -66,6 +68,32 @@ pub fn main() -> ExitCode {
     }
     if opts.print_config {
         println!("{}", config::locate(opts.config.as_deref()).display());
+        return ExitCode::SUCCESS;
+    }
+    // --init: готовит файл со значениями по умолчанию и печатает путь к нему. Один запуск,
+    // который можно вставить в скрипт: после него конфиг точно существует.
+    if opts.init {
+        let loaded = match config::load(opts.config.as_deref()) {
+            Ok(loaded) => loaded,
+            Err(err) => {
+                eprintln!("switch: {err}");
+                return ExitCode::FAILURE;
+            }
+        };
+        // Путь — единственная строка stdout, чтобы скрипт забрал его без разбора. Всё остальное
+        // (создан файл или уже был, предупреждения) уходит в stderr и человеку, и в лог тоже.
+        eprintln!(
+            "{}",
+            if loaded.created {
+                "конфиг создан значениями по умолчанию"
+            } else {
+                "конфиг уже был"
+            }
+        );
+        for warning in &loaded.warnings {
+            eprintln!("предупреждение: {warning}");
+        }
+        println!("{}", loaded.path.display());
         return ExitCode::SUCCESS;
     }
     let loaded = match config::load(opts.config.as_deref()) {
@@ -516,6 +544,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
             "holdms" => opts.hold_ms = number(&arg, value(&arg)?)?,
             "lingerms" => opts.linger_ms = number(&arg, value(&arg)?)?,
             "printconfig" => opts.print_config = true,
+            "init" => opts.init = true,
             "help" | "h" => opts.help = true,
             "sethotkey" => opts.record = Some(RuleKind::Hotkey),
             "setdoublehotkey" => opts.record = Some(RuleKind::DoubleHotkey),
@@ -527,6 +556,10 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
     // самопроверкой: иначе непонятно, чьи нажатия записывать.
     if opts.record.is_some() && (opts.send.is_some() || opts.selftest.is_some()) {
         return Err("--set-hotkey/--set-double-hotkey не совмещаются с --send и --selftest".into());
+    }
+    // --init только готовит файл, остальное он молча отменил бы — просим выбрать что-то одно.
+    if opts.init && (opts.send.is_some() || opts.selftest.is_some() || opts.record.is_some()) {
+        return Err("--init не совмещается с --send, --selftest и записью хоткея".into());
     }
     Ok(opts)
 }
@@ -542,6 +575,7 @@ switch — переключатель раскладки, этап 1 (горяч
   switch --send \"ctrl+shift\" [--count 2]     отправить комбинацию в систему (проверка)
   switch --selftest \"rctrl\" --count 2        слушать и сразу отправить самому себе
   switch --print-config                    показать путь к конфигу
+  switch --init                            создать конфиг по умолчанию и показать путь к нему
 
 Регистр и вид ключа не важны: --set-hotkey, --SetHotKey и --set_hotkey — один ключ.
 
@@ -564,4 +598,46 @@ f1-f24, num0-num9, space, enter, numenter, tab, esc, стрелки и проч�
   ignore_injected        игнорировать синтетический ввод
   action / double_action program + args + env, запускается по срабатыванию
 "
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Options, parse_args};
+
+    fn flags(args: &[&str]) -> Options {
+        // разобрать аргументы, упасть с объяснением при ошибке
+        parse_args(args.iter().map(|s| s.to_string())).unwrap_or_else(|err| {
+            panic!("{args:?}: {err}");
+        })
+    }
+
+    #[test]
+    fn flags_are_case_and_dash_insensitive() {
+        assert!(flags(&["--init"]).init);
+        assert!(flags(&["--INIT"]).init);
+        assert!(flags(&["--print_config"]).print_config);
+        assert!(!flags(&[]).init);
+        assert!(flags(&[]).record.is_none());
+        let path = flags(&["--config", "a.json"])
+            .config
+            .expect("--config сохраняет путь");
+        assert!(path.ends_with("a.json"));
+    }
+
+    #[test]
+    fn init_excludes_modes_that_would_be_silently_dropped() {
+        // --init только готовит файл; остальные режимы он отменил бы молча — значит, сочетание ошибочно.
+        for extra in [
+            ["--send", "ctrl+shift"].as_slice(),
+            ["--selftest", "rctrl"].as_slice(),
+            ["--set-hotkey"].as_slice(),
+        ] {
+            let mut args = vec!["--init"];
+            args.extend_from_slice(extra);
+            let err = parse_args(args.iter().map(|s| s.to_string()))
+                .err()
+                .unwrap_or_else(|| panic!("{args:?} должны отклоняться"));
+            assert!(err.contains("--init"), "сообщение про {args:?}: {err}");
+        }
+    }
 }

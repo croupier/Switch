@@ -321,10 +321,11 @@ mod tests {
         hasher.finish()
     }
 
-    /// Конфиг по умолчанию ищется в папке приложения, а не в профиле пользователя.
-    /// `current_exe` под тестом — файл тестового раннера, у него тоже есть своя папка.
     #[test]
     fn default_config_sits_next_to_the_executable() {
+        // приватный тест: метка в конце строки
+        // Конфиг по умолчанию ищется в папке приложения, а не в профиле пользователя.
+        // `current_exe` под тестом — файл тестового раннера, у него тоже есть своя папка.
         let exe = std::env::current_exe().expect("exe path is known under the test runner");
         assert_eq!(
             default_config_path(),
