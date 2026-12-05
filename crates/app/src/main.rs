@@ -18,7 +18,7 @@ use switch_core::hotkey::{PhysicalKey, Side, Spec, Token};
 // `Control` — ответ обработчика на каждое событие: пропустить клавишу, спрятать её от
 // приложений или завершить подписку. Раньше обработчик возвращал `bool` («спрятать?»), и для
 // записи хоткея этого не хватало: поток нужно уметь останавливать по времени, а не по клавише.
-use switch_core::input::{BackendError, Control, EventHandler, InputBackend, KeyEvent};
+use switch_core::input::{BackendError, Control, EventHandler, InputBackend, KeyEvent, now_ms};
 use switch_core::journal::Journal;
 
 struct Options {
@@ -27,6 +27,12 @@ struct Options {
     selftest: Option<String>,
     /// Какое поле конфига записать интерактивно: `hotkey` или `double_hotkey`.
     record: Option<RuleKind>,
+    /// Наблюдать клавиатуру, ничего не пряча: проверка, доходят ли нажатия до приложений.
+    spy: bool,
+    /// Сколько миллисекунд наблюдать в режиме `--spy-keys` (0 — до Ctrl+C).
+    spy_ms: u64,
+    /// Временно спрятать срабатывание от приложений, даже если в конфиге `consume_hotkey: false`.
+    consume: bool,
     count: u8,
     gap_ms: u64,
     hold_ms: u64,
@@ -44,6 +50,9 @@ impl Default for Options {
             send: None,
             selftest: None,
             record: None,
+            spy: false,
+            spy_ms: 0,
+            consume: false,
             count: 1,
             gap_ms: 120,
             hold_ms: 40,
@@ -148,6 +157,12 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         return record_and_save(loaded, journal, kind);
     }
 
+    // --spy-keys: только показываем, что дошло до приложений. Правила не нужны — наблюдателю
+    // всё равно, какая комбинация считается горячей; важна сама последовательность событий.
+    if opts.spy {
+        return spy_keys(journal, opts);
+    }
+
     // --send только отправляет комбинацию: её должен поймать другой запущенный switch.
     // Правила и действия для этого не нужны — иначе проверить клавишу нельзя, пока в конфиге
     // опечатка (её как раз и хотят найти этим запуском).
@@ -160,13 +175,21 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
             .map_err(|_| "отправка прервана".into());
     }
 
-    let rules = loaded.config.rules().map_err(|e| e.to_string())?;
+    let mut rules = loaded.config.rules().map_err(|e| e.to_string())?;
     if rules.is_empty() {
         return Err("нет ни одного правила: задайте hotkey или double_hotkey в конфиге".into());
     }
+    // --consume не трогая конфиг, прячем комбинацию от приложений: так проверяют перехват, не
+    // меняя постоянные настройки, и откатывают проверку простым перезапуском без ключа.
+    if opts.consume && rules.iter().any(|rule| !rule.consume) {
+        journal.line("consume: включён ключом --consume, конфиг не меняем");
+        for rule in &mut rules {
+            rule.consume = true;
+        }
+    }
     for rule in &rules {
         journal.line(&format!(
-            "rule {}: {} count={}{}",
+            "rule {}: {} count={}{} consume={}",
             rule.kind.as_str(),
             rule.spec,
             rule.press_count,
@@ -174,7 +197,8 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
                 format!(" window={}ms", rule.window_ms)
             } else {
                 String::new()
-            }
+            },
+            if rule.consume { "да" } else { "нет" }
         ));
     }
 
@@ -293,6 +317,13 @@ fn deliver(journal: &Journal, actions: &Actions, fire: Fire) {
         fire.spec,
         keys
     ));
+    // Отдельная строка в консоль — ответ на вопрос «это наши руки или Punto?». Её видно в окне
+    // слушателя в момент нажатия, и она не тонет в служебных строках журнала.
+    println!(
+        "это мы, сработали штатно: правило {}, клавиши {}",
+        fire.kind.as_str(),
+        keys
+    );
     let prepared = actions.for_kind(fire.kind);
     match action::run(&prepared.action, &fire, &prepared.resolved) {
         Ok(status) => journal.line(&format!(
@@ -390,6 +421,79 @@ fn record_and_save(
         Err(err) => println!("предупреждение: не удалось перечитать конфиг: {err}"),
     }
     Ok(())
+}
+
+/// --spy-keys: показать, какие нажатия всё ещё доходят до приложений.
+///
+/// Порядок установки низкоуровневых хуков обратный порядку вызова: установленный последним
+/// вызывается первым. Значит наблюдатель, запущенный ДО слушателя switch, стоит «ниже по
+/// потоку»: спрятанная слушателем комбинация (`Control::Consume`) сюда не придёт. Именно это
+/// и проверяем — перехват виден по отсутствию строк, а не по догадкам, и без участия Punto.
+fn spy_keys(journal: &Arc<Journal>, opts: &Options) -> Result<(), String> {
+    let mut backend = make_backend().map_err(|e| e.to_string())?;
+    let (tx, rx) = mpsc::channel::<KeyEvent>();
+    // Нажатия наблюдателя не нужны движку правил — только человеку и скрипту-проверке, поэтому
+    // обработчик складывает события в очередь и всегда отвечает «пропустить».
+    let handler: EventHandler = Arc::new(std::sync::Mutex::new(move |ev: KeyEvent| {
+        let _ = tx.send(ev);
+        Control::Pass
+    }));
+
+    let limit = opts.spy_ms;
+    journal.line(&format!(
+        "spy: наблюдение за клавиатурой, {}. Ничего не прячем.",
+        if limit > 0 {
+            format!("{limit} мс")
+        } else {
+            "до Ctrl+C".to_string()
+        }
+    ));
+    // Отсчёт ведём по монотонному времени самого события: оно приходит из потока хука и не
+    // зависит от того, когда мы успели его напечатать.
+    let started = now_ms();
+    let mut seen = 0usize;
+    thread::scope(|scope| {
+        let listener = scope.spawn(move || backend.listen(handler));
+        loop {
+            // `recv_timeout` вместо `recv`: без лимита процесс ждал бы вечно, а проверке нужно
+            // закончиться самой. 200 мс — просто чечётка, с которой сверяем дедлайн.
+            let wait = if limit == 0 {
+                Duration::from_secs(3600)
+            } else {
+                let left = limit.saturating_sub(now_ms().saturating_sub(started));
+                if left == 0 {
+                    break;
+                }
+                Duration::from_millis(left.min(200))
+            };
+            match rx.recv_timeout(wait) {
+                Ok(ev) => {
+                    seen += 1;
+                    println!(
+                        "+{} мс  {}  {}{}",
+                        ev.at_ms.saturating_sub(started),
+                        ev.key.display(),
+                        if ev.down { "вниз" } else { "вверх" },
+                        if ev.injected { "  синт." } else { "" }
+                    );
+                }
+                // Таймаут — либо лимит истёк (проверим на следующей итерации), либо просто пауза.
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                // Обработчик живёт до снятия хука, поэтому «канал закрыт» означает обрыв слушателя.
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        // Поток хука сидит в GetMessageW и сам не выйдет: выталкиваем его, как в режиме записи.
+        stop_listen();
+        match listener.join() {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => return Err(err.to_string()),
+            Err(_) => return Err("поток наблюдателя завершился паникой".to_string()),
+        }
+        println!("всего событий: {seen}");
+        journal.line(&format!("spy: всего событий {seen}"));
+        Ok(())
+    })
 }
 
 fn prompt_for(kind: RuleKind) -> &'static str {
@@ -581,6 +685,9 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
             "help" | "h" => opts.help = true,
             "sethotkey" => opts.record = Some(RuleKind::Hotkey),
             "setdoublehotkey" => opts.record = Some(RuleKind::DoubleHotkey),
+            "spykeys" | "spy" => opts.spy = true,
+            "spyms" => opts.spy_ms = number(&arg, value(&arg)?)?,
+            "consume" => opts.consume = true,
             // Имя ключа не подбираем: человек увидит ровно то, что набрал.
             _ => return Err(format!("неизвестный аргумент {arg:?}")),
         }
@@ -593,6 +700,18 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
     // --init только готовит файл, остальное он молча отменил бы — просим выбрать что-то одно.
     if opts.init && (opts.send.is_some() || opts.selftest.is_some() || opts.record.is_some()) {
         return Err("--init не совмещается с --send, --selftest и записью хоткея".into());
+    }
+    // Наблюдатель слушает клавиатуру сам и всегда пропускает нажатия, поэтому ни отправлять,
+    // ни записывать, ни применять --consume в этом режиме нечего.
+    if opts.spy
+        && (opts.send.is_some() || opts.selftest.is_some() || opts.record.is_some() || opts.consume)
+    {
+        return Err(
+            "--spy-keys не совмещается с --send, --selftest, записью хоткея и --consume".into(),
+        );
+    }
+    if opts.spy_ms > 0 && !opts.spy {
+        return Err("--spy-ms работает только вместе с --spy-keys".into());
     }
     Ok(opts)
 }
@@ -608,15 +727,22 @@ switch — переключатель раскладки, этап 1 (горяч
   switch --send \"ctrl+shift\" [--count 2]     отправить комбинацию в систему (проверка)
   switch --selftest \"rctrl\" --count 2        слушать и сразу отправить самому себе
   switch --selftest \"\"                       то же, но с комбинацией из конфига
-  switch --print-config                    показать путь к конфигу
-  switch --print-log                       показать путь к журналу
-  switch --init                            создать конфиг по умолчанию и показать путь к нему
+  switch --consume                           слушать и прятать срабатывание, не меняя конфиг
+  switch --spy-keys [--spy-ms 10000]         показывать нажатия, дошедшие до приложений
+  switch --print-config                      показать путь к конфигу
+  switch --print-log                         показать путь к журналу
+  switch --init                              создать конфиг по умолчанию и показать путь к нему
 
 Регистр и вид ключа не важны: --set-hotkey, --SetHotKey и --set_hotkey — один ключ.
 
 Запись (--set-hotkey): программа показывает каждую нажатую клавишу, затем просит подтвердить
 сохранение. Меняется только одно поле файла, остальные настройки и порядок ключей остаются.
 Esc до первого нажатия и Ctrl+C отменяют без записи в файл.
+
+Проверка перехвата (--consume + --spy-keys): низкоуровневые хуки вызываются в обратном порядке
+установки, поэтому наблюдатель, запущенный первым, стоит «ниже» слушателя, запущенного вторым.
+Если слушатель спрятал комбинацию, наблюдатель её не печатает. Без --spy-ms наблюдатель работает
+до Ctrl+C.
 
 Клавиши в конфиге: ctrl/shift/alt/win с префиксом l или r (lctrl, rshift), буквы, цифры,
 f1-f24, num0-num9, space, enter, numenter, tab, esc, стрелки и прочая пунктуация.

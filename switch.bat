@@ -55,14 +55,17 @@ echo   3  записать double_hotkey
 echo   4  самопроверка: отправить комбинацию и посмотреть, видит ли её слушатель
 echo   5  открыть конфиг в Notepad++
 echo   6  открыть журнал
+echo   7  слушать и прятать срабатывание от приложений (--consume)
 echo   0  выход (по Enter)
 echo.
 set "SEL="
+set "HIDE="
 set /p "SEL=Пункт (по Enter - 0, выход): "
 if not defined SEL exit /b 0
 
 :run
 if "%SEL%"=="1" goto listen
+if "%SEL%"=="7" (set "HIDE=--consume"& goto listen)
 if "%SEL%"=="2" (
     "%EXE%" --set-hotkey
     goto after
@@ -88,7 +91,8 @@ goto after
 rem Два слушателя сработают на каждое нажатие дважды, поэтому прежний снимаем: taskkill сам
 rem различает «нет такой задачи» и «убил», отдельная проверка не нужна.
 taskkill /IM switch.exe /F >nul 2>&1
-"%EXE%"
+if defined HIDE echo Спрятанное срабатывание: приложения и Punto клавиш не увидят.
+"%EXE%" %HIDE%
 echo.
 echo Слушатель остановлен.
 goto after
