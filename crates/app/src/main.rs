@@ -19,7 +19,7 @@ use switch_core::clipboard::{
 };
 use switch_core::config::{self, Action as ActionConfig, Config, LoadedConfig};
 use switch_core::engine::{Engine, Fire, RuleKind};
-use switch_core::hotkey::{KeyId, PhysicalKey, Side, Spec, Token};
+use switch_core::hotkey::{KeyId, NamedKey, PhysicalKey, Side, Spec, Token};
 // `Control` — ответ обработчика на каждое событие: пропустить клавишу, спрятать её от
 // приложений или завершить подписку. Раньше обработчик возвращал `bool` («спрятать?»), и для
 // записи хоткея этого не хватало: поток нужно уметь останавливать по времени, а не по клавише.
@@ -483,6 +483,9 @@ struct TapKeys<'a> {
     backend: Box<dyn InputBackend>,
     copy: Vec<PhysicalKey>,
     paste: Vec<PhysicalKey>,
+    /// Клавиши для возврата выделения после вставки: удерживаем Shift и шагаем стрелкой влево.
+    shift: PhysicalKey,
+    left: PhysicalKey,
     hold_ms: u64,
     journal: &'a Journal,
 }
@@ -495,6 +498,8 @@ fn make_keys<'a>(hold_ms: u64, journal: &'a Journal) -> Option<TapKeys<'a>> {
         backend,
         copy: vec![ctrl, letter('c')],
         paste: vec![ctrl, letter('v')],
+        shift: PhysicalKey::new(KeyId::Shift, Side::Left),
+        left: PhysicalKey::new(KeyId::Named(NamedKey::Left), Side::Any),
         hold_ms,
         journal,
     })
@@ -510,6 +515,40 @@ impl Hotkeys for TapKeys<'_> {
         self.journal.line("keys: отправляем Ctrl+V (правый Ctrl)");
         tap(self.backend.as_mut(), &self.paste, self.hold_ms)
     }
+
+    /// Выделение после вставки: зажать Shift и `steps` раз нажать «стрелка влево». Так поступает
+    /// Punto Switcher, и это единственный способ, работающий в любом редакторе без координат окна
+    /// и без UIA: стрелка на месте и в Notepad++, и в Word, и в поле браузера.
+    ///
+    /// Shift отпускаем в любом исходе, иначе залипшая модификатор-клавица ломает пользователю
+    /// весь дальнейший ввод.
+    fn select_back(&mut self, steps: usize) -> Result<(), BackendError> {
+        if steps == 0 {
+            return Ok(());
+        }
+        self.journal.line(&format!(
+            "keys: возвращаем выделение: {steps} шагов Shift+← (левый Shift)"
+        ));
+        self.backend.inject(&[self.shift], true)?;
+        let walked = walk_left(self.backend.as_mut(), self.left, steps);
+        let released = self.backend.inject(&[self.shift], false);
+        walked?;
+        released
+    }
+}
+
+/// Шагает стрелкой влево `steps` раз. Shift здесь не при чём — его удерживает вызывающий код,
+/// чтобы при ошибке на полпути всё равно можно было его отпустить.
+fn walk_left(
+    backend: &mut dyn InputBackend,
+    left: PhysicalKey,
+    steps: usize,
+) -> Result<(), BackendError> {
+    for _ in 0..steps {
+        backend.inject(&[left], true)?;
+        backend.inject(&[left], false)?;
+    }
+    Ok(())
 }
 
 /// Обёртка буфера: каждая операция оставляет строку в журнале, чтобы по `switch.log` было видно,
@@ -1031,7 +1070,12 @@ wt, conhost, far, alacritty и другие), срабатывание проп�
       момент физически удержан как часть комбинации);
   1.3 дождаться изменения буфера: не изменился — выделения нет, и ничего не трогаем;
   1.4 поменять каждый символ по таблице кодов клавиш (ghbdtn → привет), активный язык не смотрим;
-  1.5 положить перекодированный текст в буфер, отправить Ctrl+V и вернуть из снимка все форматы.
+  1.5 положить перекодированный текст в буфер, отправить Ctrl+V, вернуть выделение на вставленном
+      тексте и восстановить из снимка все форматы.
+Выделение возвращаем потому, что Ctrl+V его съедает: каретка остаётся в конце вставленного, и
+второй хоткей уже не переключает раскладку обратно. Способ — зажать Shift и шагнуть стрелкой влево
+столько раз, сколько позиций занимает текст; перевод строки считается одной позицией, хотя в буфере
+это два символа (\r\n), иначе выделение уползало бы на строку выше.
 Снимок нужен затем, чтобы браузер, Word или проводник не потеряли своё: HTML, RTF и список файлов
 возвращаются байт в байт. Если формат не отдаёт данные даже через OLE, решение зависит от того, что
 это за формат. Потеря содержимого (битмап, файлы, rich text) останавливает конвейер до шага 1.2 —

@@ -121,6 +121,31 @@ pub trait Clipboard {
 pub trait Hotkeys {
     fn copy(&mut self) -> Result<(), BackendError>;
     fn paste(&mut self) -> Result<(), BackendError>;
+    /// Выделить `steps` позиций назад от каретки. После Ctrl+V каретка стоит в конце вставленного
+    /// текста, и выделение теряется; мы возвращаем его, чтобы пользователь мог нажать хоткей ещё
+    /// раз и получить исходную раскладку, или сразу скопировать результат.
+    ///
+    /// `steps` считается ядром ([`caret_steps`]), способ нажатия — забота платформы: стрелка с
+    /// зажатым Shift, а не перетаскивание мышью, потому что мышь требует координат окна.
+    fn select_back(&mut self, steps: usize) -> Result<(), BackendError>;
+}
+
+/// Сколько позиций каретки занимает текст — то есть сколько раз надо нажать «стрелку влево», чтобы
+/// от конца вставленного вернуться к его началу.
+///
+/// Считаем позициями, а не символами: перевод строки `\r\n` в буфере обмена — два символа, а в
+/// документе — один шаг каретки через строку. Одиночные `\n` и `\r` (Unix-текст, вставленный в
+/// редактор с CRLF) тоже один шаг.
+pub fn caret_steps(text: &str) -> usize {
+    let mut steps = 0;
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\r' && chars.peek() == Some(&'\n') {
+            chars.next();
+        }
+        steps += 1;
+    }
+    steps
 }
 
 /// Чем закончился конвейер. Каждый вариант — отдельная строка в журнале, потому что пользователю
@@ -184,7 +209,7 @@ impl std::fmt::Display for Outcome {
 }
 
 /// Полная схема: снимок → Ctrl+C → дождаться изменения → перекодировать → положить текст →
-/// Ctrl+V → подождать `settle` → вернуть снимок.
+/// Ctrl+V → выделить вставленное → подождать `settle` → вернуть снимок.
 ///
 /// `settle` — время между вставкой и возвратом снимка. Приложение читает буфер не в ту же
 /// миллисекунду, что получила нажатие, и если мы перепишем буфер раньше, чем оно его прочитает,
@@ -227,6 +252,10 @@ pub fn recode_selection(
 
     clipboard.set_text(&recoded)?;
     keys.paste()?;
+    // Вставка съедает выделение: каретка оказывается в её конце. Возвращаем выделение назад на
+    // столько позиций, занял вставленный текст, — иначе второй хоткей уже не переключает раскладку
+    // обратно, а ищет выделение там, где его нет.
+    keys.select_back(caret_steps(&recoded))?;
 
     // Пауза перед восстановлением: часть приложений читает буфер не в момент нажатия, а чуть
     // позже, и мгновенная перезапись отняла бы у них вставляемый текст.
@@ -241,7 +270,9 @@ pub fn recode_selection(
 
 #[cfg(test)]
 mod tests {
-    use super::{Backup, BufferKind, Clipboard, Hotkeys, Outcome, Peek, recode_selection};
+    use super::{
+        Backup, BufferKind, Clipboard, Hotkeys, Outcome, Peek, caret_steps, recode_selection,
+    };
     use crate::input::BackendError;
     use std::time::Duration;
 
@@ -366,6 +397,21 @@ mod tests {
             self.calls.push("paste".into());
             Ok(())
         }
+
+        fn select_back(&mut self, steps: usize) -> Result<(), BackendError> {
+            self.calls.push(format!("select:{steps}"));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn caret_steps_counts_document_positions_not_symbols() {
+        assert_eq!(caret_steps("привет"), 6);
+        // \r\n в буфере обмена — два символа, в документе — один шаг каретки через строку:
+        // «a», «b», перевод строки, «c», «d» = 5 позиций, а не 6.
+        assert_eq!(caret_steps("ab\r\ncd"), 5);
+        assert_eq!(caret_steps("ab\ncd"), 5);
+        assert_eq!(caret_steps(""), 0);
     }
 
     #[test]
@@ -390,8 +436,12 @@ mod tests {
         );
         assert_eq!(
             keys.calls,
-            vec!["copy".to_string(), "paste".to_string()],
-            "Ctrl+C до вставки, Ctrl+V после"
+            vec![
+                "copy".to_string(),
+                "paste".to_string(),
+                "select:6".to_string()
+            ],
+            "Ctrl+C до вставки, выделение — сразу после Ctrl+V и до возврата снимка"
         );
     }
 
