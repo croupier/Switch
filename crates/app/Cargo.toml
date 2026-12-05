@@ -11,6 +11,10 @@ serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 switch-win.workspace = true
+# Пререлиз: иконка в трее (Tauri-проект, тот же `windows`-бекграунд, что у нас).
+tray-icon = "0"
+# Поток трея крутит цикл сообщений Windows (GetMessageW) — сами вызовы берутся отсюда.
+windows.workspace = true
 
 [[bin]]
 name = "switch"

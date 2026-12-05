@@ -7,6 +7,10 @@
 
 // Модуль = отдельный файл той же программы. Здесь он отвечает за консольную запись комбинации.
 mod record;
+// Иконка в системном лотке: тумблер перекодировки и выход из программы. Нужна только Windows —
+// на macOS и Linux свой лоток, свои библиотеки и свой этап.
+#[cfg(windows)]
+mod tray;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -290,6 +294,18 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
 
     let (tx, rx) = mpsc::channel::<Task>();
     let engine = Arc::new(std::sync::Mutex::new(Engine::new(rules, ignore_injected)));
+    // Трей ставим после движка, но до хука: иконка — единственный способ выключить перехват и
+    // остановить программу, когда она запущена двойным кликом и окна у неё нет.
+    //
+    // Ручку потока не сохраняем и не «джойним»: основной поток занят циклом сообщений хука, а
+    // завершение нужно только по пункту меню «Выход», и оно идёт через stop_listen().
+    //
+    // В --selftest иконки не будет: этот режим живёт секунду и завершается сам, а иконка,
+    // мелькнувшая и пропавшая, выглядит как сбой трея.
+    #[cfg(windows)]
+    if opts.selftest.is_none() {
+        tray::spawn(Arc::clone(journal), Arc::clone(&engine));
+    }
     // Обработчик вызывается из потока хука, поэтому движок и отправка событий в рабочий поток
     // спрятаны за `Arc<Mutex<..>>`. Возвращаемое `Control` говорит хуку, что делать с нажатием.
     let handler: EventHandler = Arc::new(std::sync::Mutex::new(move |ev: KeyEvent| -> Control {
@@ -334,7 +350,9 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         }
     }));
 
-    journal.line("listen: ожидание клавиш (Ctrl+C останавливает)");
+    journal.line(
+        "listen: ожидание клавиш (в трее: левый клик — пауза/включить, правый — «Выход»; в консоли ещё и Ctrl+C)",
+    );
     let worker_journal = Arc::clone(journal);
     let worker_actions = Arc::clone(&actions);
     // Длительность «удержания» синтетических Ctrl+C/Ctrl+V берём из того же ключа --hold-ms,
