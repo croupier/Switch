@@ -398,7 +398,10 @@ fn deliver(journal: &Journal, actions: &Actions, fire: Fire, hold_ms: u64, settl
     // только фокус у обычного приложения. Действие по срабатыванию (пока это stub.exe) запускаем
     // после: перекодировка — основное, действие осталось как проверка этапа 1.
     wait_hotkey_release(&fire.keys, journal);
-    match run_recode(journal, hold_ms, settle_ms) {
+    // Правило `word_hotkey` даёт конвейеру право выделить последнее слово, если своего выделения
+    // нет; обычное `hotkey` этого не делает — там пользователь ждёт реакции только на выделение.
+    let word_fallback = matches!(fire.kind, RuleKind::WordHotkey);
+    match run_recode(journal, hold_ms, settle_ms, word_fallback) {
         Ok(outcome) => {
             journal.line(&format!("recode: {outcome}"));
             println!("перекодировка: {outcome}");
@@ -445,7 +448,15 @@ fn wait_hotkey_release(keys: &[PhysicalKey], journal: &Journal) {
 }
 
 /// Собрать и прогнать конвейер перекодировки. Возвращает исход — ядро само решает, где встать.
-fn run_recode(journal: &Journal, hold_ms: u64, settle_ms: u64) -> Result<RecodeOutcome, String> {
+///
+/// `word_fallback` приходит из вида сработавшего правила: по нему ядро понимает, можно ли при
+/// отсутствии выделения выделить последнее слово самим (см. [`recode_selection`]).
+fn run_recode(
+    journal: &Journal,
+    hold_ms: u64,
+    settle_ms: u64,
+    word_fallback: bool,
+) -> Result<RecodeOutcome, String> {
     let Some(clipboard) = make_clipboard() else {
         return Err("буфер обмена на этой платформе ещё не подключён".into());
     };
@@ -458,8 +469,13 @@ fn run_recode(journal: &Journal, hold_ms: u64, settle_ms: u64) -> Result<RecodeO
         backup_kind: BufferKind::default(),
     };
     let mut keys = backend;
-    recode_selection(&mut clipboard, &mut keys, Duration::from_millis(settle_ms))
-        .map_err(|err| err.to_string())
+    recode_selection(
+        &mut clipboard,
+        &mut keys,
+        Duration::from_millis(settle_ms),
+        word_fallback,
+    )
+    .map_err(|err| err.to_string())
 }
 
 /// Буфер обмена этой ОС. Ядру нужен трейт, а не конкретный тип — так macOS и Linux подставятся
@@ -488,6 +504,10 @@ struct TapKeys<'a> {
     /// Клавиши для возврата выделения после вставки: удерживаем Shift и шагаем стрелкой влево.
     shift: PhysicalKey,
     left: PhysicalKey,
+    /// Аккорд выделения последнего слова: правые Ctrl+Shift с «стрелкой влево». Правые стороны —
+    /// потому что хоткей по умолчанию занимает левые Ctrl/Shift, а Windows переключает раскладку по
+    /// ЛЕВЫМ Ctrl+Shift: правый аккорд тот же жест для редактора и незаметен для переключателя.
+    word: Vec<PhysicalKey>,
     hold_ms: u64,
     journal: &'a Journal,
 }
@@ -496,12 +516,14 @@ fn make_keys<'a>(hold_ms: u64, journal: &'a Journal) -> Option<TapKeys<'a>> {
     let backend = make_injector()?;
     let ctrl = PhysicalKey::new(KeyId::Ctrl, Side::Right);
     let letter = |c: char| PhysicalKey::new(KeyId::Char(c), Side::Any);
+    let left = PhysicalKey::new(KeyId::Named(NamedKey::Left), Side::Any);
     Some(TapKeys {
         backend,
         copy: vec![ctrl, letter('c')],
         paste: vec![ctrl, letter('v')],
         shift: PhysicalKey::new(KeyId::Shift, Side::Left),
-        left: PhysicalKey::new(KeyId::Named(NamedKey::Left), Side::Any),
+        left,
+        word: vec![ctrl, PhysicalKey::new(KeyId::Shift, Side::Right), left],
         hold_ms,
         journal,
     })
@@ -516,6 +538,19 @@ impl Hotkeys for TapKeys<'_> {
     fn paste(&mut self) -> Result<(), BackendError> {
         self.journal.line("keys: отправляем Ctrl+V (правый Ctrl)");
         tap(self.backend.as_mut(), &self.paste, self.hold_ms)
+    }
+
+    /// Выделение последнего слова: один тап правых `Ctrl+Shift+←`. Редакторы понимают его одинаково
+    /// — курсор встаёт в конец слова, начало слова выделено, — и это не трогает выделение, если оно
+    /// уже есть: метод вызывается только когда своего выделения не нашли.
+    ///
+    /// Правые модификаторы вместо обычных `ctrl+shift+left` по той же причине, по какой copy/paste
+    /// берут правый Ctrl: левые заняты физически удержанным хоткеем, а левые Ctrl+Shift к тому же
+    /// служба переключения раскладки.
+    fn select_word(&mut self) -> Result<(), BackendError> {
+        self.journal
+            .line("keys: выделяем последнее слово: RCtrl+RShift+←");
+        tap(self.backend.as_mut(), &self.word, self.hold_ms)
     }
 
     /// Выделение после вставки: зажать Shift и `steps` раз нажать «стрелка влево». Так поступает
