@@ -131,6 +131,25 @@ pub fn config_dir() -> Option<PathBuf> {
         .and_then(|exe| exe.parent().map(PathBuf::from))
 }
 
+/// Путь к журналу без создания конфиг-файла: имя читаем из файла, если он существует и
+/// разбирается, иначе берём значение по умолчанию. Нужен оболочкам (`switch.bat`), которые
+/// хотят показать человеку, где легают логи, до первого запуска программы.
+pub fn log_path(explicit: Option<&Path>) -> PathBuf {
+    let path = locate(explicit);
+    let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let name = fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Config>(&raw).ok())
+        .map(|cfg| cfg.log_file)
+        .unwrap_or_else(|| Config::default().log_file);
+    let log = PathBuf::from(&name);
+    if log.is_absolute() {
+        log
+    } else {
+        dir.join(log)
+    }
+}
+
 pub fn default_config_path() -> PathBuf {
     match config_dir() {
         Some(dir) => dir.join(CONFIG_FILE_NAME),

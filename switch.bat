@@ -1,0 +1,107 @@
+@echo off
+chcp 65001 >nul
+setlocal EnableExtensions
+
+rem Меню переключателя в одном окне: ничего не сворачивается и не дублируется.
+rem Пункт можно передать параметром (switch.bat 5) - тогда без меню и без паузы, удобно для
+rem ярлыка на рабочем столе.
+
+set "ROOT=%~dp0"
+set "EXE="
+if exist "%ROOT%target\release\switch.exe" set "EXE=%ROOT%target\release\switch.exe"
+if not defined EXE if exist "%ROOT%target\debug\switch.exe" set "EXE=%ROOT%target\debug\switch.exe"
+if not defined EXE (
+    echo Бинарник switch.exe не найден. Соберите: cargo build --workspace
+    pause
+    exit /b 1
+)
+
+rem Пути спрашиваем у самой программы, а не собираем из %~dp0: конфиг, имя журнала и
+rem относительные пути действий живут в конфиге - угадать их значит однажды показать не тот файл.
+set "CFG="
+for /f "usebackq delims=" %%i in (`"%EXE%" --print-config`) do set "CFG=%%i"
+if not defined CFG (
+    echo Программа не вернула путь к конфигу
+    pause
+    exit /b 1
+)
+
+set "LOG="
+for /f "usebackq delims=" %%i in (`"%EXE%" --print-log`) do set "LOG=%%i"
+if not defined LOG set "LOG=%ROOT%switch.log"
+
+set "NPP=%ProgramFiles(x86)%\Notepad++\notepad++.exe"
+if not exist "%NPP%" set "NPP=%ProgramFiles%\Notepad++\notepad++.exe"
+if not exist "%NPP%" set "NPP=notepad.exe"
+
+if "%~1"=="" goto menu
+set "SEL=%~1"
+goto run
+
+:menu
+cls
+echo QEX Switch
+echo   программа: %EXE%
+echo   конфиг:    %CFG%
+echo   журнал:    %LOG%
+echo.
+echo   1  слушать клавиши
+echo   2  записать hotkey
+echo   3  записать double_hotkey
+echo   4  самопроверка: отправить комбинацию и посмотреть, видит ли её слушатель
+echo   5  открыть конфиг в Notepad++
+echo   6  открыть журнал
+echo   0  выход
+echo.
+set "SEL="
+set /p "SEL=Пункт: "
+if not defined SEL exit /b 0
+
+:run
+if "%SEL%"=="1" goto listen
+if "%SEL%"=="2" (
+    "%EXE%" --set-hotkey
+    goto after
+)
+if "%SEL%"=="3" (
+    "%EXE%" --set-double-hotkey
+    goto after
+)
+if "%SEL%"=="4" goto selftest
+if "%SEL%"=="5" (
+    start "Конфиг" "%NPP%" "%CFG%"
+    goto after
+)
+if "%SEL%"=="6" (
+    start "Журнал" "%NPP%" "%LOG%"
+    goto after
+)
+if "%SEL%"=="0" exit /b 0
+echo неизвестный пункт: %SEL%
+goto after
+
+:listen
+rem Два слушателя сработают на каждое нажатие дважды, поэтому прежний снимаем: taskkill сам
+rem различает «нет такой задачи» и «убил», отдельная проверка не нужна.
+taskkill /IM switch.exe /F >nul 2>&1
+"%EXE%"
+echo.
+echo Слушатель остановлен.
+goto after
+
+:selftest
+rem Пустой ответ = пустая строка в --selftest: программа сама возьмёт комбинацию из конфига.
+set "COMBO="
+set /p "COMBO=Комбинация (Enter - hotkey из конфига): "
+set "TIMES="
+set /p "TIMES=Сколько раз (Enter - 2): "
+if not defined TIMES set "TIMES=2"
+"%EXE%" --selftest "%COMBO%" --count "%TIMES%"
+goto after
+
+:after
+rem В режиме параметра выходим сразу: батник зовут ярлык или скрипт, pause ему не нужен.
+if not "%~1"=="" exit /b 0
+echo.
+pause
+goto menu

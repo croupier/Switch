@@ -32,8 +32,9 @@ struct Options {
     hold_ms: u64,
     linger_ms: u64,
     help: bool,
-    print_config: bool,
-    init: bool, // создать конфиг по умолчанию и напечатать путь к нему
+    print_config: bool, // напечатать путь к конфигу и выйти
+    print_log: bool,    // напечатать путь к журналу и выйти
+    init: bool,         // создать конфиг по умолчанию и напечатать путь к нему
 }
 
 impl Default for Options {
@@ -49,6 +50,7 @@ impl Default for Options {
             linger_ms: 700,
             help: false,
             print_config: false,
+            print_log: false,
             init: false,
         }
     }
@@ -68,6 +70,12 @@ pub fn main() -> ExitCode {
     }
     if opts.print_config {
         println!("{}", config::locate(opts.config.as_deref()).display());
+        return ExitCode::SUCCESS;
+    }
+    // --print-log: только путь к журналу, без создания файла. Оболочкам (switch.bat) нужно
+    // показать человеку, где читать лог, не запуская слушателя.
+    if opts.print_log {
+        println!("{}", config::log_path(opts.config.as_deref()).display());
         return ExitCode::SUCCESS;
     }
     // --init: готовит файл со значениями по умолчанию и печатает путь к нему. Один запуск,
@@ -188,16 +196,34 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     }
 
     // --selftest слушает и тут же отправляет комбинацию себе: без правил и действий смысл теряется.
+    // Свои нажатия при этом синтетические, а `ignore_injected` по умолчанию их отбрасывает —
+    // самопроверка молчала бы и выглядела как сломанный хоткей. Значит, в этом режиме её отключаем.
+    let ignore_injected = if opts.selftest.is_some() && loaded.config.ignore_injected {
+        journal.line(
+            "selftest: ignore_injected временно выключен, иначе свои SendInput-события не видны",
+        );
+        false
+    } else {
+        loaded.config.ignore_injected
+    };
     if let Some(spec_raw) = &opts.selftest {
-        let spec = Spec::parse(spec_raw).map_err(|e| e.to_string())?;
+        // Пустая строка означает «проверить то, что уже записано в конфиге»: оболочке вроде
+        // switch.bat не нужно разбирать JSON, чтобы отправить родную комбинацию.
+        let spec = if spec_raw.trim().is_empty() {
+            rules
+                .iter()
+                .find(|rule| rule.kind == RuleKind::Hotkey)
+                .or_else(|| rules.first())
+                .map(|rule| rule.spec.clone())
+                .ok_or("в конфиге нет ни одного правила для самопроверки")?
+        } else {
+            Spec::parse(spec_raw).map_err(|e| e.to_string())?
+        };
         start_injector(Arc::clone(journal), spec, opts, true);
     }
 
     let (tx, rx) = mpsc::channel::<Fire>();
-    let engine = Arc::new(std::sync::Mutex::new(Engine::new(
-        rules,
-        loaded.config.ignore_injected,
-    )));
+    let engine = Arc::new(std::sync::Mutex::new(Engine::new(rules, ignore_injected)));
     // Обработчик вызывается из потока хука, поэтому движок и отправка событий в рабочий поток
     // спрятаны за `Arc<Mutex<..>>`. Возвращаемое `Control` говорит хуку, что делать с нажатием.
     let handler: EventHandler = Arc::new(std::sync::Mutex::new(move |ev: KeyEvent| -> Control {
@@ -544,6 +570,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
             "holdms" => opts.hold_ms = number(&arg, value(&arg)?)?,
             "lingerms" => opts.linger_ms = number(&arg, value(&arg)?)?,
             "printconfig" => opts.print_config = true,
+            "printlog" => opts.print_log = true,
             "init" => opts.init = true,
             "help" | "h" => opts.help = true,
             "sethotkey" => opts.record = Some(RuleKind::Hotkey),
@@ -574,7 +601,9 @@ switch — переключатель раскладки, этап 1 (горяч
   switch --set-double-hotkey               записать клавишу для двойного нажатия
   switch --send \"ctrl+shift\" [--count 2]     отправить комбинацию в систему (проверка)
   switch --selftest \"rctrl\" --count 2        слушать и сразу отправить самому себе
+  switch --selftest \"\"                       то же, но с комбинацией из конфига
   switch --print-config                    показать путь к конфигу
+  switch --print-log                       показать путь к журналу
   switch --init                            создать конфиг по умолчанию и показать путь к нему
 
 Регистр и вид ключа не важны: --set-hotkey, --SetHotKey и --set_hotkey — один ключ.
