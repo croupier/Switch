@@ -31,7 +31,8 @@ struct Options {
     spy: bool,
     /// Сколько миллисекунд наблюдать в режиме `--spy-keys` (0 — до Ctrl+C).
     spy_ms: u64,
-    /// Временно спрятать срабатывание от приложений, даже если в конфиге `consume_hotkey: false`.
+    /// Спрятать срабатывание от приложений поверх конфига: полезно, когда в файле стоит
+    /// `consume_hotkey: false`, а проверить перехват нужно без правки настроек.
     consume: bool,
     count: u8,
     gap_ms: u64,
@@ -755,7 +756,7 @@ f1-f24, num0-num9, space, enter, numenter, tab, esc, стрелки и проч�
   hotkey                 одинарная комбинация, например \"ctrl+shift\"
   double_hotkey          двойное подряд нажатие одной клавиши, например \"shift\"
   double_press_window_ms окно между двумя нажатиями
-  consume_hotkey         прятать нажатие от приложений
+  consume_hotkey         прятать нажатие от приложений (по умолчанию true — хоткей наш)
   ignore_injected        игнорировать синтетический ввод
   action / double_action program + args + env, запускается по срабатыванию
 "

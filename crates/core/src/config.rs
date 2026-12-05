@@ -33,6 +33,9 @@ pub struct Config {
     pub double_press_window_ms: u64,
     /// Прятать срабатывание от приложений: скрытое нажатие и его отпускание не доходят до окон.
     /// Первое нажатие двойной комбинации не прячется — в момент него ещё неизвестно о втором.
+    /// По умолчанию `true`: хоткей наш, и второй переключатель (Punto, системное переключение
+    /// раскладок) не должен реагировать на то же нажатие. Прозрачность нужна только для
+    /// отладки — её включают значением `false` или ключом запуска.
     pub consume_hotkey: bool,
     /// Игнорировать синтетический ввод, чтобы собственный SendInput не запускал правила.
     pub ignore_injected: bool,
@@ -48,7 +51,7 @@ impl Default for Config {
             hotkey: "ctrl+shift".into(),
             double_hotkey: "shift".into(),
             double_press_window_ms: 350,
-            consume_hotkey: false,
+            consume_hotkey: true,
             ignore_injected: true,
             log_file: "switch.log".into(),
             action: Action {
