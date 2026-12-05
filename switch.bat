@@ -64,14 +64,17 @@ set /p "SEL=Пункт (по Enter - 0, выход): "
 if not defined SEL exit /b 0
 
 :run
+rem switch.exe собран как GUI-процесс (без окна консоли), и cmd такому ребёнку не ждёт:
+rem интерактивные пункты запускаем через start /wait, иначе меню убежит в pause, а рекордер
+rem останется читать клавиши в этом же окне. Консоль ребёнок цепляет сам (attach в main).
 if "%SEL%"=="1" goto listen
 if "%SEL%"=="7" (set "HIDE=--consume"& goto listen)
 if "%SEL%"=="2" (
-    "%EXE%" --set-hotkey
+    start "" /wait "%EXE%" --set-hotkey
     goto after
 )
 if "%SEL%"=="3" (
-    "%EXE%" --set-double-hotkey
+    start "" /wait "%EXE%" --set-double-hotkey
     goto after
 )
 if "%SEL%"=="4" goto selftest
@@ -92,7 +95,7 @@ rem Два слушателя сработают на каждое нажати�
 rem различает «нет такой задачи» и «убил», отдельная проверка не нужна.
 taskkill /IM switch.exe /F >nul 2>&1
 if defined HIDE echo Спрятанное срабатывание: приложения и Punto клавиш не увидят.
-"%EXE%" %HIDE%
+start "" /wait "%EXE%" %HIDE%
 echo.
 echo Слушатель остановлен.
 goto after
@@ -104,7 +107,7 @@ set /p "COMBO=Комбинация (по Enter - hotkey из конфига): "
 set "TIMES="
 set /p "TIMES=Сколько раз (по Enter - 2): "
 if not defined TIMES set "TIMES=2"
-"%EXE%" --selftest "%COMBO%" --count "%TIMES%"
+start "" /wait "%EXE%" --selftest "%COMBO%" --count "%TIMES%"
 goto after
 
 :after

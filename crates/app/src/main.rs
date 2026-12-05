@@ -1,5 +1,10 @@
 //! switch: слушает горячие клавиши и запускает действие по срабатыванию.
 
+// Пререлиз Windows: двойной клик не должен открывать окно консоли вообще. С этим атрибутом
+// бинарник помечен как GUI-процесс, а потоки ему подготавливает `prepare_stdio` (см. первый вызов
+// в main): из-под `switch.bat` — родительская консоль, двойным кликом — `NUL`.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 // Модуль = отдельный файл той же программы. Здесь он отвечает за консольную запись комбинации.
 mod record;
 
@@ -76,6 +81,22 @@ impl Default for Options {
 }
 
 pub fn main() -> ExitCode {
+    // До первого же вывода: у GUI-процесса стандартные ручки невалидны, а `println!` на ошибке
+    // паникует. Функция решает и запуск из меню (`switch.bat`), и запуск двойным кликом.
+    #[cfg(windows)]
+    switch_win::console::prepare_stdio();
+    // Временная диагностика пререлиза (2026-12-05): пишет, что реально видно в стандартных
+    // потоках после prepare_stdio, и в консоль, и в файл — файл гарантированно доживает до нас
+    // при любом способе запуска.
+    if std::env::args().any(|a| a == "--stdio-probe") {
+        #[cfg(windows)]
+        {
+            let line = switch_win::console::probe();
+            println!("stdio: {line}");
+            let _ = std::fs::write(".sandbox/probe-last.txt", format!("{line}\n"));
+        }
+        return ExitCode::SUCCESS;
+    }
     let opts = match parse_args(std::env::args().skip(1)) {
         Ok(opts) => opts,
         Err(err) => {
