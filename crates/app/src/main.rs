@@ -15,7 +15,7 @@ use switch_core::action::{self, ActionError, ResolvedAction};
 // Конвейер перекодировки живёт в ядре (`recode_selection`), а `Clipboard`/`Hotkeys` — это договорённость,
 // которую ниже реализуют этот модуль (нажатия) и `switch_win::clipboard` (буфер).
 use switch_core::clipboard::{
-    Backup, Clipboard, Hotkeys, Outcome as RecodeOutcome, Peek, recode_selection,
+    Backup, BufferKind, Clipboard, Hotkeys, Outcome as RecodeOutcome, Peek, recode_selection,
 };
 use switch_core::config::{self, Action as ActionConfig, Config, LoadedConfig};
 use switch_core::engine::{Engine, Fire, RuleKind};
@@ -43,6 +43,9 @@ struct Options {
     gap_ms: u64,
     hold_ms: u64,
     linger_ms: u64,
+    /// Сколько ждать между Ctrl+V и возвратом снимка буфера: приложение читает буфер не в
+    /// тот же момент, что получило нажатие, и ранняя перезапись вставила бы старое содержимое.
+    settle_ms: u64,
     help: bool,
     print_config: bool, // напечатать путь к конфигу и выйти
     print_log: bool,    // напечатать путь к журналу и выйти
@@ -63,6 +66,7 @@ impl Default for Options {
             gap_ms: 120,
             hold_ms: 40,
             linger_ms: 700,
+            settle_ms: 150,
             help: false,
             print_config: false,
             print_log: false,
@@ -315,10 +319,17 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     // Длительность «удержания» синтетических Ctrl+C/Ctrl+V берём из того же ключа --hold-ms,
     // что и у --send: пользователь уже умеет подстраивать её под медленные приложения.
     let worker_hold = opts.hold_ms;
+    let worker_settle = opts.settle_ms;
     let worker = thread::spawn(move || {
         while let Ok(task) = rx.recv() {
             match task {
-                Task::Deliver(fire) => deliver(&worker_journal, &worker_actions, fire, worker_hold),
+                Task::Deliver(fire) => deliver(
+                    &worker_journal,
+                    &worker_actions,
+                    fire,
+                    worker_hold,
+                    worker_settle,
+                ),
                 Task::Skipped(reason) => {
                     worker_journal.line(&format!("gate: пропуск срабатывания — {reason}"));
                     println!("пропуск: {reason} — действие не запускаем, клавиши ушли в окно");
@@ -359,7 +370,7 @@ impl Actions {
     }
 }
 
-fn deliver(journal: &Journal, actions: &Actions, fire: Fire, hold_ms: u64) {
+fn deliver(journal: &Journal, actions: &Actions, fire: Fire, hold_ms: u64, settle_ms: u64) {
     let keys = fire
         .keys
         .iter()
@@ -385,7 +396,7 @@ fn deliver(journal: &Journal, actions: &Actions, fire: Fire, hold_ms: u64) {
     // только фокус у обычного приложения. Действие по срабатыванию (пока это stub.exe) запускаем
     // после: перекодировка — основное, действие осталось как проверка этапа 1.
     wait_hotkey_release(&fire.keys, journal);
-    match run_recode(journal, hold_ms) {
+    match run_recode(journal, hold_ms, settle_ms) {
         Ok(outcome) => {
             journal.line(&format!("recode: {outcome}"));
             println!("перекодировка: {outcome}");
@@ -432,7 +443,7 @@ fn wait_hotkey_release(keys: &[PhysicalKey], journal: &Journal) {
 }
 
 /// Собрать и прогнать конвейер перекодировки. Возвращает исход — ядро само решает, где встать.
-fn run_recode(journal: &Journal, hold_ms: u64) -> Result<RecodeOutcome, String> {
+fn run_recode(journal: &Journal, hold_ms: u64, settle_ms: u64) -> Result<RecodeOutcome, String> {
     let Some(clipboard) = make_clipboard() else {
         return Err("буфер обмена на этой платформе ещё не подключён".into());
     };
@@ -442,9 +453,11 @@ fn run_recode(journal: &Journal, hold_ms: u64) -> Result<RecodeOutcome, String> 
     let mut clipboard = LoggedClipboard {
         inner: clipboard,
         journal,
+        backup_kind: BufferKind::default(),
     };
     let mut keys = backend;
-    recode_selection(&mut clipboard, &mut keys).map_err(|err| err.to_string())
+    recode_selection(&mut clipboard, &mut keys, Duration::from_millis(settle_ms))
+        .map_err(|err| err.to_string())
 }
 
 /// Буфер обмена этой ОС. Ядру нужен трейт, а не конкретный тип — так macOS и Linux подставятся
@@ -504,13 +517,17 @@ impl Hotkeys for TapKeys<'_> {
 struct LoggedClipboard<'a> {
     inner: Box<dyn Clipboard>,
     journal: &'a Journal,
+    /// Тип буфера по последнему снимку — нужен, чтобы в строке «возвращаем снимок» было видно, ЧТО
+    /// именно мы возвращаем: текст или картинку с файлами.
+    backup_kind: BufferKind,
 }
 
 impl Clipboard for LoggedClipboard<'_> {
     fn peek(&mut self) -> Result<Peek, BackendError> {
         let peek = self.inner.peek()?;
         self.journal.line(&format!(
-            "clipboard: текст {} символов, прочие форматы: {}",
+            "clipboard: тип — {}, текст {} символов, прочие форматы: {}",
+            peek.kind.label(),
             peek.text.as_deref().map(|t| t.chars().count()).unwrap_or(0),
             if peek.extra.is_empty() {
                 "нет".to_string()
@@ -532,31 +549,53 @@ impl Clipboard for LoggedClipboard<'_> {
     fn snapshot(&mut self) -> Result<Backup, BackendError> {
         let backup = self.inner.snapshot()?;
         // Строчка о потерях важнее строчки об успехе: по ней видно, почему конвейер встал,
-        // не дойдя до нажатий.
+        // не дойдя до нажатий. Служебные и «содержимые» потери различаем: первые не блокируют.
+        let lost = if backup.lost.is_empty() {
+            "нет".to_string()
+        } else {
+            backup.lost.join(", ")
+        };
+        let blocked = if backup.lost_content.is_empty() {
+            String::new()
+        } else {
+            format!(" — потеряно содержимое: {}", backup.lost_content.join(", "))
+        };
+        self.backup_kind = backup.kind;
         self.journal.line(&format!(
-            "clipboard: снимок — {} форматов ({}), потеряно: {}",
+            "clipboard: снимок типа «{}» — {} форматов ({}), потеряно: {}{blocked}",
+            backup.kind.label(),
             backup.captured.len(),
             backup.captured.join(", "),
-            if backup.lost.is_empty() {
-                "нет".to_string()
-            } else {
-                backup.lost.join(", ")
-            }
+            lost
         ));
         Ok(backup)
     }
 
     fn restore(&mut self) -> Result<(), BackendError> {
-        self.journal.line("clipboard: возвращаем снимок");
+        self.journal.line(&format!(
+            "clipboard: возвращаем снимок (тип был «{}»)",
+            self.backup_kind.label()
+        ));
         self.inner.restore()
     }
 
-    fn wait_change(&mut self, before: &Option<String>) -> Result<Option<String>, BackendError> {
+    fn wait_change(&mut self, before: &Option<String>) -> Result<Option<Peek>, BackendError> {
         let after = self.inner.wait_change(before)?;
         self.journal.line(&format!(
             "clipboard: после Ctrl+C {}",
             match &after {
-                Some(text) => format!("пришёл текст ({} символов)", text.chars().count()),
+                // Метку line-copy пишем явно: без неё следующая строка журнала сказала бы
+                // «перекодировать нечего» или «готово», а на самом деле выделения не было.
+                Some(peek) => match (peek.text.as_deref(), peek.whole_line) {
+                    (Some(text), true) => format!(
+                        "пришёл текст ({} символов) с меткой «строка целиком»",
+                        text.chars().count()
+                    ),
+                    (Some(text), false) => {
+                        format!("пришёл текст ({} символов)", text.chars().count())
+                    }
+                    (None, _) => "пришёл буфер без текста".to_string(),
+                },
                 None => "без изменений — выделения нет".to_string(),
             }
         ));
@@ -908,6 +947,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
             "count" => opts.count = number(&arg, value(&arg)?)? as u8,
             "gapms" => opts.gap_ms = number(&arg, value(&arg)?)?,
             "holdms" => opts.hold_ms = number(&arg, value(&arg)?)?,
+            "settlems" => opts.settle_ms = number(&arg, value(&arg)?)?,
             "lingerms" => opts.linger_ms = number(&arg, value(&arg)?)?,
             "printconfig" => opts.print_config = true,
             "printlog" => opts.print_log = true,
@@ -958,6 +998,7 @@ switch — переключатель раскладки, этап 1 (горяч
   switch --selftest \"rctrl\" --count 2        слушать и сразу отправить самому себе
   switch --selftest \"\"                       то же, но с комбинацией из конфига
   switch --consume                           слушать и прятать срабатывание, не меняя конфиг
+  switch --settle-ms 400                     ждать столько после Ctrl+V перед возвратом буфера
   switch --spy-keys [--spy-ms 10000]         показывать нажатия, дошедшие до приложений
   switch --print-config                      показать путь к конфигу
   switch --print-log                         показать путь к журналу
@@ -992,8 +1033,14 @@ wt, conhost, far, alacritty и другие), срабатывание проп�
   1.4 поменять каждый символ по таблице кодов клавиш (ghbdtn → привет), активный язык не смотрим;
   1.5 положить перекодированный текст в буфер, отправить Ctrl+V и вернуть из снимка все форматы.
 Снимок нужен затем, чтобы браузер, Word или проводник не потеряли своё: HTML, RTF и список файлов
-возвращаются байт в байт. Если формат не отдаёт данные даже через OLE (картинка, отложенная
-отрисовка чужим плагином), шаг 1.2 даже не начинается — в журнале будет список потерянных форматов.
+возвращаются байт в байт. Если формат не отдаёт данные даже через OLE, решение зависит от того, что
+это за формат. Потеря содержимого (битмап, файлы, rich text) останавливает конвейер до шага 1.2 —
+в журнале будет список. Потеря служебной метки не останавливает: редакторы кода кладут в буфер
+`MSDEVLineSelect` и `VisualStudioEditorOperationsLineCutCopyClipboardTag`, чьё значение живёт в самой
+ручке, а не в блоке памяти, — прочесть и вернуть их нельзя ни одним доступным способом, но текст от
+этого текстом быть не перестаёт.
+После шага 1.5 конвейер ждёт `--settle-ms` (по умолчанию 150) и только потом возвращает снимок: если
+приложение читает буфер медленнее, чем мы его перепишем, вставится старое содержимое.
 Каждый шаг пишет строку в журнал, поэтому по switch.log видно, на каком именно всё встало.
 Действие из конфига (stub.exe) запускается после перекодировки.
 

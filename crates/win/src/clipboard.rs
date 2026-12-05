@@ -39,7 +39,7 @@ use windows::Win32::System::Memory::{
 use windows::Win32::System::Ole::{OleGetClipboard, ReleaseStgMedium};
 use windows::core::{Error as WinError, Result as WinResult};
 
-use switch_core::clipboard::{Backup, Clipboard, Peek};
+use switch_core::clipboard::{Backup, BufferKind, Clipboard, Peek};
 use switch_core::input::BackendError;
 
 /// Старый 8-битный текст. Для нас это тоже текст, поэтому в «прочие форматы» не попадает.
@@ -50,6 +50,16 @@ const CF_OEMTEXT: u32 = 7;
 const CF_UNICODETEXT: u32 = 13;
 /// CF_HDROP — список файлов, скопированных в проводнике.
 const CF_HDROP: u32 = 15;
+/// Остальные форматы-содержимое из стандартного набора (значения закреплены WinUser.h).
+const CF_METAFILEPICT: u32 = 3;
+const CF_DIB: u32 = 8;
+const CF_ENHMETAFILE: u32 = 14;
+/// «Улучшенный» DIB: те же пиксели, плюс заголовок BITMAPV5HEADER.
+const CF_DIBV5: u32 = 17;
+const CF_TIFF: u32 = 19;
+const CF_DSPBITMAP: u32 = 0x82;
+const CF_DSPMETAFILEPICT: u32 = 0x83;
+const CF_DSPENHMETAFILE: u32 = 0x8E;
 /// Локаль текстовых форматов — служебный спутник текста, а не отдельное содержимое.
 const CF_LOCALE: u32 = 16;
 /// «Ничего не выбрано»: встречается в списках при формально пустом буфере.
@@ -61,6 +71,132 @@ fn is_text_format(id: u32) -> bool {
         id,
         CF_TEXT | CF_OEMTEXT | CF_UNICODETEXT | CF_LOCALE | CF_NULL
     )
+}
+
+/// Содержимое, а не служебная метка: без этого формата буфер перестаёт быть тем, что в него
+/// положил пользователь.
+///
+/// Классификация нужна потому, что прочесть удаётся не всё. Зарегистрированные формат-значения
+/// (`MSDEVLineSelect`, `VisualStudioEditorOperationsLineCutCopyClipboardTag` у редакторов кода)
+/// содержат данные прямо в руке, а не в блоке памяти: `GlobalLock` к ним неприменим, OLE за блоком
+/// не отвечает, и вернуть такой формат обратно нельзя — замерено 2026-12-05 зондом
+/// `.sandbox/clip/probe.rs`: `SetClipboardData(id, 7)` обрывает процесс с `STATUS_HEAP_CORRUPTION`.
+/// Если бы из-за этого конвейер отказывался работать целиком, перекодировка была бы мертва ровно в
+/// тех редакторах, для которых её и делают. Битмап, файлы или rich text — другое дело: их потеря
+/// необратима и заметна, поэтому по ним останавливаемся.
+///
+/// Зарегистрированные форматы, которые тоже содержимое: их id выдаются системе динамически, и
+/// отличить их можно только по имени.
+const CONTENT_NAMES: &[&str] = &["HTML Format", "Rich Text Format", "XML Spreadsheet"];
+
+fn is_content_format(id: u32, name: &str) -> bool {
+    matches!(
+        id,
+        // Текст и его старые варианты.
+        CF_TEXT | CF_OEMTEXT | CF_UNICODETEXT
+        // Растровые и векторные картинки, палитра, TIFF.
+        | CF_BITMAP | CF_METAFILEPICT | CF_DIB | CF_DIBV5 | CF_ENHMETAFILE | CF_TIFF
+        // Файлы из проводника и «отложенные» варианты картинок от приложений.
+        | CF_HDROP | CF_DSPBITMAP | CF_DSPMETAFILEPICT | CF_DSPENHMETAFILE
+    ) || CONTENT_NAMES.contains(&name)
+}
+
+/// Форматы, чья «ручка» — не блок глобальной памяти, а объект Windows или указатель на структуру OLE.
+///
+/// `GlobalLock`/`GlobalSize` к ним неприменимы: вызов на `HBITMAP` или `HENHMETAFILE` портит кучу и
+/// обрывает процесс без паники. Замерено 2026-12-05 (`.sandbox/npp/live7.log` + `.sandbox/wer.txt`):
+/// снимок экрана, положенный .NET-приложением (`DataObject`, `System.Drawing.Bitmap`, `CF_BITMAP`,
+/// `Ole Private Data`), дал в слушателе `Application Error`, исключение `0xc0000374`
+/// (`STATUS_HEAP_CORRUPTION`) в `ntdll.dll` ровно на шаге снимка буфера.
+const OBJECT_HANDLE_NAMES: &[&str] = &["DataObject", "Ole Private Data"];
+
+fn is_object_handle(id: u32, name: &str) -> bool {
+    matches!(id, CF_BITMAP | CF_ENHMETAFILE) || OBJECT_HANDLE_NAMES.contains(&name)
+}
+
+/// Зарегистрированные имена растровых форматов: стандартного id у них нет, отличить можно только
+/// по имени (PNG в буфере — обычное дело для браузеров и мессенджеров).
+const IMAGE_NAMES: &[&str] = &["PNG"];
+/// Имена списка файлов, кроме стандартного `CF_HDROP`: проводник и некоторые приложения кладут
+/// дескрипторы и имена отдельными форматами.
+const FILE_NAMES: &[&str] = &[
+    "FileGroupDescriptor",
+    "FileGroupDescriptorW",
+    "FileName",
+    "FileNameW",
+];
+
+/// Тип содержимого буфера по одному только перечню форматов.
+///
+/// Считается **до** чтения байт и определяет, чем восстанавливать буфер: текст возвращаем текстом,
+/// картинку — блоками `CF_DIB`/`CF_DIBV5` (битмап-ручку не копируем намеренно), файлы — блоком
+/// `CF_HDROP`. Локаль и `CF_NULL` в счёт не идут: они спутники текста и сами по себе тип не меняют.
+fn buffer_kind(listed: &[(u32, String)]) -> BufferKind {
+    // Три независимых признака собираем в биты: по ним видно, что содержимого больше одного вида.
+    const TEXT: u8 = 1;
+    const IMAGE: u8 = 2;
+    const FILES: u8 = 4;
+    let mut kinds = 0u8;
+    for (id, name) in listed {
+        let id = *id;
+        if matches!(id, CF_TEXT | CF_OEMTEXT | CF_UNICODETEXT) {
+            kinds |= TEXT;
+        }
+        if matches!(
+            id,
+            CF_BITMAP
+                | CF_METAFILEPICT
+                | CF_DIB
+                | CF_DIBV5
+                | CF_ENHMETAFILE
+                | CF_TIFF
+                | CF_DSPBITMAP
+                | CF_DSPMETAFILEPICT
+                | CF_DSPENHMETAFILE
+        ) || IMAGE_NAMES.contains(&name.as_str())
+        {
+            kinds |= IMAGE;
+        }
+        if id == CF_HDROP || FILE_NAMES.contains(&name.as_str()) {
+            kinds |= FILES;
+        }
+    }
+    match kinds {
+        0 => BufferKind::Empty,
+        TEXT => BufferKind::Text,
+        IMAGE => BufferKind::Image,
+        FILES => BufferKind::Files,
+        _ => BufferKind::Mixed,
+    }
+}
+
+/// Метки «скопирована строка целиком, выделения не было».
+///
+/// Это не содержимое, а служебная запись редактора: по ней приложение, вставляющее буфер, понимает,
+/// что текст был скопирован без выделения и вставлять его надо новой строкой, а не в каретку.
+///
+/// Замер 2026-12-05 (`.sandbox/npp/live4.log` и `.sandbox/npp/live5.log`, окно Notepad++ на файле
+/// `мама123fff\r\nabcdef`):
+/// * Ctrl+C без выделения → буфер `мама123fff\r\n` (12 символов, строка с переводом), и оба тега
+///   в перечислении есть;
+/// * Ctrl+C с выделением Home+Shift+End → буфер `мама123fff` (10 символов), тегов нет;
+/// * Ctrl+C с выделением Shift+Down (то есть целая строка вместе с переводом выделена осознанно) →
+///   буфер те же 12 символов, но тегов НЕТ. Значит тег привязан именно к отсутствию выделения, а не
+///   к тому, что скопирована строка с концом строки.
+///
+/// Прочесть сами метки нельзя (`.sandbox/npp/live6.log`): `GetClipboardData(id)` для обеих отвечает
+/// нулём с ошибкой 6 (`ERROR_INVALID_HANDLE`), хотя в перечислении форматы стоят, а отрисовки через
+/// OLE не приходит. Отдельно зонд `.sandbox/clip/probe.rs` показал, что обратно в буфер такое не
+/// положить: `SetClipboardData(id, 7)` обрывает процесс с `STATUS_HEAP_CORRUPTION`. Поэтому метки
+/// игнорируем как содержимое (см. [`is_content_format`]) и используем только как односторонний
+/// признак: пришли — выделения не было, вставку не делаем.
+const LINE_COPY_MARKERS: &[&str] = &[
+    "MSDEVLineSelect",
+    "VisualStudioEditorOperationsLineCutCopyClipboardTag",
+];
+
+fn is_line_copy_marker(name: &str) -> bool {
+    LINE_COPY_MARKERS.contains(&name)
 }
 
 /// Одна строка чтения буфера: `(id формата, имя, байты блока)`. `None` в байтах — формат заявлен,
@@ -77,6 +213,8 @@ pub struct WinClipboard {
     pause: Duration,
     wait_rounds: u32,
     backup: Vec<(u32, Vec<u8>)>,
+    /// Тип буфера **на момент снимка** — по нему `restore` решает, чем именно возвращать содержимое.
+    backup_kind: BufferKind,
     /// Отличает «снимок пуст, потому что буфер пуст» от «снимок никто не делал».
     snapshot_taken: bool,
 }
@@ -91,6 +229,7 @@ impl Default for WinClipboard {
             pause: Duration::from_millis(15),
             wait_rounds: 16,
             backup: Vec::new(),
+            backup_kind: BufferKind::Empty,
             snapshot_taken: false,
         }
     }
@@ -160,6 +299,14 @@ impl WinClipboard {
                 CF_NULL => "CF_NULL",
                 CF_HDROP => "CF_HDROP",
                 CF_BITMAP => "CF_BITMAP",
+                // Стандартные id система именем не подписывает (замер зонда
+                // `dib_backup_brings_the_bitmap_handle_back`): без этих строк в журнале было бы
+                // «формат #8» вместо понятного `CF_DIB`.
+                CF_METAFILEPICT => "CF_METAFILEPICT",
+                CF_DIB => "CF_DIB",
+                CF_ENHMETAFILE => "CF_ENHMETAFILE",
+                CF_DIBV5 => "CF_DIBV5",
+                CF_TIFF => "CF_TIFF",
                 _ => return format!("формат #{id}"),
             }
             .to_string()
@@ -185,8 +332,13 @@ impl WinClipboard {
         }
     }
 
-    /// Прочитать один формат. `None` — данных в буфере для него нет (delay rendering или отказ).
-    unsafe fn copy_format(id: u32) -> Option<Vec<u8>> {
+    /// Прочитать один формат. `None` — данных в буфере для него нет (отложенная отрисовка или
+    /// отказ), либо ручка не является блоком памяти: такие форматы не трогаем вовсе, см.
+    /// [`is_object_handle`].
+    unsafe fn copy_format(id: u32, name: &str) -> Option<Vec<u8>> {
+        if is_object_handle(id, name) {
+            return None;
+        }
         // SAFETY: буфер открыт этим потоком.
         unsafe {
             let handle = GetClipboardData(id).ok()?;
@@ -203,7 +355,7 @@ impl WinClipboard {
     fn read_back(&self, id: u32) -> Option<Vec<u8>> {
         self.open().expect("открытие буфера для проверки");
         // SAFETY: буфер открыт этим потоком.
-        let bytes = unsafe { Self::copy_format(id) };
+        let bytes = unsafe { Self::copy_format(id, &Self::format_name(id)) };
         self.close();
         bytes
     }
@@ -239,7 +391,10 @@ impl WinClipboard {
     /// Прочитать `CF_UNICODETEXT`. Вызывать только с открытым буфером.
     unsafe fn read_text() -> Option<String> {
         // SAFETY: буфер открыт этим же потоком.
-        unsafe { Self::copy_format(CF_UNICODETEXT).and_then(|bytes| Self::utf16_text(&bytes)) }
+        unsafe {
+            Self::copy_format(CF_UNICODETEXT, "CF_UNICODETEXT")
+                .and_then(|bytes| Self::utf16_text(&bytes))
+        }
     }
 
     /// Положить текст в уже открытый буфер: UTF-16 с завершающим нулём, как требует формат.
@@ -355,28 +510,51 @@ impl WinClipboard {
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     }
 
-    /// Один открытый сеанс: все форматы, их имена и байты. `None` в третьей колонке — формат
-    /// заявлен, но данных в этот момент не отдал (отложенная отрисовка).
+    /// Один открытый сеанс: имена и байты уже перечисленных форматов. `None` в третьей колонке —
+    /// формат заявлен, но данных в этот момент не отдал (отложенная отрисовка) или это ручка-объект,
+    /// которую мы не трогаем.
     ///
-    /// Пустой список перечитываем один раз. Это не перестраховка, а замер: на этой машине
+    /// Пустой результат перечитываем один раз. Это не перестраховка, а замер: на этой машине
     /// (тест `snapshot_keeps_html_and_custom_formats`, 2026-12-05) повторное `OpenClipboard` сразу
     /// после `CloseClipboard` иногда отдавало пустое перечисление, хотя форматы в буфере лежали.
     /// Принять такую пустоту с первого чтения означало бы снять пустой снимок и потом очистить
     /// буфер пользователя вместо его восстановления. Непустой список сомнения не вызывает.
-    fn read_all(&self) -> Result<Vec<FormatRead>, BackendError> {
+    fn read_blocks(&self, listed: &[(u32, String)]) -> Result<Vec<FormatRead>, BackendError> {
         let mut attempt = 0;
         loop {
             self.open()?;
             // SAFETY: буфер открыт этим потоком.
             let read = unsafe {
-                Self::format_ids()
-                    .into_iter()
-                    .map(|id| (id, Self::format_name(id), Self::copy_format(id)))
+                listed
+                    .iter()
+                    .map(|(id, name)| (*id, name.clone(), Self::copy_format(*id, name)))
                     .collect::<Vec<_>>()
             };
             self.close();
             if !read.is_empty() || attempt >= 1 {
                 return Ok(read);
+            }
+            attempt += 1;
+            sleep(self.pause);
+        }
+    }
+
+    /// Только перечень форматов с именами, без единого обращения к чужим ручкам. Из него считают
+    /// [`buffer_kind`] **до** снимка байт: тип решает, что вообще имеет смысл копировать.
+    fn list_formats(&self) -> Result<Vec<(u32, String)>, BackendError> {
+        let mut attempt = 0;
+        loop {
+            self.open()?;
+            // SAFETY: буфер открыт этим потоком.
+            let listed = unsafe {
+                Self::format_ids()
+                    .into_iter()
+                    .map(|id| (id, Self::format_name(id)))
+                    .collect::<Vec<_>>()
+            };
+            self.close();
+            if !listed.is_empty() || attempt >= 1 {
+                return Ok(listed);
             }
             attempt += 1;
             sleep(self.pause);
@@ -388,28 +566,48 @@ impl Clipboard for WinClipboard {
     fn peek(&mut self) -> Result<Peek, BackendError> {
         self.open()?;
         // SAFETY: буфер только что открыт этим потоком.
-        let (text, extra) = unsafe {
-            let text = Self::read_text();
-            let extra = Self::format_ids()
-                .iter()
-                .filter(|id| !is_text_format(**id))
-                .map(|id| Self::format_name(*id))
-                .collect();
-            (text, extra)
+        let (text, listed) = unsafe {
+            let listed = Self::format_ids()
+                .into_iter()
+                .map(|id| (id, Self::format_name(id)))
+                .collect::<Vec<_>>();
+            (Self::read_text(), listed)
         };
         self.close();
-        Ok(Peek { text, extra })
+        // Тип считаем по полному перечню форматов — до того, как вообще коснулись чужих ручек:
+        // именно он решает, чем потом возвращать буфер (см. [`buffer_kind`]).
+        let kind = buffer_kind(&listed);
+        // Имена перечисляем один раз: по ним и «прочие форматы» для журнала, и метка line-copy.
+        let extra = listed
+            .iter()
+            .filter(|(id, _)| !is_text_format(*id))
+            .map(|(_, name)| name.clone())
+            .collect::<Vec<_>>();
+        let whole_line = extra.iter().any(|name| is_line_copy_marker(name));
+        Ok(Peek {
+            text,
+            extra,
+            whole_line,
+            kind,
+        })
     }
 
-    /// Копируем байты всех форматов; то, что не отдаётся даже после просьбы отрисовать, уходит в
-    /// `lost`, и ядро по нему останавливается до любого нажатия.
+    /// Копируем байты всех форматов. Что не отдалось даже после просьбы отрисовать, уходит в `lost`;
+    /// из него отдельно считаем `lost_content` — только по потере содержимого ядро отказывается
+    /// трогать буфер (см. [`is_content_format`]).
     fn snapshot(&mut self) -> Result<Backup, BackendError> {
         self.backup.clear();
+        self.backup_kind = BufferKind::Empty;
         self.snapshot_taken = true;
-        let read = self.read_all()?;
+        // Сначала — только перечень форматов и его классификация. Тип буфера нужен **до** чтения
+        // байт: он решает, что вообще осмысленно копировать и чем потом возвращать (см.
+        // [`buffer_kind`] и [`WinClipboard::restore`]).
+        let listed = self.list_formats()?;
+        let kind = buffer_kind(&listed);
+        let read = self.read_blocks(&listed)?;
 
         let mut captured = Vec::new();
-        let mut lost = Vec::new();
+        let mut lost: Vec<(u32, String)> = Vec::new();
         let mut pending = Vec::new();
         for (id, name, bytes) in read {
             // CF_LOCALE и CF_NULL система ставит сама вместе с текстом: трогать их руками
@@ -422,7 +620,15 @@ impl Clipboard for WinClipboard {
                     self.backup.push((id, bytes));
                     captured.push(name);
                 }
-                None => pending.push((id, name)),
+                None => {
+                    // Ручку-объект через OLE в байты не развернуть, а просить её бессмысленно:
+                    // `render_pending` работает только с TYMED_HGLOBAL. Сразу в `lost`.
+                    if is_object_handle(id, &name) {
+                        lost.push((id, name));
+                    } else {
+                        pending.push((id, name));
+                    }
+                }
             }
         }
         if !pending.is_empty() {
@@ -436,13 +642,35 @@ impl Clipboard for WinClipboard {
                         self.backup.push((id, bytes.clone()));
                         captured.push(name);
                     }
-                    // Формат заявлен, но данных не отдаёт ничем: вернуть его мы не сможем,
-                    // поэтому он уходит в lost, и ядро остановится до первого нажатия.
-                    None => lost.push(name),
+                    // Формат заявлен, но данных не отдаёт ничем: вернуть его мы не сможем.
+                    None => lost.push((id, name)),
                 }
             }
         }
-        Ok(Backup { captured, lost })
+        // `CF_BITMAP` — тот же рисунок, что `CF_DIB`/`CF_DIBV5`: пиксели мы снимаем блоками памяти,
+        // а битмап-ручку не читаем намеренно (см. [`is_object_handle`]). Решение «эта потеря нам не
+        // мешает» принимаем по типу буфера, который посчитали **до** чтения байт: если в перечне
+        // стояли форматы изображения, значит содержимое-картинка у нас есть в `CF_DIB`/`CF_DIBV5`, а
+        // сама ручка `CF_BITMAP` — только обёртка над теми же пикселями.
+        //
+        // Замер 2026-12-05 (`.sandbox/npp/live7.log`, `.sandbox/npp/clip-now.txt`): снимок экрана
+        // лежит в буфере как id=2 + id=8 (1 525 668 байт) + id=17, и Notepad++ вставляет картинку по
+        // `CF_DIB`. Считай мы потерю `CF_BITMAP` фатальной, перекодировка была бы мертва всякий раз,
+        // когда у человека в буфере скриншот, — а это ровно тот случай, где её просят не трогать.
+        let image_kind = matches!(kind, BufferKind::Image | BufferKind::Mixed);
+        let lost_content: Vec<String> = lost
+            .iter()
+            .filter(|(id, name)| is_content_format(*id, name))
+            .filter(|(id, _)| !(*id == CF_BITMAP && image_kind))
+            .map(|(_, name)| name.clone())
+            .collect();
+        self.backup_kind = kind;
+        Ok(Backup {
+            captured,
+            lost: lost.into_iter().map(|(_, name)| name).collect(),
+            lost_content,
+            kind,
+        })
     }
 
     /// Замени всё содержимое буфера одним текстом: `EmptyClipboard` плюс один блок UTF-16.
@@ -467,6 +695,12 @@ impl Clipboard for WinClipboard {
     /// Проверка идёт в том же открытом сеансе, сразу после записи: `SetClipboardData` может вернуть
     /// успех, а формат в перечислении — не появиться. Не сообщив об этом, мы бы записали в журнал
     /// «буфер возвращён», хотя у пользователя осталась только наша вставка.
+    ///
+    /// Возврат соответствует типу буфера, который [`WinClipboard::snapshot`] посчитал **до** чтения
+    /// байт ([`buffer_kind`]): текст возвращаем блоками UTF-16, картинку — блоками `CF_DIB`/`CF_DIBV5`
+    /// (по ним система сама восстановит ручку `CF_BITMAP` — замер в
+    /// `dib_backup_brings_the_bitmap_handle_back`), файлы — блоком `CF_HDROP`. Ручки-объекты в снимке
+    /// не лежат в принципе, поэтому здесь нечего и нечего проверять кроме записанных байтов.
     fn restore(&mut self) -> Result<(), BackendError> {
         if !self.snapshot_taken {
             return Ok(());
@@ -487,7 +721,9 @@ impl Clipboard for WinClipboard {
                     for (id, bytes) in &snapshot {
                         if !present.contains(id) {
                             failed.push(format!("{} пропал после записи", Self::format_name(*id)));
-                        } else if Self::copy_format(*id).as_deref() != Some(bytes.as_slice()) {
+                        } else if Self::copy_format(*id, &Self::format_name(*id)).as_deref()
+                            != Some(bytes.as_slice())
+                        {
                             failed.push(format!(
                                 "{} вернулся другими байтами",
                                 Self::format_name(*id)
@@ -505,7 +741,8 @@ impl Clipboard for WinClipboard {
             Ok(())
         } else {
             Err(BackendError::Clipboard(format!(
-                "восстановление буфера не полное: {}",
+                "восстановление буфера типа «{}» не полное: {}",
+                self.backup_kind.label(),
                 failed.join("; ")
             )))
         }
@@ -513,11 +750,11 @@ impl Clipboard for WinClipboard {
 
     /// Ctrl+C асинхронен: приложение отвечает на него не в той же миллисекунде, поэтому буфер
     /// опрощаем циклом, а не одним чтением.
-    fn wait_change(&mut self, before: &Option<String>) -> Result<Option<String>, BackendError> {
+    fn wait_change(&mut self, before: &Option<String>) -> Result<Option<Peek>, BackendError> {
         for round in 0..self.wait_rounds {
             let now = self.peek()?;
             if now.text != *before {
-                return Ok(now.text);
+                return Ok(Some(now));
             }
             if round + 1 < self.wait_rounds {
                 sleep(Duration::from_millis(25));
@@ -529,8 +766,11 @@ impl Clipboard for WinClipboard {
 
 #[cfg(test)]
 mod tests {
-    use super::{CF_UNICODETEXT, WinClipboard, is_text_format};
-    use switch_core::clipboard::Clipboard;
+    use super::{
+        CF_BITMAP, CF_DIB, CF_HDROP, CF_LOCALE, CF_NULL, CF_TEXT, CF_UNICODETEXT, WinClipboard,
+        buffer_kind, is_content_format, is_line_copy_marker, is_object_handle, is_text_format,
+    };
+    use switch_core::clipboard::{BufferKind, Clipboard};
 
     /// Буфер обмена один на всю машину, а тесты ядра гоняются в разных потоках. Замок не даёт двум
     /// прогонам полезть в один буфер одновременно: иначе один пишет HTML, второй в это же время
@@ -566,6 +806,28 @@ mod tests {
     }
 
     #[test]
+    fn only_content_formats_block_the_pipeline() {
+        // Содержимое: текст, картинки, файлы — их потеря необратима и заметна пользователю.
+        assert!(is_content_format(CF_UNICODETEXT, "CF_UNICODETEXT"));
+        assert!(is_content_format(CF_TEXT, "CF_TEXT"));
+        assert!(is_content_format(CF_HDROP, "CF_HDROP"));
+        assert!(is_content_format(8, "CF_DIB"));
+        // Зарегистрированные форматы определяются по имени: id система выдаёт динамически.
+        assert!(is_content_format(49_726, "HTML Format"));
+        assert!(is_content_format(49_727, "Rich Text Format"));
+        // Метки выделения редакторов кода и наши собственные форматы — не содержимое.
+        assert!(!is_content_format(49_728, "MSDEVLineSelect"));
+        assert!(!is_content_format(
+            49_729,
+            "VisualStudioEditorOperationsLineCutCopyClipboardTag"
+        ));
+        assert!(!is_content_format(49_730, "QEX Switch Probe"));
+        // Локаль и «пусто» — спутники текста, сами по себе они ничего не значат.
+        assert!(!is_content_format(CF_LOCALE, "CF_LOCALE"));
+        assert!(!is_content_format(CF_NULL, "CF_NULL"));
+    }
+
+    #[test]
     fn text_format_ids_are_recognised() {
         // 13 — юникод, 1 и 7 — ANSI/OEM, 16 — локаль, 0 — пустота. Всё это «текст».
         assert!(is_text_format(13));
@@ -577,6 +839,120 @@ mod tests {
         assert!(!is_text_format(15));
         assert!(!is_text_format(2));
         assert!(!is_text_format(49726));
+    }
+
+    #[test]
+    fn object_handles_are_never_treated_as_memory_blocks() {
+        // 2 — CF_BITMAP (HBITMAP), 14 — CF_ENHMETAFILE (HENHMETAFILE): GlobalLock к ним неприменим,
+        // трогание рвёт кучу (0xc0000374 из live7).
+        assert!(is_object_handle(2, "CF_BITMAP"));
+        assert!(is_object_handle(14, "CF_ENHMETAFILE"));
+        // Служебные записи OLE-владельца: это указатели на структуры, а не блоки памяти.
+        assert!(is_object_handle(49_700, "DataObject"));
+        assert!(is_object_handle(49_701, "Ole Private Data"));
+        // Блок памяти есть у текста, DIB-ов и файлов — их читаем спокойно.
+        assert!(!is_object_handle(13, "CF_UNICODETEXT"));
+        assert!(!is_object_handle(8, "CF_DIB"));
+        assert!(!is_object_handle(17, "CF_DIBV5"));
+        assert!(!is_object_handle(15, "CF_HDROP"));
+        // Метки строки — не ручка-объект, их просто не считаем содержимым.
+        assert!(!is_object_handle(50_101, "MSDEVLineSelect"));
+    }
+
+    /// Минимальный корректный `CF_DIB`: `BITMAPINFOHEADER` + 2 строки по 2 пикселя RGBA.
+    fn tiny_dib() -> Vec<u8> {
+        let mut dib = Vec::new();
+        dib.extend_from_slice(&40u32.to_le_bytes()); // biSize
+        dib.extend_from_slice(&2i32.to_le_bytes()); // biWidth
+        dib.extend_from_slice(&2i32.to_le_bytes()); // biHeight
+        dib.extend_from_slice(&1u16.to_le_bytes()); // biPlanes
+        dib.extend_from_slice(&32u16.to_le_bytes()); // biBitCount
+        dib.extend_from_slice(&0u32.to_le_bytes()); // biCompression = BI_RGB
+        dib.extend_from_slice(&0u32.to_le_bytes()); // biSizeImage
+        dib.extend_from_slice(&0i32.to_le_bytes()); // biXPelsPerMeter
+        dib.extend_from_slice(&0i32.to_le_bytes()); // biYPelsPerMeter
+        dib.extend_from_slice(&0u32.to_le_bytes()); // biClrUsed
+        dib.extend_from_slice(&0u32.to_le_bytes()); // biClrImportant
+        dib.extend_from_slice(&[0u8; 16]);
+        dib
+    }
+
+    /// Ключевое свойство возврата картинки: система сама дорисовывает `CF_BITMAP` и `CF_DIBV5` по
+    /// нашему блоку `CF_DIB`, поэтому ручку-битмап в снимке держать не нужно.
+    ///
+    /// Замер 2026-12-05 (этот тест на devbackmono): записали только id=8 → перечень форматов стал
+    /// `[(8, CF_DIB), (2, CF_BITMAP), (17, CF_DIBV5)]`, а [`buffer_kind`] на нём даёт `Image`. До
+    /// этого зонд давал тот же результат в `.sandbox/npp/live7.log` на настоящем снимке экрана.
+    #[test]
+    fn dib_backup_brings_the_bitmap_handle_back() {
+        let dib = tiny_dib();
+        let listed = with_real_clipboard(|cb| {
+            cb.set_formats(&[(CF_DIB, dib.clone())])
+                .expect("пишем CF_DIB");
+            cb.list_formats().expect("перечень форматов")
+        });
+        let ids: Vec<u32> = listed.iter().map(|(id, _)| *id).collect();
+        assert!(ids.contains(&CF_DIB), "CF_DIB пропал: {listed:?}");
+        assert!(
+            ids.contains(&CF_BITMAP),
+            "система не восстановила CF_BITMAP по CF_DIB: {listed:?}"
+        );
+        assert_eq!(buffer_kind(&listed), BufferKind::Image);
+    }
+
+    #[test]
+    fn buffer_kind_reads_from_the_format_list_only() {
+        // Тип считаем по перечню ДО чтения байт, поэтому здесь только пары «id → имя».
+        let kind = |list: &[(u32, &str)]| {
+            buffer_kind(
+                &list
+                    .iter()
+                    .map(|(id, name)| (*id, (*name).to_string()))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        // Голый текст — текст; локаль это спутник, тип она не меняет.
+        assert_eq!(kind(&[(13, "CF_UNICODETEXT")]), BufferKind::Text);
+        assert_eq!(
+            kind(&[(13, "CF_UNICODETEXT"), (16, "CF_LOCALE")]),
+            BufferKind::Text
+        );
+        // Буфер вообще без известных нам видов содержимого — пусто.
+        assert_eq!(kind(&[]), BufferKind::Empty);
+        assert_eq!(kind(&[(50_101, "MSDEVLineSelect")]), BufferKind::Empty);
+        // Снимок экрана из live7: id=2 + id=8 + id=17, текста нет.
+        assert_eq!(
+            kind(&[(2, "CF_BITMAP"), (8, "CF_DIB"), (17, "CF_DIBV5")]),
+            BufferKind::Image
+        );
+        // PNG-блок (Skype, браузеры) — тоже картинка, хотя стандартного id у него нет.
+        assert_eq!(kind(&[(49_800, "PNG")]), BufferKind::Image);
+        // Файлы из проводника.
+        assert_eq!(kind(&[(15, "CF_HDROP")]), BufferKind::Files);
+        assert_eq!(kind(&[(49_801, "FileGroupDescriptorW")]), BufferKind::Files);
+        // Текст вместе с картинкой — смешанный: именно такой случай требует аккуратного возврата.
+        assert_eq!(
+            kind(&[(13, "CF_UNICODETEXT"), (8, "CF_DIB")]),
+            BufferKind::Mixed
+        );
+        assert_eq!(
+            kind(&[(13, "CF_UNICODETEXT"), (15, "CF_HDROP")]),
+            BufferKind::Mixed
+        );
+    }
+
+    #[test]
+    fn line_copy_markers_are_the_editor_tags_only() {
+        // Те самые две метки, которые Notepad++ кладёт при Ctrl+C без выделения (замер live4).
+        assert!(is_line_copy_marker("MSDEVLineSelect"));
+        assert!(is_line_copy_marker(
+            "VisualStudioEditorOperationsLineCutCopyClipboardTag"
+        ));
+        // Настоящее выделение и содержимое буфера напутать не должны.
+        assert!(!is_line_copy_marker("HTML Format"));
+        assert!(!is_line_copy_marker("CF_LOCALE"));
+        assert!(!is_line_copy_marker("CF_UNICODETEXT"));
+        assert!(!is_line_copy_marker("QEX Switch Probe"));
     }
 
     #[test]

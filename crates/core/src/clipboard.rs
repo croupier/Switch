@@ -9,8 +9,41 @@
 //! не копирует выделение. Поэтому сначала гейт окна (см. этап про фокус в платформенном слое), и
 //! только потом любые симуляции нажатий.
 
+use std::time::Duration;
+
 use crate::input::BackendError;
 use crate::recode::recode;
+
+/// Тип содержимого буфера. Его снимают по перечню форматов **до** снимка байт: от типа зависит,
+/// что вообще имеет смысл копировать и чем потом восстанавливать буфер. Ядро тип не вычисляет —
+/// оно только переносит его между шагами конвейера и в журнал.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum BufferKind {
+    /// Ни текста, ни картинки, ни файлов: формально пустой буфер.
+    #[default]
+    Empty,
+    /// Только текст (служебные спутники вроде локали в счёт не идут).
+    Text,
+    /// Есть изображение — растровое или векторное.
+    Image,
+    /// Есть список файлов, скопированный из проводника.
+    Files,
+    /// Несколько видов содержимого сразу: самый осторожный случай.
+    Mixed,
+}
+
+impl BufferKind {
+    /// Короткое имя для журнала: человек должен видеть, чем мы решили рисковать.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Empty => "пусто",
+            Self::Text => "текст",
+            Self::Image => "картинка",
+            Self::Files => "файлы",
+            Self::Mixed => "смешанный",
+        }
+    }
+}
 
 /// Что лежит в буфере в момент взгляда.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -20,6 +53,12 @@ pub struct Peek {
     /// Названия остальных форматов: картинка, файлы, HTML. Нужны для журнала и для решения,
     /// стоит ли вообще рисковать; отказываемся мы только по [`Backup::lost`].
     pub extra: Vec<String>,
+    /// Буфер помечен как «скопирована строка целиком, выделения не было». Отличает ли формат-метка
+    /// line-copy от настоящего выделения — знает платформенный слой, ядро читает только флаг.
+    /// См. [`Outcome::WholeLine`].
+    pub whole_line: bool,
+    /// Тип содержимого по тому же перечню форматов, что и `extra`.
+    pub kind: BufferKind,
 }
 
 /// Результат снимка буфера: что удалось скопировать целиком, а что нет.
@@ -28,15 +67,30 @@ pub struct Backup {
     /// Названия форматов, байты которых мы сохранили и сможем вернуть.
     pub captured: Vec<String>,
     /// Названия форматов, которые прочесть не удалось (например, GDI-битмап вместо блока памяти).
-    /// Если список не пуст, после вставки буфер был бы хуже, чем до неё, поэтому конвейер
-    /// останавливается до любой симуляции нажатий.
     pub lost: Vec<String>,
+    /// Подмножество [`Backup::lost`]: форматы, без которых буфер перестал бы быть тем содержимым,
+    /// которое в него положил пользователь, — картинка, список файлов, rich text, HTML. Разница с
+    /// просто `lost` решает всё: служебные метки выделения (у Notepad++ и Visual Studio это
+    /// `MSDEVLineSelect` и `VisualStudioEditorOperationsLineCutCopyClipboardTag`) прочесть нельзя
+    /// в принципе — их значение лежит в самой ручке, а не в блоке памяти, — но текст от этого не
+    /// перестаёт быть текстом. Требовать их возврата означало бы запретить перекодировку в самых
+    /// обычных редакторах кода.
+    pub lost_content: Vec<String>,
+    /// Тип буфера, определённый по перечню форматов до чтения байт. По нему платформенный слой и
+    /// решает, чем восстанавливать: текст — текстом, картинку — блоками `CF_DIB`, потому что
+    /// битмап-ручку мы не копируем намеренно.
+    pub kind: BufferKind,
 }
 
 impl Backup {
     /// Можно ли вернуть буфер ровно таким, каким он был.
     pub fn is_complete(&self) -> bool {
         self.lost.is_empty()
+    }
+
+    /// Можно ли вообще трогать буфер: да, если потеряно только служебное.
+    pub fn is_safe_to_replace(&self) -> bool {
+        self.lost_content.is_empty()
     }
 }
 
@@ -56,9 +110,11 @@ pub trait Clipboard {
     /// Положить текст, заменив всё, что было.
     fn set_text(&mut self, text: &str) -> Result<(), BackendError>;
 
-    /// Дождаться текста, отличного от `before`. Возвращает `None`, если за отведённое время буфер
-    /// не изменился: значит Ctrl+C ничего не скопировал — выделения нет.
-    fn wait_change(&mut self, before: &Option<String>) -> Result<Option<String>, BackendError>;
+    /// Дождаться содержимого, отличного от `before`. Возвращает `None`, если за отведённое время
+    /// буфер не изменился: значит Ctrl+C ничего не скопировал — выделения нет. Возвращаем весь
+    /// взгляд, а не только текст: по [`Peek::whole_line`] видно, что приложение скопировало строку
+    /// целиком, хотя пользователь ничего не выделял.
+    fn wait_change(&mut self, before: &Option<String>) -> Result<Option<Peek>, BackendError>;
 }
 
 /// Нажатия, которые ядро просит сделать, но не умеет делать само.
@@ -73,10 +129,16 @@ pub trait Hotkeys {
 pub enum Outcome {
     /// Текст перекодирован и вставлен, буфер возвращён к снимку.
     Done { from: String, to: String },
-    /// Часть форматов прочесть не удалось: вернули бы буфер хуже, чем взяли. Не трогали ничего.
+    /// Потеряны форматы-содержимое: вернули бы буфер хуже, чем взяли. Не трогали ничего.
     NotRestorable(Vec<String>),
     /// После Ctrl+C буфер не изменился — выделения нет (или приложение не поддерживает копирование).
     NoSelection,
+    /// Выделения тоже нет, но буфер всё равно изменился: Ctrl+C без выделения в редакторах кода
+    /// копирует **строку целиком** вместе с переводом, и по одному только тексту это выглядит как
+    /// настоящее выделение. Вставка такого текста не заменяла бы ничего, а дописывала бы строку
+    /// рядом — ровно то удвоение, которое пользователь видел в Notepad++. Шаг 1.3 по схеме: если
+    /// выделения нет, ничего не трогаем.
+    WholeLine(String),
     /// Копирование сработало, но в тексте нет ни одного символа из таблицы: вставка ничего бы не
     /// изменила, поэтому оставляем как есть — пользователь только что сам скопировал этот текст.
     NothingToRecode(String),
@@ -107,6 +169,11 @@ impl std::fmt::Display for Outcome {
                 lost.join(", ")
             ),
             Self::NoSelection => write!(f, "выделения нет: после Ctrl+C буфер не изменился"),
+            Self::WholeLine(text) => write!(
+                f,
+                "выделения нет: Ctrl+C скопировал строку целиком «{}», вставка удвоила бы её",
+                preview(text, 40)
+            ),
             Self::NothingToRecode(text) => write!(
                 f,
                 "перекодировать нечего: «{}» остался как есть",
@@ -117,7 +184,13 @@ impl std::fmt::Display for Outcome {
 }
 
 /// Полная схема: снимок → Ctrl+C → дождаться изменения → перекодировать → положить текст →
-/// Ctrl+V → вернуть снимок.
+/// Ctrl+V → подождать `settle` → вернуть снимок.
+///
+/// `settle` — время между вставкой и возвратом снимка. Приложение читает буфер не в ту же
+/// миллисекунду, что получила нажатие, и если мы перепишем буфер раньше, чем оно его прочитает,
+/// вставится старое содержимое вместо перекодированного. По этой причине пауза вынесена в
+/// настройку запуска: её минимальную величину для конкретного приложения должно показывать
+/// измерение, а не константа в коде.
 ///
 /// Буфер восстанавливается только на успешном пути. Если мы ничего не записывали (не было
 /// выделения, текст не перекодируется), возврат был бы порчей: приложение только что само
@@ -125,17 +198,27 @@ impl std::fmt::Display for Outcome {
 pub fn recode_selection(
     clipboard: &mut dyn Clipboard,
     keys: &mut dyn Hotkeys,
+    settle: Duration,
 ) -> Result<Outcome, BackendError> {
     let before = clipboard.peek()?;
     let backup = clipboard.snapshot()?;
-    if !backup.is_complete() {
-        return Ok(Outcome::NotRestorable(backup.lost));
+    if !backup.is_safe_to_replace() {
+        return Ok(Outcome::NotRestorable(backup.lost_content));
     }
 
     keys.copy()?;
-    let Some(copied) = clipboard.wait_change(&before.text)? else {
+    let Some(after) = clipboard.wait_change(&before.text)? else {
         return Ok(Outcome::NoSelection);
     };
+    let Some(copied) = after.text else {
+        return Ok(Outcome::NoSelection);
+    };
+    // Отдельная проверка, а не «буфер не изменился»: строка без выделения приходит новым текстом,
+    // и наивное сравнение принимает её за выделение. Отличает её метка line-copy из
+    // платформенного слоя.
+    if after.whole_line {
+        return Ok(Outcome::WholeLine(copied));
+    }
 
     let recoded = recode(&copied);
     if recoded == copied {
@@ -147,7 +230,7 @@ pub fn recode_selection(
 
     // Пауза перед восстановлением: часть приложений читает буфер не в момент нажатия, а чуть
     // позже, и мгновенная перезапись отняла бы у них вставляемый текст.
-    std::thread::sleep(std::time::Duration::from_millis(150));
+    std::thread::sleep(settle);
     clipboard.restore()?;
 
     Ok(Outcome::Done {
@@ -158,18 +241,32 @@ pub fn recode_selection(
 
 #[cfg(test)]
 mod tests {
-    use super::{Backup, Clipboard, Hotkeys, Outcome, Peek, recode_selection};
+    use super::{Backup, BufferKind, Clipboard, Hotkeys, Outcome, Peek, recode_selection};
     use crate::input::BackendError;
+    use std::time::Duration;
+
+    /// Сколько ждать между вставкой и возвратом снимка в тестах: тут нет настоящего приложения,
+    /// берём ноль, чтобы прогон не спал.
+    const SETTLE: Duration = Duration::ZERO;
 
     /// Буфер для тестов: содержимое задаётся руками, вызовы записываются по порядку.
     struct Fake {
         text: Option<String>,
         /// Прочие форматы в буфере — для журнала.
         extra: Vec<String>,
+        /// Флаг «скопирована строка целиком» — то, что платформенный слой кладёт в
+        /// [`Peek::whole_line`].
+        whole_line: bool,
         /// Что положит в буфер симулированный Ctrl+C. `None` — выделения нет.
         after_copy: Option<String>,
-        /// Форматы, которые «не удалось прочесть»: на них конвейер обязан встать.
+        /// Форматы, которые «не удалось прочесть». Встать конвейер обязан только на тех из них,
+        /// что теряют содержимое, — для этого здесь отдельное поле, см. [`Fake::lost_content`].
         lost: Vec<String>,
+        /// Потеря содержимого (картинка, файлы): по ней ядро не трогает буфер вовсе.
+        lost_content: Vec<String>,
+        /// Тип буфера, который сообщил бы платформенный слой. В `new()` считается по наличию
+        /// текста, отдельным тестам можно выставить вручную.
+        kind: BufferKind,
         /// Снимок, снятый по snapshot().
         saved: Option<String>,
         calls: Vec<String>,
@@ -180,8 +277,15 @@ mod tests {
             Self {
                 text: text.map(str::to_string),
                 extra: Vec::new(),
+                whole_line: false,
                 after_copy: None,
                 lost: Vec::new(),
+                lost_content: Vec::new(),
+                kind: if text.is_some() {
+                    BufferKind::Text
+                } else {
+                    BufferKind::Empty
+                },
                 saved: None,
                 calls: Vec::new(),
             }
@@ -194,6 +298,8 @@ mod tests {
             Ok(Peek {
                 text: self.text.clone(),
                 extra: self.extra.clone(),
+                whole_line: self.whole_line,
+                kind: self.kind,
             })
         }
 
@@ -207,6 +313,8 @@ mod tests {
                     .map(|_| "CF_UNICODETEXT".to_string())
                     .collect(),
                 lost: self.lost.clone(),
+                lost_content: self.lost_content.clone(),
+                kind: self.kind,
             })
         }
 
@@ -222,32 +330,40 @@ mod tests {
             Ok(())
         }
 
-        fn wait_change(&mut self, before: &Option<String>) -> Result<Option<String>, BackendError> {
+        fn wait_change(&mut self, before: &Option<String>) -> Result<Option<Peek>, BackendError> {
             self.calls.push("wait".into());
             // Так ведёт себя настоящее приложение: по нашему Ctrl+C оно кладёт выделение в буфер.
             if self.after_copy.is_some() && self.after_copy != *before {
                 self.text = self.after_copy.clone();
             }
-            Ok(self
-                .text
-                .clone()
-                .filter(|text| Some(text) != before.as_ref()))
+            Ok((self.text != *before).then(|| Peek {
+                text: self.text.clone(),
+                extra: self.extra.clone(),
+                whole_line: self.whole_line,
+                kind: self.kind,
+            }))
         }
     }
 
     /// Нажатия подставные: изменение буфера имитирует [`Fake::wait_change`], здесь только порядок вызовов.
     struct Keys {
-        calls: Vec<&'static str>,
+        calls: Vec<String>,
+    }
+
+    impl Keys {
+        fn new() -> Self {
+            Self { calls: Vec::new() }
+        }
     }
 
     impl Hotkeys for Keys {
         fn copy(&mut self) -> Result<(), BackendError> {
-            self.calls.push("copy");
+            self.calls.push("copy".into());
             Ok(())
         }
 
         fn paste(&mut self) -> Result<(), BackendError> {
-            self.calls.push("paste");
+            self.calls.push("paste".into());
             Ok(())
         }
     }
@@ -257,9 +373,9 @@ mod tests {
         let mut cb = Fake::new(Some("старый буфер"));
         // Симулируем то, что делает приложение по Ctrl+C: кладёт выделение в буфер.
         cb.after_copy = Some("ghbdtn".to_string());
-        let mut keys = Keys { calls: Vec::new() };
+        let mut keys = Keys::new();
 
-        let out = recode_selection(&mut cb, &mut keys).unwrap();
+        let out = recode_selection(&mut cb, &mut keys, SETTLE).unwrap();
         assert_eq!(
             out,
             Outcome::Done {
@@ -274,7 +390,7 @@ mod tests {
         );
         assert_eq!(
             keys.calls,
-            vec!["copy", "paste"],
+            vec!["copy".to_string(), "paste".to_string()],
             "Ctrl+C до вставки, Ctrl+V после"
         );
     }
@@ -286,10 +402,10 @@ mod tests {
         let mut cb = Fake::new(Some("что-то до"));
         cb.extra = vec!["HTML Format".into(), "Rich Text Format".into()];
         cb.after_copy = Some("ghbdtn".to_string());
-        let mut keys = Keys { calls: Vec::new() };
+        let mut keys = Keys::new();
 
         assert!(matches!(
-            recode_selection(&mut cb, &mut keys).unwrap(),
+            recode_selection(&mut cb, &mut keys, SETTLE).unwrap(),
             Outcome::Done { .. }
         ));
         assert_eq!(cb.text.as_deref(), Some("что-то до"));
@@ -299,10 +415,10 @@ mod tests {
     fn empty_clipboard_still_gets_restored() {
         let mut cb = Fake::new(None);
         cb.after_copy = Some("bdfyjd".to_string());
-        let mut keys = Keys { calls: Vec::new() };
+        let mut keys = Keys::new();
 
         assert!(matches!(
-            recode_selection(&mut cb, &mut keys).unwrap(),
+            recode_selection(&mut cb, &mut keys, SETTLE).unwrap(),
             Outcome::Done { .. }
         ));
         // Снимок был пустым — значит и после восстановления буфер пуст, а не с нашим текстом.
@@ -314,9 +430,9 @@ mod tests {
     fn no_selection_touches_nothing() {
         let mut cb = Fake::new(Some("старый буфер"));
         cb.after_copy = None;
-        let mut keys = Keys { calls: Vec::new() };
+        let mut keys = Keys::new();
 
-        let out = recode_selection(&mut cb, &mut keys).unwrap();
+        let out = recode_selection(&mut cb, &mut keys, SETTLE).unwrap();
         assert_eq!(out, Outcome::NoSelection);
         assert_eq!(cb.text.as_deref(), Some("старый буфер"));
         assert!(
@@ -327,13 +443,38 @@ mod tests {
     }
 
     #[test]
+    fn whole_line_copy_is_not_a_selection() {
+        // Случай Notepad++ из замера 2026-12-05 (`.sandbox/npp/live4.log`): каретка в начале строки,
+        // выделения нет, но Ctrl+C кладёт в буфер строку вместе с переводом. Текст изменился, и без
+        // метки line-copy конвейер счёл бы это выделением и вставил перекодированную строку рядом —
+        // пользователь видел «мама123fffvfvf123ааа».
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = Some("ghbdtn\r\n".to_string());
+        cb.whole_line = true;
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE).unwrap();
+        assert_eq!(out, Outcome::WholeLine("ghbdtn\r\n".into()));
+        // Буфер не трогали МЫ: в нём честно лежит строка, которую туда положил Ctrl+C пользователя.
+        // Возвращать «старый буфер» было бы порчей — этого шага в журнале не было.
+        assert_eq!(cb.text.as_deref(), Some("ghbdtn\r\n"));
+        assert!(
+            !cb.calls
+                .iter()
+                .any(|c| c.starts_with("set:") || c == "restore")
+        );
+        assert_eq!(keys.calls, vec!["copy".to_string()], "Ctrl+V не отправляем");
+    }
+
+    #[test]
     fn incomplete_backup_stops_before_ctrl_c() {
         let mut cb = Fake::new(Some("старый буфер"));
         cb.lost = vec!["CF_BITMAP".into()];
+        cb.lost_content = vec!["CF_BITMAP".into()];
         cb.after_copy = Some("должно быть недостижимо".into());
-        let mut keys = Keys { calls: Vec::new() };
+        let mut keys = Keys::new();
 
-        let out = recode_selection(&mut cb, &mut keys).unwrap();
+        let out = recode_selection(&mut cb, &mut keys, SETTLE).unwrap();
         assert_eq!(out, Outcome::NotRestorable(vec!["CF_BITMAP".into()]));
         // Снимок снять успели, а вот нажатия и записи в буфер — нет.
         assert_eq!(cb.calls, vec!["peek", "snapshot"]);
@@ -341,12 +482,58 @@ mod tests {
     }
 
     #[test]
+    fn lost_service_format_does_not_stop_the_pipeline() {
+        // Случай Notepad++: MSDEVLineSelect прочесть нельзя в принципе, но это метка выделения,
+        // а не содержимое. Если бы мы вставали по любой потере, перекодировка не работала бы ни в
+        // одном редакторе кода.
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.lost = vec!["MSDEVLineSelect".into()];
+        cb.after_copy = Some("ghbdtn".into());
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE).unwrap();
+        assert_eq!(
+            out,
+            Outcome::Done {
+                from: "ghbdtn".into(),
+                to: "привет".into()
+            }
+        );
+        assert_eq!(cb.text.as_deref(), Some("старый буфер"), "снимок вернули");
+    }
+
+    #[test]
+    fn image_buffer_kind_is_information_not_a_ban() {
+        // Случай из живой проверки 2026-12-05 (`.sandbox/npp/live8.log`): в буфере лежит снимок
+        // экрана, и платформенный слой честно сообщает тип «картинка». Битмап-ручку мы не читаем,
+        // но пиксели сняты блоками CF_DIB, поэтому `lost_content` пуст — значит перекодировка
+        // работает. Решает именно список потерянного СОДЕРЖИМОГО, а не ярлык типа: иначе любой
+        // скриншот в буфере глушил бы слушателя.
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.kind = BufferKind::Image;
+        cb.extra = vec!["CF_BITMAP".into(), "CF_DIB".into()];
+        cb.lost = vec!["CF_BITMAP".into()];
+        cb.after_copy = Some("ghbdtn".into());
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE).unwrap();
+        assert_eq!(
+            out,
+            Outcome::Done {
+                from: "ghbdtn".into(),
+                to: "привет".into()
+            }
+        );
+        assert_eq!(cb.text.as_deref(), Some("старый буфер"), "снимок вернули");
+    }
+
+    #[test]
     fn text_without_table_chars_keeps_the_fresh_copy() {
         let mut cb = Fake::new(Some("старый буфер"));
         cb.after_copy = Some("12345 !?".to_string());
-        let mut keys = Keys { calls: Vec::new() };
+        let mut keys = Keys::new();
 
-        let out = recode_selection(&mut cb, &mut keys).unwrap();
+        let out = recode_selection(&mut cb, &mut keys, SETTLE).unwrap();
         assert_eq!(out, Outcome::NothingToRecode("12345 !?".into()));
         // Пользователь только что скопировал этот текст: не откатываем его обратно в «старый буфер».
         assert_eq!(cb.text.as_deref(), Some("12345 !?"));
@@ -357,6 +544,13 @@ mod tests {
         assert_eq!(
             Outcome::NoSelection.to_string(),
             "выделения нет: после Ctrl+C буфер не изменился"
+        );
+        // У строки без выделения — своя формулировка: по ней видно, что сработала именно проверка
+        // метки line-copy, а не молчание приложения.
+        let line = Outcome::WholeLine("ghbdtn\r\n".into()).to_string();
+        assert!(
+            line.starts_with("выделения нет: Ctrl+C скопировал строку целиком"),
+            "{line}"
         );
         let done = Outcome::Done {
             from: "ghbdtn".into(),
