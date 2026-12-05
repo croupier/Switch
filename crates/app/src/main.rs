@@ -16,6 +16,9 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
+// Флаг перезапуска (сигнал Reload) — windows-овский, как и весь трей с приёмником сигналов.
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -34,6 +37,14 @@ use switch_core::hotkey::{KeyId, NamedKey, PhysicalKey, Side, Spec, Token};
 // записи хоткея этого не хватало: поток нужно уметь останавливать по времени, а не по клавише.
 use switch_core::input::{BackendError, Control, EventHandler, InputBackend, KeyEvent, now_ms};
 use switch_core::journal::Journal;
+
+/// Флаг «слушатель получил сигнал `Reload`»: процесс выходит, а [`restart_self`] поднимает на его
+/// место новую копию — она перечитывает конфиг с нуля. Перезапуск вместо точечной пересборки
+/// состояния выбран намеренно: конфигурируемого в слушателе пять мест (правила, `ignore_injected`,
+/// действия, журнал, состояние трея), и перечень «что применить» расходилась бы с конфигом при
+/// каждом новом поле.
+#[cfg(windows)]
+static RESTART: AtomicBool = AtomicBool::new(false);
 
 struct Options {
     config: Option<PathBuf>,
@@ -181,11 +192,78 @@ pub fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if let Err(err) = run(&loaded, &journal, &opts) {
+    let result = run(&loaded, &journal, &opts);
+    // Сигнал Reload: конфиг на диске уже перезаписан нашей же утилитой, а текущий процесс держит
+    // старые правила. Применяем его новым экземпляром: этот выходит, освобождая мьютекс
+    // слушателя, и поднимает копию себя с теми же аргументами командной строки.
+    #[cfg(windows)]
+    if RESTART.load(Ordering::SeqCst) {
+        restart_self(&journal);
+    }
+    if let Err(err) = result {
         journal.line(&format!("error: {err}"));
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+/// Поднять новую копию себя и выйти. Возвращается всегда: процессу пора умирать в любом случае,
+/// а отказ фиксируется в журнале и в stderr.
+///
+/// Порядок важен: сначала снимаем своё message-only окно и иконку, только потом стартуем ребёнка.
+/// Иначе новый экземпляр нашёл бы окном уходящий процесс (`FindWindowExW` берёт первое окно
+/// класса), а человек увидел бы в лотке мёртвую иконку поверх живой.
+///
+/// Аргументы передаём те же, с которыми запускали нас: `--config`, `--consume`, `--hold-ms` — всё,
+/// чем человек воспользовался. Конфиг при этом читается заново, поэтому запись хоткея через
+/// `--set-hotkey` применяется именно новым процессом.
+#[cfg(windows)]
+fn restart_self(journal: &Journal) {
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+
+    // Нас запустили как слушателя, поэтому окон и иконки может и не быть (например, в --selftest
+    // их не ставят). Обе функции молча проходят по пустому слоту.
+    switch_win::ipc::shutdown();
+    tray::quit();
+    // Мьютекс экземпляра освобождается вместе с возвратом из run(), то есть до этого места.
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(err) => {
+            journal.line(&format!(
+                "restart error: не удалось узнать свой путь: {err}"
+            ));
+            eprintln!(
+                "switch: конфиг применён не будет — слушатель вышел, новый не поднялся: {err}"
+            );
+            return;
+        }
+    };
+    // DETACHED_PROCESS: ребёнку не достаётся наша консоль (мы могли быть запущены из switch.bat,
+    // и окно меню должно закрыться, когда закрылись мы). CREATE_NEW_PROCESS_GROUP: свой набор
+    // сигналов, Ctrl+C в окне не убивает новый слушатель.
+    const DETACHED_PROCESS: u32 = 0x0000_0010;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    let child = std::process::Command::new(&exe)
+        .args(std::env::args_os().skip(1))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+        .spawn();
+    match child {
+        Ok(child) => journal.line(&format!(
+            "restart: конфиг перечитает новый экземпляр (pid {})",
+            child.id()
+        )),
+        Err(err) => {
+            journal.line(&format!("restart error: {}: {err}", exe.display()));
+            eprintln!(
+                "switch: слушатель вышел, а новый поднять не удалось ({err}) — запустите switch.bat \
+                 или switch.exe вручную"
+            );
+        }
+    }
 }
 
 /// Расшифровать имя сигнала из командной строки и послать его слушателю.
@@ -354,11 +432,25 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     if opts.selftest.is_none() {
         tray::spawn(Arc::clone(journal), Arc::clone(&engine));
         // Приёмник сигналов — там же, где и всё остальное, что видно без окна: режим записи
-        // комбинации после сохранения конфига стучится именно сюда, и слушателю не нужно умирать,
-        // чтобы применить настройку. Пока только пишем в журнал: применение — следующий шаг.
+        // комбинации после сохранения конфига стучится именно сюда.
         let journal = Arc::clone(journal);
         switch_win::ipc::spawn(move |signal, from| {
             journal.line(&format!("ipc: пришёл сигнал {signal:?} от pid {from}"));
+            match signal {
+                // Применяем перезапуском: точечно пересобирать пять мест состояния надёжнее
+                // выглядит только пока этих мест пять, а не пятнадцать.
+                switch_win::ipc::Signal::Reload => {
+                    RESTART.store(true, Ordering::SeqCst);
+                    journal.line("ipc: выхожу, новый экземпляр перечитает конфиг");
+                    // Тот же путь, что у пункта меню «Выход»: поток хука получает WM_QUIT,
+                    // backend.listen() возвращается, run() освобождает мьютекс экземпляра.
+                    switch_win::stop_listen();
+                }
+                // Вытеснение старым экземпляром — следующий шаг этого этапа.
+                switch_win::ipc::Signal::Takeover => {
+                    journal.line("ipc: вытеснение пока не применяется (шаг 3 этапа)");
+                }
+            }
         });
     }
     // Обработчик вызывается из потока хука, поэтому движок и отправка событий в рабочий поток

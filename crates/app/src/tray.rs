@@ -20,16 +20,19 @@
 //! же миг, когда пришёл клик, и очередь событий исчезает как класс.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
+use std::thread::{self, JoinHandle};
 
 use switch_core::engine::Engine;
 use switch_core::journal::Journal;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, MSG, PostQuitMessage, TranslateMessage,
+    DispatchMessageW, GetMessageW, MSG, PostQuitMessage, PostThreadMessageW, TranslateMessage,
+    WM_QUIT,
 };
 
 /// Картинки вшиты в exe: двойной клик по `switch.exe` не должен зависеть от соседней папки с
@@ -52,6 +55,12 @@ thread_local! {
     static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
 }
 
+// Нить трея и её id нужны для [`quit`]: при перезапуске слушателя (сигнал Reload) процесс обязан
+// снять иконку ДО выхода, иначе в лотке на несколько секунд повиснет мёртвая, а `Shell_NotifyIcon`
+// от неё уже не отработает. `PostQuitMessage` работает только «из себя», поэтому держим id потока.
+static WORKER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+static THREAD_ID: AtomicU32 = AtomicU32::new(0);
+
 /// Надпись под курсором по текущему состоянию. Пользователь должен понять, что за кликом
 /// последует, до того как кликнет.
 fn tooltip(on: bool) -> String {
@@ -73,10 +82,30 @@ fn icon(off: bool) -> Result<Icon, String> {
     Icon::from_rgba(bytes.to_vec(), ICON_SIZE, ICON_SIZE).map_err(|e| format!("{name}: {e}"))
 }
 
-/// Запустить поток трея. Ошибок не возвращаем принципиально: отсутствие иконки не повод не
-/// перехватывать клавиши, и причина всё равно уходит в журнал.
-pub fn spawn(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>) -> thread::JoinHandle<()> {
-    thread::spawn(move || run(journal, engine))
+/// Запустить поток трея и запомнить его для [`quit`]. Ошибок не возвращаем принципиально:
+/// отсутствие иконки не повод не перехватывать клавиши, и причина всё равно уходит в журнал.
+pub fn spawn(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>) {
+    let worker = thread::Builder::new()
+        .name("switch-tray".into())
+        .spawn(move || run(journal, engine));
+    *WORKER.lock().expect("worker lock poisoned") = worker.ok();
+}
+
+/// Снять иконку и дождаться нити трея. Вызывать перед выходом процесса, который перезапускает
+/// себя: «умер и лоток почистился сам» не работает — оболочка держит мёртвую иконку до клика.
+///
+/// Выход по пункту меню идёт не сюда: там нить уже сама выходит и зовёт `stop_listen()`.
+pub fn quit() {
+    let id = THREAD_ID.swap(0, Ordering::SeqCst);
+    if id != 0 {
+        // SAFETY: PostThreadMessageW только кладёт сообщение в очередь нашего потока.
+        unsafe {
+            let _ = PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0));
+        }
+    }
+    if let Some(worker) = WORKER.lock().expect("worker lock poisoned").take() {
+        let _ = worker.join();
+    }
 }
 
 fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>) {
@@ -146,22 +175,28 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>) {
         })));
     }
     journal.line("tray: иконка в трее (левый клик — вкл/выкл, правый — меню «Выход»)");
+    THREAD_ID.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
 
     let mut msg = MSG::default();
-    // Возврат <= 0 — WM_QUIT (свой, из меню «Выход») или ошибка. Оба исхода означают «цикл
-    // окончен». Сам цикл нужен затем, чтобы оконная процедура иконки получала время работать.
+    // Возврат <= 0 — WM_QUIT: его постит либо наш обработчик меню «Выход» (`PostQuitMessage`),
+    // либо [`quit`] из потока, который решает перезапустить слушателя (`PostThreadMessageW`).
+    // Оба исхода означают «цикл окончен». Сам цикл нужен затем, чтобы оконная процедура иконки
+    // получала время работать.
     while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
         unsafe {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
     }
+    THREAD_ID.store(0, Ordering::SeqCst);
 
     if quit.load(Ordering::SeqCst) {
         journal.line("tray: выход по меню");
         // Просим поток хука выйти из своего цикла сообщений: `run()` в main вернётся, и процесс
         // завершится сам — с закрытым журналом и освобождённым мьютексом экземпляра.
         switch_win::stop_listen();
+    } else {
+        journal.line("tray: иконка снята по внешнему требованию выхода");
     }
     TRAY.with(|slot| *slot.borrow_mut() = None);
     // Порядок важен: `drop` снимает иконку из лотка, а процесс живёт ещё несколько миллисекунд.

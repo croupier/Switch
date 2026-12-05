@@ -23,16 +23,17 @@
 
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::thread;
+use std::thread::{self, JoinHandle};
 
 use windows::Win32::Foundation::{
     ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW, GetMessageW,
-    HWND_MESSAGE, MSG, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
-    TranslateMessage, WM_DESTROY, WNDCLASSW,
+    HWND_MESSAGE, MSG, PostMessageW, PostQuitMessage, PostThreadMessageW, RegisterClassW,
+    RegisterWindowMessageW, TranslateMessage, WM_DESTROY, WM_QUIT, WNDCLASSW,
 };
 use windows::core::PCWSTR;
 
@@ -84,29 +85,57 @@ static HANDLER: Mutex<Option<Handler>> = Mutex::new(None);
 /// Держим id, чтобы в процедуре не звать `RegisterWindowMessageW` на каждое сообщение.
 static IDS: Mutex<Option<(u32, u32)>> = Mutex::new(None);
 
+/// Нить приёмника: по ней [`shutdown`] стучится в цикл сообщений, когда процесс решает выйти.
+static WORKER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+
+/// Идентификатор потока с циклом сообщений. `PostQuitMessage` работает только «из себя», а нас
+/// просят выйти из другого потока, поэтому нужен именно id (тот же приём, что в `hook::quit`).
+static THREAD_ID: Mutex<Option<u32>> = Mutex::new(None);
+
 /// Запустить приёмник сигналов. Вызывать один раз на процесс: окно с таким классом в системе
-/// должно быть одно, иначе отправитель будет postить в первое попавшееся.
+/// должно быть одно, иначе отправитель будет слать сообщения в первое попавшееся.
 ///
-/// Поток демонический: `JoinHandle` выбрасывается, окно живёт, пока жив процесс. Терять его
-/// незачем — слушатель один, и второй spawn означал бы второй слушатель.
+/// Ручку потока храним в статике [`WORKER`] не для «джойна по смыслу», а чтобы [`shutdown`] мог
+/// дождаться снятия окна: без этого следующий экземпляр нашёл бы окном нашим же, уходящим.
 pub fn spawn(on_signal: impl Fn(Signal, u32) + Send + Sync + 'static) {
     let handler: Handler = Arc::new(on_signal);
     *HANDLER.lock().expect("handler lock poisoned") = Some(handler);
-    if thread::Builder::new()
-        .name("switch-ipc".into())
-        .spawn(run)
-        .is_err()
-    {
+    let worker = thread::Builder::new().name("switch-ipc".into()).spawn(run);
+    let mut slot = WORKER.lock().expect("worker lock poisoned");
+    match worker {
+        Ok(handle) => *slot = Some(handle),
         // Нить не поднялась — значит человек получит только ручное перезагружение конфига.
-        // Причина уже в статике не нужна: журнал пишет вызывающий.
-        *HANDLER.lock().expect("handler lock poisoned") = None;
+        // Причина уже в журнале вызывающего, дублировать её здесь нечем.
+        Err(_) => {
+            *slot = None;
+            drop(slot);
+            *HANDLER.lock().expect("handler lock poisoned") = None;
+        }
     }
+}
+
+/// Снять окно приёмника и дождаться нити. Вызывать перед стартом нового экземпляра и перед
+/// выходом процесса: пока окно живо, `FindWindowExW` в другой копии находит именно его, и сигнал
+/// уходит в умирающий процесс.
+pub fn shutdown() {
+    if let Some(id) = THREAD_ID.lock().expect("thread id lock poisoned").take() {
+        // SAFETY: PostThreadMessageW только кладёт сообщение в очередь нашего потока.
+        unsafe {
+            let _ = PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0));
+        }
+    }
+    if let Some(worker) = WORKER.lock().expect("worker lock poisoned").take() {
+        // Ждём, а не «забываем»: окно уничтожается в этой же ните после цикла сообщений.
+        let _ = worker.join();
+    }
+    *HANDLER.lock().expect("handler lock poisoned") = None;
 }
 
 /// Поставить окно и крутить его цикл сообщений, пока поток не попросят закрыть.
 fn run() {
     let ids = (Signal::Reload.message_id(), Signal::Takeover.message_id());
     *IDS.lock().expect("ids lock poisoned") = Some(ids);
+    *THREAD_ID.lock().expect("thread id lock poisoned") = Some(unsafe { GetCurrentThreadId() });
 
     let Ok(module) = (unsafe { GetModuleHandleW(None) }) else {
         return;
@@ -148,14 +177,16 @@ fn run() {
     };
 
     let mut msg = MSG::default();
-    // Возврат <= 0 — WM_QUIT: его постит себе же поток в обработчике WM_DESTROY. Поток демонический,
-    // поэтому судьба цикла ничего не решает для процесса.
+    // Возврат <= 0 — WM_QUIT: его постит себе же поток в обработчике WM_DESTROY, а из другого
+    // потока — [`shutdown`]. Окно снимем на выходе, иначе уходящий процесс остаётся «слушателем»
+    // для `FindWindowExW`.
     while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
         unsafe {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
     }
+    *THREAD_ID.lock().expect("thread id lock poisoned") = None;
     unsafe {
         let _ = DestroyWindow(hwnd);
     }
