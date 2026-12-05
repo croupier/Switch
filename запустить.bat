@@ -15,13 +15,10 @@ if not defined EXE (
     exit /b 1
 )
 
-rem Два слушателя на одной клавиатуре сработают на каждое нажатие дважды.
-rem /FI ищет имя образа точно: Punto Switcher (punto.exe) под строковый поиск не попадает.
-tasklist /FI "IMAGENAME eq switch.exe" | find /i "switch.exe" >nul
-if not errorlevel 1 (
-    echo Уже был запущен switch.exe - перезапускаю
-    taskkill /IM switch.exe /F >nul 2>&1
-)
+rem Два слушателя на одной клавиатуре сработают на каждое нажатие дважды, поэтому прежний
+rem экземпляр снимаем всегда: taskkill сам разберётся, был он запущен или нет. Проверка через
+rem find здесь не нужна и была бы хрупкой - в PATH может лежать GNU find вместо Windows.
+taskkill /IM switch.exe /F >nul 2>&1
 
 rem --init печатает путь к конфигу единственной строкой и создаёт файл, если его нет.
 set "CFG="
