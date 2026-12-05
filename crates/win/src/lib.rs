@@ -2,6 +2,7 @@
 
 pub mod hook;
 pub mod inject;
+pub mod instance;
 pub mod vk;
 
 pub use hook::KeyboardHook;

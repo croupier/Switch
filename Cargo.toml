@@ -20,5 +20,7 @@ windows = { version = "0.62", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
     "Win32_System_LibraryLoader",
+    # Нужен для CreateMutexW: её сигнатура ссылается на SECURITY_ATTRIBUTES из этого же набора.
+    "Win32_Security",
     "Win32_System_Threading",
 ] }

@@ -1,0 +1,84 @@
+//! Единственный «боевой» слушатель клавиатуры в системе.
+//!
+//! Низкоуровневый хук ставит каждый процесс свой, и вызываются они в обратном порядку установки.
+//! Значит два запущенных switch дерутся за одну комбинацию: тот, что стартовал позже, прячет
+//! нажатие (`consume`) и предыдущий экземпляр перестаёт его видеть. Со стороны это выглядит как
+//! «программа не работает», хотя она слушает — поэтому второй слушатель просто не запускаем.
+
+use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::core::PCWSTR;
+
+/// Имя мьютекса слушателя. Префикс `Local\` — видно только в текущей сессии входа в систему,
+/// то есть под другим пользователем на той же машине можно запустить свой экземпляр.
+pub const LISTENER: &str = "Local\\QEX.Switch.listener";
+
+/// Держит захват имени: пока объект жив, второй [`acquire`] с тем же именем откажет.
+///
+/// В `main` он нужен только как «охранитель» — значение не читается, но и выкидывать его сразу
+/// нельзя: освободится имя раньше, чем процесс закончит слушать.
+#[derive(Debug)]
+pub struct Guard(HANDLE);
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        // Без CloseHandle имя освободилось бы только при выходе процесса. Для теста, который
+        // проверяет «освободил — снова взял», это принципиально.
+        let closed = unsafe { CloseHandle(self.0) };
+        debug_assert!(
+            closed.is_ok(),
+            "мьютекс {LISTENER} принадлежал этому процессу"
+        );
+    }
+}
+
+/// Занять имя `name`. Отказ — это и занятое имя, и сбой Win32: вызывающему в обоих случаях
+/// нужно напечатать причину и не слушать клавиатуру, различать их поведению незачем.
+pub fn acquire(name: &str) -> Result<Guard, String> {
+    // Windows ждёт UTF-16 с завершающим нулём: `String` в такой вид напрямую не превращается,
+    // поэтому собираем вектор кодовых единиц и передаём указатель на него.
+    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+
+    // Атрибуты безопасности не нужны, `true` — владеть мьютексом сразу: нам важен сам факт,
+    // что имя занято, а не очереди ожидания.
+    let handle = unsafe { CreateMutexW(None, true, PCWSTR(wide.as_ptr())) }
+        .map_err(|err| format!("CreateMutexW: {err}"))?;
+
+    // CreateMutexW возвращает успешный указатель и при уже существующем объекте — отличает
+    // случай только последний код ошибки.
+    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        return Err("слушатель уже запущен: второй экземпляр спрятал бы клавиши от первого".into());
+    }
+
+    Ok(Guard(handle))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::acquire;
+
+    #[test]
+    fn second_acquire_with_same_name_is_refused() {
+        let name = "Local\\QEX.Switch.test.same";
+        let _first = acquire(name).expect("первый запуск должен взять имя");
+        let err = acquire(name).expect_err("второй запуск обязан отказаться");
+        assert!(err.contains("уже запущен"), "неожиданная причина: {err}");
+    }
+
+    #[test]
+    fn other_names_do_not_conflict() {
+        let _a = acquire("Local\\QEX.Switch.test.left").unwrap();
+        let _b = acquire("Local\\QEX.Switch.test.right").unwrap();
+    }
+
+    #[test]
+    fn dropping_the_guard_frees_the_name() {
+        let name = "Local\\QEX.Switch.test.released";
+        let first = acquire(name).unwrap();
+        drop(first);
+        drop(acquire(name).expect("после освобождения имя снова свободно"));
+    }
+}
