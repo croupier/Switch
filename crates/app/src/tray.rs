@@ -8,13 +8,19 @@
 //! другим циклом сообщений — там крутится низкоуровневый хук клавиатуры (см.
 //! `switch_win::hook::pump_messages`), и два цикла в одном потоке не совместимы.
 //!
-//! Почему события читаются из каналов, а не через `set_event_handler`. `TrayIcon` внутри —
-//! `Rc<RefCell<..>>`, то есть не `Send`, и в глобальный обработчик-замыкание (`Fn + Send + Sync`)
-//! его не положить. Зато у библиотеки есть глобальные каналы-приёмники `TrayIconEvent::receiver()` и
-//! `MenuEvent::receiver()`: обработчик кладёт событие в канал, а мы забираем его здесь, в том же
-//! потоке, где живёт иконка. Событие появляется в канале во время `DispatchMessageW`, поэтому
-//! опрос после разбора сообщения — и поток никогда не «спит вхолостую».
+//! Почему обработчики `set_event_handler`, а не опрос каналов `TrayIconEvent::receiver()`.
+//! Проверено живьём 2026-12-05 (`target/release/switch.log`, 22:59:55): восемь переключений
+//! состояния произошли в одну миллисекунду, то есть клики копились и были обработаны разом.
+//! Причина в способе доставки: оболочка шлёт уведомление значка вызовом `SendMessage` нашей
+//! оконной процедуре, а отправленные (sent) сообщения обрабатываются, пока поток сидит внутри
+//! `GetMessageW`, и сам `GetMessageW` при этом НЕ возвращается. Процедура отработала, положила
+//! событие в канал, а наш цикл продолжил ждать. Разбиралось всё сразу, когда приходило какое-то
+//! настоящее posted-сообщение; чётное число накопившихся кликов возвращало состояние исходным —
+//! «кликаю, изменений нет». Обработчик библиотеки вызывается прямо из оконной процедуры, в тот
+//! же миг, когда пришёл клик, и очередь событий исчезает как класс.
 
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -23,7 +29,7 @@ use switch_core::journal::Journal;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, MSG, TranslateMessage,
+    DispatchMessageW, GetMessageW, MSG, PostQuitMessage, TranslateMessage,
 };
 
 /// Картинки вшиты в exe: двойной клик по `switch.exe` не должен зависеть от соседней папки с
@@ -37,6 +43,15 @@ const ICON_SIZE: u32 = 32;
 /// Идентификатор пункта «Выход»: по нему узнаём событие меню.
 const QUIT: &str = "switch.quit";
 
+// Иконка живёт в потоке трея. `TrayIcon` построен на `Rc` и не является `Send`, поэтому в
+// глобальный обработчик (`Fn + Send + Sync + 'static`) его не положить. Обработчик вызывается
+// этим же потоком — из оконной процедуры, — так что thread_local законный способ достать
+// иконку, чтобы перекрасить её. Обычным комментарием, не rustdoc: на вызове макроса
+// doc-комментарий не работает, и clippy на него ругается.
+thread_local! {
+    static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
+}
+
 /// Надпись под курсором по текущему состоянию. Пользователь должен понять, что за кликом
 /// последует, до того как кликнет.
 fn tooltip(on: bool) -> String {
@@ -47,6 +62,8 @@ fn tooltip(on: bool) -> String {
     }
 }
 
+/// Собрать картинку состояния. Строим на месте, а не держим в замыкании: `Icon` на Windows —
+/// обёртка над HICON с `unsafe impl Send`, но без `Sync`, а обработчик требует и того и другого.
 fn icon(off: bool) -> Result<Icon, String> {
     let (bytes, name) = if off {
         (ICON_OFF, "tray-off.rgba")
@@ -56,32 +73,30 @@ fn icon(off: bool) -> Result<Icon, String> {
     Icon::from_rgba(bytes.to_vec(), ICON_SIZE, ICON_SIZE).map_err(|e| format!("{name}: {e}"))
 }
 
-/// Запустить поток трея. Ошибка возврата — «иконки не будет», слушатель при этом работает:
-/// отсутствие трея не повод не перехватывать клавиши, но повод написать в журнал.
+/// Запустить поток трея. Ошибок не возвращаем принципиально: отсутствие иконки не повод не
+/// перехватывать клавиши, и причина всё равно уходит в журнал.
 pub fn spawn(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>) -> thread::JoinHandle<()> {
-    thread::spawn(move || run(&journal, &engine))
+    thread::spawn(move || run(journal, engine))
 }
 
-fn run(journal: &Journal, engine: &Arc<Mutex<Engine>>) {
-    let (on, off) = match (icon(false), icon(true)) {
-        (Ok(on), Ok(off)) => (on, off),
-        (Err(err), _) | (Ok(_), Err(err)) => {
-            journal.line(&format!("tray error: {err}"));
-            return;
-        }
-    };
-
+fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>) {
     let menu = Menu::new();
     if let Err(err) = menu.append(&MenuItem::with_id(QUIT, "Выход", true, None)) {
         journal.line(&format!("tray error: меню «Выход» не собрано: {err}"));
         return;
     }
-
-    // `menu_on_left_click` по умолчанию включён: левый клик показал бы меню вместо тумблера.
+    let start_icon = match icon(false) {
+        Ok(icon) => icon,
+        Err(err) => {
+            journal.line(&format!("tray error: {err}"));
+            return;
+        }
+    };
     let tray = match TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_icon(on.clone())
+        .with_icon(start_icon)
         .with_tooltip(tooltip(true))
+        // По умолчанию включён: левый клик показал бы меню вместо тумблера.
         .with_menu_on_left_click(false)
         .build()
     {
@@ -91,70 +106,74 @@ fn run(journal: &Journal, engine: &Arc<Mutex<Engine>>) {
             return;
         }
     };
+    TRAY.with(|slot| *slot.borrow_mut() = Some(tray.clone()));
+
+    // Флаг «проигнорировать следующий левый вверх». Двойной клик Windows даёт
+    // «вниз, вверх, двойной, вверх»: без флага состояние переключилось бы дважды, и человек
+    // увидел бы «ничего не произошло».
+    let suppress = Arc::new(AtomicBool::new(false));
+    let quit = Arc::new(AtomicBool::new(false));
+
+    // `set_event_handler` действует ровно один раз на процесс (в библиотеке это OnceLock),
+    // поэтому обработчик ставится здесь, до цикла, и второго трея в процессе быть не должно.
+    {
+        let journal = Arc::clone(&journal);
+        let engine = Arc::clone(&engine);
+        let suppress = Arc::clone(&suppress);
+        TrayIconEvent::set_event_handler(Some(move |event| match event {
+            TrayIconEvent::DoubleClick {
+                button: MouseButton::Left,
+                ..
+            } => suppress.store(true, Ordering::SeqCst),
+            TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } => toggle(&journal, &engine, &suppress),
+            // Правый «вверх» не трогаем: по нему меню показывает сама библиотека.
+            _ => {}
+        }));
+    }
+    {
+        let quit = Arc::clone(&quit);
+        MenuEvent::set_event_handler(Some(Arc::new(move |event| {
+            if event.id == QUIT {
+                quit.store(true, Ordering::SeqCst);
+                // Постим WM_QUIT в очередь этого же потока: `GetMessageW` вернёт 0, цикл выйдет,
+                // иконка снимется, а слушатель остановим ниже через stop_listen().
+                unsafe { PostQuitMessage(0) };
+            }
+        })));
+    }
     journal.line("tray: иконка в трее (левый клик — вкл/выкл, правый — меню «Выход»)");
 
-    // Второе событие от двойного клика: Windows шлёт «вниз», «вверх», «двойной», «вверх».
-    // Без этого флага двойной клик переключил бы состояние дважды — визуально «ничего не
-    // произошло», и человек решил бы, что тумблер сломан.
-    let mut ignore_next_left_up = false;
-    let mut quit = false;
     let mut msg = MSG::default();
-    while !quit {
-        // Возврат <= 0 — это WM_QUIT (мы постим его сами при «Выходе») или ошибка. Оба исхода
-        // означают «цикл окончен».
-        let got = unsafe { GetMessageW(&mut msg, None, 0, 0) };
-        if got.0 <= 0 {
-            break;
-        }
+    // Возврат <= 0 — WM_QUIT (свой, из меню «Выход») или ошибка. Оба исхода означают «цикл
+    // окончен». Сам цикл нужен затем, чтобы оконная процедура иконки получала время работать.
+    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
         unsafe {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-
-        // Клики по иконке.
-        while let Ok(event) = TrayIconEvent::receiver().try_recv() {
-            match event {
-                TrayIconEvent::DoubleClick {
-                    button: MouseButton::Left,
-                    ..
-                } => ignore_next_left_up = true,
-                TrayIconEvent::Click {
-                    button: MouseButton::Left,
-                    button_state: MouseButtonState::Up,
-                    ..
-                } => {
-                    if ignore_next_left_up {
-                        ignore_next_left_up = false;
-                        continue;
-                    }
-                    toggle(journal, engine, &tray, &on, &off);
-                }
-                _ => {}
-            }
-        }
-
-        // Пункты меню. Меню Windows показывает модальный цикл внутри wndproc, поэтому событие
-        // приходит сюда уже после того, как меню закрылось.
-        while let Ok(event) = MenuEvent::receiver().try_recv() {
-            if event.id == QUIT {
-                quit = true;
-            }
-        }
     }
 
-    if quit {
+    if quit.load(Ordering::SeqCst) {
         journal.line("tray: выход по меню");
         // Просим поток хука выйти из своего цикла сообщений: `run()` в main вернётся, и процесс
         // завершится сам — с закрытым журналом и освобождённым мьютексом экземпляра.
         switch_win::stop_listen();
     }
-    // Порядок важен: `drop` снимает иконку из лотка, а процесс ещё жив несколько миллисекунд.
+    TRAY.with(|slot| *slot.borrow_mut() = None);
+    // Порядок важен: `drop` снимает иконку из лотка, а процесс живёт ещё несколько миллисекунд.
     drop(tray);
 }
 
-/// Инвертируем состояние движка и подкрашиваем иконку. Движок — единственный источник истины:
+/// Инвертируем состояние движка и перекрашиваем иконку. Движок — единственный источник истины:
 /// своя копия флага разошлась бы с ним при первом же сбое замка.
-fn toggle(journal: &Journal, engine: &Arc<Mutex<Engine>>, tray: &TrayIcon, on: &Icon, off: &Icon) {
+fn toggle(journal: &Journal, engine: &Arc<Mutex<Engine>>, suppress: &AtomicBool) {
+    if suppress.swap(false, Ordering::SeqCst) {
+        return;
+    }
     let enabled = match engine.lock() {
         Ok(mut guard) => {
             let next = !guard.is_enabled();
@@ -167,19 +186,30 @@ fn toggle(journal: &Journal, engine: &Arc<Mutex<Engine>>, tray: &TrayIcon, on: &
             return;
         }
     };
-    let (icon, name) = if enabled {
-        (on, "включена")
-    } else {
-        (off, "выключена")
+    let picture = match icon(!enabled) {
+        Ok(picture) => picture,
+        Err(err) => {
+            journal.line(&format!("tray error: {err}"));
+            return;
+        }
     };
-    if let Err(err) = tray.set_icon(Some(icon.clone())) {
+    let Some(tray) = TRAY.with(|slot| slot.borrow().clone()) else {
+        journal.line("tray error: иконка недоступна (поток её уже снял), клик проигнорирован");
+        return;
+    };
+    if let Err(err) = tray.set_icon(Some(picture)) {
         journal.line(&format!("tray error: иконка не обновилась: {err}"));
     }
     if let Err(err) = tray.set_tooltip(Some(tooltip(enabled))) {
         journal.line(&format!("tray error: подсказка не обновилась: {err}"));
     }
     journal.line(&format!(
-        "tray: перекодировка {name} ({})",
+        "tray: перекодировка {} ({})",
+        if enabled {
+            "включена"
+        } else {
+            "выключена"
+        },
         if enabled {
             "правила работают"
         } else {
