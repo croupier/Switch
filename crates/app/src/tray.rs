@@ -1,4 +1,5 @@
-//! Иконка в системном лотке: левый клик — пауза/возобновление, правый — меню с пунктом «Выход».
+//! Иконка в системном лотке: левый клик — пауза/возобновление, правый — меню из трёх пунктов:
+//! записать одинарный хоткей, записать двойной хоткей, выйти.
 //!
 //! Трей нужен не «для красоты», а потому что с пререлиза программа стартует без окна: без
 //! иконки её нельзя ни выключить на время, ни остановить, только `taskkill`-ом.
@@ -20,13 +21,15 @@
 //! же миг, когда пришёл клик, и очередь событий исчезает как класс.
 
 use std::cell::RefCell;
+use std::os::windows::process::CommandExt;
+use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
 use switch_core::engine::Engine;
 use switch_core::journal::Journal;
-use tray_icon::menu::{Menu, MenuEvent, MenuItem};
+use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -43,8 +46,15 @@ const ICON_OFF: &[u8] = include_bytes!("../assets/tray-off.rgba");
 /// отвергнет буфер (размер байт = сторона² · 4).
 const ICON_SIZE: u32 = 32;
 
-/// Идентификатор пункта «Выход»: по нему узнаём событие меню.
+/// Идентификаторы пунктов меню: по ним узнаём событие. `MenuEvent::set_event_handler` в
+/// библиотеке один на процесс, поэтому все три пункта разбираем здесь же.
 const QUIT: &str = "switch.quit";
+const SET_HOTKEY: &str = "switch.set-hotkey";
+const SET_DOUBLE_HOTKEY: &str = "switch.set-double-hotkey";
+
+/// Ребёнок открытого окна записи, чтобы второй клик не открыл второе окно: два рекордера читали
+/// бы одни и те же нажатия, и человек не понял бы, какой из них что записал.
+static RECORD: Mutex<Option<Child>> = Mutex::new(None);
 
 // Иконка живёт в потоке трея. `TrayIcon` построен на `Rc` и не является `Send`, поэтому в
 // глобальный обработчик (`Fn + Send + Sync + 'static`) его не положить. Обработчик вызывается
@@ -108,8 +118,94 @@ pub fn quit() {
     }
 }
 
+/// Открыть окно консоли, где рекордер просит нажать комбинацию.
+///
+/// Почему через `cmd.exe /c`, а не самим `switch.exe` с флагом `CREATE_NEW_CONSOLE`: замер
+/// 2026-12-06 (тот же `--stdio-probe`, файл `.sandbox/probe-last.txt`). GUI-ребёнок с
+/// `CREATE_NEW_CONSOLE` остаётся без консоли — `console=false`, и `prepare_stdio` отправляет его
+/// вывод в `NUL`, то есть подсказок человек не увидел бы вовсе. Под `cmd /c` процесс цепляется к
+/// консоли родителя (`console=true`, `attached=true`, подменено 3 ручки) и печатает в окно.
+///
+/// `chcp 65001` — чтобы итог записи и текст `pause` совпали с UTF-8 наших сообщений; `echo.` и
+/// `pause` — чтобы окно не закрылось в тот же миг, как рекордер отработал: там последняя строка
+/// про то, применился ли конфиг на лету.
+fn spawn_record(flag: &str, journal: &Journal) {
+    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+    let mut slot = RECORD.lock().expect("record child lock poisoned");
+    if let Some(child) = slot.as_mut() {
+        match child.try_wait() {
+            // Окно ещё живо — значит рекордер ждёт нажатий или подтверждения.
+            Ok(None) => {
+                journal.line(&format!(
+                    "tray: окно записи уже открыто ({flag}) — пункт пропущен"
+                ));
+                return;
+            }
+            Ok(_) => *slot = None,
+            Err(err) => {
+                journal.line(&format!(
+                    "tray error: состояние окна записи не узнать: {err}"
+                ));
+                *slot = None;
+            }
+        }
+    }
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(err) => {
+            journal.line(&format!("tray error: свой путь не узнать: {err}"));
+            return;
+        }
+    };
+    // Аргументы передаём по одному: `std` сам берет в кавычки путь, если в нём есть пробел, а
+    // `&` и `>nul` остаются отдельными словами, которые разбирает cmd. Кавычки вокруг всего
+    // выражения cmd понял бы иначе — его правила экранирования отличаются от CreateProcessW.
+    // Список собран из `&OsStr`, чтобы путь и строковые ключи встали в один вектор.
+    let parts: Vec<&std::ffi::OsStr> = vec![
+        std::ffi::OsStr::new("/c"),
+        std::ffi::OsStr::new("chcp"),
+        std::ffi::OsStr::new("65001"),
+        std::ffi::OsStr::new(">nul"),
+        std::ffi::OsStr::new("&"),
+        exe.as_os_str(),
+        std::ffi::OsStr::new(flag),
+        std::ffi::OsStr::new("&"),
+        std::ffi::OsStr::new("echo."),
+        std::ffi::OsStr::new("&"),
+        std::ffi::OsStr::new("pause"),
+    ];
+    let child = std::process::Command::new("cmd.exe")
+        .args(parts)
+        .creation_flags(CREATE_NEW_CONSOLE)
+        .spawn();
+    match child {
+        Ok(child) => {
+            journal.line(&format!(
+                "tray: открыто окно записи {flag} (pid {})",
+                child.id()
+            ));
+            *slot = Some(child);
+        }
+        Err(err) => journal.line(&format!("tray error: окно записи не открыто: {err}")),
+    }
+}
+
 fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>) {
     let menu = Menu::new();
+    let items = [
+        (SET_HOTKEY, "Назначить одиночный хоткей"),
+        (SET_DOUBLE_HOTKEY, "Назначить двойной хоткей"),
+    ];
+    for (id, title) in items {
+        if let Err(err) = menu.append(&MenuItem::with_id(id, title, true, None)) {
+            journal.line(&format!("tray error: меню «{title}» не собрано: {err}"));
+            return;
+        }
+    }
+    if let Err(err) = menu.append(&PredefinedMenuItem::separator()) {
+        journal.line(&format!("tray error: разделитель меню не поставлен: {err}"));
+        return;
+    }
     if let Err(err) = menu.append(&MenuItem::with_id(QUIT, "Выход", true, None)) {
         journal.line(&format!("tray error: меню «Выход» не собрано: {err}"));
         return;
@@ -164,6 +260,7 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>) {
         }));
     }
     {
+        let journal = Arc::clone(&journal);
         let quit = Arc::clone(&quit);
         MenuEvent::set_event_handler(Some(Arc::new(move |event| {
             if event.id == QUIT {
@@ -171,10 +268,17 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>) {
                 // Постим WM_QUIT в очередь этого же потока: `GetMessageW` вернёт 0, цикл выйдет,
                 // иконка снимется, а слушатель остановим ниже через stop_listen().
                 unsafe { PostQuitMessage(0) };
+            } else if event.id == SET_HOTKEY {
+                spawn_record("--set-hotkey", &journal);
+            } else if event.id == SET_DOUBLE_HOTKEY {
+                spawn_record("--set-double-hotkey", &journal);
             }
         })));
     }
-    journal.line("tray: иконка в трее (левый клик — вкл/выкл, правый — меню «Выход»)");
+    journal.line(
+        "tray: иконка в трее (левый клик — вкл/выкл, правый — меню: одиночный хоткей, двойной \
+         хоткей, Выход)",
+    );
     THREAD_ID.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
 
     let mut msg = MSG::default();
