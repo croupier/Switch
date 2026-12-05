@@ -6,12 +6,16 @@ rem Меню переключателя в одном окне: ничего н�
 rem Пункт можно передать параметром (switch.bat 5) - тогда без меню и без паузы, удобно для
 rem ярлыка на рабочем столе.
 
+rem Бинарник ищется в порядке: постоянная папка app (её не трогает cargo clean), потом сборочные
+rem профили. Смысл в том, что конфиг и журнал лежат рядом с exe: если путь меняется вместе со
+rem сборкой, вместе со сборкой меняются и настройки.
 set "ROOT=%~dp0"
 set "EXE="
-if exist "%ROOT%target\release\switch.exe" set "EXE=%ROOT%target\release\switch.exe"
+if exist "%ROOT%app\switch.exe" set "EXE=%ROOT%app\switch.exe"
+if not defined EXE if exist "%ROOT%target\release\switch.exe" set "EXE=%ROOT%target\release\switch.exe"
 if not defined EXE if exist "%ROOT%target\debug\switch.exe" set "EXE=%ROOT%target\debug\switch.exe"
 if not defined EXE (
-    echo Бинарник switch.exe не найден. Соберите: cargo build --workspace
+    echo Бинарник switch.exe не найден. Соберите: cargo build --workspace --release
     pause
     exit /b 1
 )
