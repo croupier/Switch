@@ -1,0 +1,17 @@
+[package]
+name = "switch-app"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+switch-core.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+switch-win.workspace = true
+
+[[bin]]
+name = "switch"
+path = "src/main.rs"

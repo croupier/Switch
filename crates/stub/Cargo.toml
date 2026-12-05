@@ -1,0 +1,14 @@
+[package]
+name = "switch-stub"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+switch-core.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+
+[[bin]]
+name = "stub"
+path = "src/main.rs"

@@ -1,0 +1,253 @@
+//! Читаемый человеком JSON-конфиг: `hotkey`, `double_hotkey`, действия.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::engine::{Rule, RuleKind};
+use crate::hotkey::{Spec, SpecError};
+
+pub const APP_DIR_NAME: &str = "QexSwitch";
+pub const CONFIG_FILE_NAME: &str = "config.json";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Action {
+    /// Исполняемый файл: абсолютный путь или имя рядом с конфигом/бинарником/в PATH.
+    pub program: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// Основная комбинация, например `"ctrl+shift"` или `"lctrl+lshift"`.
+    pub hotkey: String,
+    /// Двойное подряд нажатие одной и той же клавиши, например `"shift"` или `"rctrl"`.
+    /// Пустая строка — правило выключено.
+    pub double_hotkey: String,
+    pub double_press_window_ms: u64,
+    /// Прятать срабатывание от приложений (System/other programs не увидят клавиши).
+    pub consume_hotkey: bool,
+    /// Игнорировать синтетический ввод, чтобы собственный SendInput не запускал правила.
+    pub ignore_injected: bool,
+    pub log_file: String,
+    pub action: Action,
+    /// Если задано — двойное нажатие запускает свою заглушку; иначе используется `action`.
+    pub double_action: Option<Action>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            hotkey: "ctrl+shift".into(),
+            double_hotkey: "shift".into(),
+            double_press_window_ms: 350,
+            consume_hotkey: false,
+            ignore_injected: true,
+            log_file: "switch.log".into(),
+            action: Action {
+                program: "stub.exe".into(),
+                args: vec!["--log".into(), "stub.log".into()],
+                env: BTreeMap::new(),
+            },
+            double_action: Some(Action {
+                program: "stub.exe".into(),
+                args: vec!["--log".into(), "stub.log".into()],
+                env: BTreeMap::new(),
+            }),
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("не удалось прочитать {path}: {source}")]
+    Read {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("не удалось записать {path}: {source}")]
+    Write {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("битый JSON в {path}: {source}")]
+    Parse {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
+    #[error("hotkey: {0}")]
+    Hotkey(#[source] SpecError),
+    #[error("double_hotkey: {0}")]
+    DoubleHotkey(#[source] SpecError),
+}
+
+/// Конфиг вместе с каталогом для разрешения относительных путей.
+pub struct LoadedConfig {
+    pub path: PathBuf,
+    pub dir: PathBuf,
+    pub config: Config,
+    pub created: bool,
+    pub warnings: Vec<String>,
+}
+
+/// Порядок поиска: явный путь → `%APPDATA%\QexSwitch\config.json` → `./config.json`.
+/// Если ничего не найдено, возвращается путь для создания файла по умолчанию.
+pub fn locate(explicit: Option<&Path>) -> PathBuf {
+    if let Some(p) = explicit {
+        return p.to_path_buf();
+    }
+    let user = default_config_path();
+    if user.exists() {
+        return user;
+    }
+    let local = PathBuf::from(CONFIG_FILE_NAME);
+    if local.exists() {
+        return local;
+    }
+    user
+}
+
+pub fn config_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        std::env::var_os("APPDATA").map(|v| PathBuf::from(v).join(APP_DIR_NAME))
+    }
+    #[cfg(not(windows))]
+    {
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
+        base.map(|d| d.join(APP_DIR_NAME))
+    }
+}
+
+pub fn default_config_path() -> PathBuf {
+    match config_dir() {
+        Some(dir) => dir.join(CONFIG_FILE_NAME),
+        None => PathBuf::from(CONFIG_FILE_NAME),
+    }
+}
+
+pub fn load(explicit: Option<&Path>) -> Result<LoadedConfig, ConfigError> {
+    let path = locate(explicit);
+    let created = match fs::read_to_string(&path) {
+        Ok(_) => false,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            if let Some(dir) = path.parent() {
+                fs::create_dir_all(dir).map_err(|source| ConfigError::Write {
+                    path: dir.to_path_buf(),
+                    source,
+                })?;
+            }
+            let text = serde_json::to_string_pretty(&Config::default())
+                .expect("default config is serializable");
+            fs::write(&path, format!("{text}\n")).map_err(|source| ConfigError::Write {
+                path: path.clone(),
+                source,
+            })?;
+            true
+        }
+        Err(source) => {
+            return Err(ConfigError::Read {
+                path: path.clone(),
+                source,
+            });
+        }
+    };
+    let text = fs::read_to_string(&path).map_err(|source| ConfigError::Read {
+        path: path.clone(),
+        source,
+    })?;
+    let config: Config = serde_json::from_str(&text).map_err(|source| ConfigError::Parse {
+        path: path.clone(),
+        source,
+    })?;
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let warnings = config.validate();
+    Ok(LoadedConfig {
+        path,
+        dir,
+        config,
+        created,
+        warnings,
+    })
+}
+
+impl Config {
+    pub fn rules(&self) -> Result<Vec<Rule>, ConfigError> {
+        let mut rules = Vec::new();
+        if !self.hotkey.trim().is_empty() {
+            rules.push(Rule {
+                kind: RuleKind::Hotkey,
+                spec: Spec::parse(&self.hotkey).map_err(ConfigError::Hotkey)?,
+                press_count: 1,
+                window_ms: 0,
+                consume: self.consume_hotkey,
+            });
+        }
+        if !self.double_hotkey.trim().is_empty() {
+            rules.push(Rule {
+                kind: RuleKind::DoubleHotkey,
+                spec: Spec::parse(&self.double_hotkey).map_err(ConfigError::DoubleHotkey)?,
+                press_count: 2,
+                window_ms: self.double_press_window_ms,
+                consume: self.consume_hotkey,
+            });
+        }
+        Ok(rules)
+    }
+
+    /// Пересечение правил: двойное нажатие `shift` и комбинация `ctrl+shift` срабатывают
+    /// по одному и тому же нажатию Shift, поэтому пользователю стоит знать о конфликте.
+    pub fn validate(&self) -> Vec<String> {
+        let mut warnings = Vec::new();
+        let main = (!self.hotkey.trim().is_empty())
+            .then(|| Spec::parse(&self.hotkey).ok())
+            .flatten();
+        let double = (!self.double_hotkey.trim().is_empty())
+            .then(|| Spec::parse(&self.double_hotkey).ok())
+            .flatten();
+        if let (Some(main), Some(double)) = (&main, &double) {
+            let shared = double
+                .tokens
+                .iter()
+                .filter(|t| main.tokens.contains(t))
+                .count();
+            if shared > 0 {
+                warnings.push(format!(
+                    "правила hotkey={} и double_hotkey={} используют общие клавиши: двойное нажатие может \
+                     считаться вместе с одинарным; у double_hotkey клавиша, не входящая в hotkey, надёжнее",
+                    main.display(),
+                    double.display()
+                ));
+            }
+        }
+        if self.hotkey.trim().is_empty() && self.double_hotkey.trim().is_empty() {
+            warnings.push(
+                "ни hotkey, ни double_hotkey не заданы — приложение будет только писать лог".into(),
+            );
+        }
+        if self.double_press_window_ms == 0 && !self.double_hotkey.trim().is_empty() {
+            warnings.push("double_press_window_ms = 0: двойное нажатие невозможно".into());
+        }
+        warnings
+    }
+
+    pub fn action_for(&self, kind: RuleKind) -> &Action {
+        match kind {
+            RuleKind::Hotkey => &self.action,
+            RuleKind::DoubleHotkey => self.double_action.as_ref().unwrap_or(&self.action),
+        }
+    }
+}

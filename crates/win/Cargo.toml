@@ -1,0 +1,9 @@
+[package]
+name = "switch-win"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+switch-core.workspace = true
+thiserror.workspace = true
+windows.workspace = true
