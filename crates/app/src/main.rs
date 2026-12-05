@@ -15,7 +15,7 @@ use switch_core::action::{self, ActionError, ResolvedAction};
 // Конвейер перекодировки живёт в ядре (`recode_selection`), а `Clipboard`/`Hotkeys` — это договорённость,
 // которую ниже реализуют этот модуль (нажатия) и `switch_win::clipboard` (буфер).
 use switch_core::clipboard::{
-    Clipboard, Hotkeys, Outcome as RecodeOutcome, Peek, recode_selection,
+    Backup, Clipboard, Hotkeys, Outcome as RecodeOutcome, Peek, recode_selection,
 };
 use switch_core::config::{self, Action as ActionConfig, Config, LoadedConfig};
 use switch_core::engine::{Engine, Fire, RuleKind};
@@ -380,10 +380,11 @@ fn deliver(journal: &Journal, actions: &Actions, fire: Fire, hold_ms: u64) {
         keys
     );
 
-    // Шаг 1.1–1.5 утверждённой схемы: бэкап буфера → Ctrl+C → сравнение → перекодировка →
-    // Ctrl+V → возврат бэкапа. Гейт консоли отработал раньше, в потоке хука, поэтому сюда
-    // доходит только фокус у обычного приложения. Действие по срабатыванию (пока это stub.exe)
-    // запускаем после: перекодировка — основное, действие осталось как проверка этапа 1.
+    // Шаг 1.1–1.5 утверждённой схемы: снимок буфера → Ctrl+C → сравнение → перекодировка →
+    // Ctrl+V → возврат снимка. Гейт консоли отработал раньше, в потоке хука, поэтому сюда доходит
+    // только фокус у обычного приложения. Действие по срабатыванию (пока это stub.exe) запускаем
+    // после: перекодировка — основное, действие осталось как проверка этапа 1.
+    wait_hotkey_release(&fire.keys, journal);
     match run_recode(journal, hold_ms) {
         Ok(outcome) => {
             journal.line(&format!("recode: {outcome}"));
@@ -402,6 +403,31 @@ fn deliver(journal: &Journal, actions: &Actions, fire: Fire, hold_ms: u64) {
             prepared.resolved.program.display()
         )),
         Err(err) => journal.line(&format!("action error: {err}")),
+    }
+}
+
+/// Дать пальцам отпустить клавиши хоткея до синтетического Ctrl+C.
+///
+/// Без этого окна видят не `Ctrl+C`, а `Ctrl+Shift+C` (или `Ctrl+C` с уже отпущенным модификатором
+/// после нашего же синтетического key-up) — копирования не происходит, и в журнале остаётся
+/// «выделения нет». Таймаут конечный: если пользователь держит Ctrl, удерживая его руками,
+/// перекодировка не должна зависать.
+fn wait_hotkey_release(keys: &[PhysicalKey], journal: &Journal) {
+    #[cfg(windows)]
+    {
+        let held = switch_win::inject::wait_for_release(keys, Duration::from_millis(1500));
+        if held.is_empty() {
+            journal.line("keys: клавиши хоткея отпущены");
+        } else {
+            journal.line(&format!(
+                "keys: по таймауту ещё удержаны: {}",
+                held.join("+")
+            ));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (keys, journal);
     }
 }
 
@@ -503,10 +529,26 @@ impl Clipboard for LoggedClipboard<'_> {
         self.inner.set_text(text)
     }
 
-    fn clear(&mut self) -> Result<(), BackendError> {
-        self.journal
-            .line("clipboard: освобождаем (бэкапа текста не было)");
-        self.inner.clear()
+    fn snapshot(&mut self) -> Result<Backup, BackendError> {
+        let backup = self.inner.snapshot()?;
+        // Строчка о потерях важнее строчки об успехе: по ней видно, почему конвейер встал,
+        // не дойдя до нажатий.
+        self.journal.line(&format!(
+            "clipboard: снимок — {} форматов ({}), потеряно: {}",
+            backup.captured.len(),
+            backup.captured.join(", "),
+            if backup.lost.is_empty() {
+                "нет".to_string()
+            } else {
+                backup.lost.join(", ")
+            }
+        ));
+        Ok(backup)
+    }
+
+    fn restore(&mut self) -> Result<(), BackendError> {
+        self.journal.line("clipboard: возвращаем снимок");
+        self.inner.restore()
     }
 
     fn wait_change(&mut self, before: &Option<String>) -> Result<Option<String>, BackendError> {
@@ -943,14 +985,17 @@ wt, conhost, far, alacritty и другие), срабатывание проп�
 убивает процесс.
 
 Перекодировка выделенного текста (то, что происходит после пройденного гейта):
-  1.1 посмотреть буфер обмена и запомнить его текст;
-  1.2 отправить Ctrl+C (правым Ctrl — левый в этот момент физически удержан как часть хоткея);
+  1.1 посмотреть буфер обмена и снять его полный снимок — байты всех форматов, не только текста;
+  1.2 дождаться, пока клавиши хоткея отпустят, и отправить Ctrl+C (правым Ctrl — левый в этот
+      момент физически удержан как часть комбинации);
   1.3 дождаться изменения буфера: не изменился — выделения нет, и ничего не трогаем;
   1.4 поменять каждый символ по таблице кодов клавиш (ghbdtn → привет), активный язык не смотрим;
-  1.5 положить перекодированный текст в буфер, отправить Ctrl+V и вернуть буфер из бэкапа.
-Если в буфере есть форматы, которые мы не умеем восстановить (картинка, файлы из проводника),
-шаг 1.2 даже не начинается. Каждый шаг пишет строку в журнал, поэтому по switch.log видно, на каком
-именно всё встало. Действие из конфига (stub.exe) запускается после перекодировки.
+  1.5 положить перекодированный текст в буфер, отправить Ctrl+V и вернуть из снимка все форматы.
+Снимок нужен затем, чтобы браузер, Word или проводник не потеряли своё: HTML, RTF и список файлов
+возвращаются байт в байт. Если формат не отдаёт данные даже через OLE (картинка, отложенная
+отрисовка чужим плагином), шаг 1.2 даже не начинается — в журнале будет список потерянных форматов.
+Каждый шаг пишет строку в журнал, поэтому по switch.log видно, на каком именно всё встало.
+Действие из конфига (stub.exe) запускается после перекодировки.
 
 Клавиши в конфиге: ctrl/shift/alt/win с префиксом l или r (lctrl, rshift), буквы, цифры,
 f1-f24, num0-num9, space, enter, numenter, tab, esc, стрелки и прочая пунктуация.
