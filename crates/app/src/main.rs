@@ -258,7 +258,7 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         start_injector(Arc::clone(journal), spec, opts, true);
     }
 
-    let (tx, rx) = mpsc::channel::<Fire>();
+    let (tx, rx) = mpsc::channel::<Task>();
     let engine = Arc::new(std::sync::Mutex::new(Engine::new(rules, ignore_injected)));
     // Обработчик вызывается из потока хука, поэтому движок и отправка событий в рабочий поток
     // спрятаны за `Arc<Mutex<..>>`. Возвращаемое `Control` говорит хуку, что делать с нажатием.
@@ -273,8 +273,28 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         // Освобождаем замок до запуска действия: `deliver` работает в своём потоке и тоже
         // пишет в журнал.
         drop(guard);
-        for fire in out.fires {
-            let _ = tx.send(fire);
+        if !out.fires.is_empty() {
+            // Гейт шага 0. Срабатывание случилось, но фокус может быть у консоли, где Ctrl+C
+            // убивает процесс вместо копирования. Тогда ведём себя так, будто нас не было:
+            // клавиши не прячем и действие не запускаем.
+            //
+            // Из потока хука здесь только чтение окна (три вызова Win32): запись в журнал и
+            // печать в консоль уезжают в рабочий поток вместе с причиной.
+            let reason = switch_win::focus::current().and_then(|f| {
+                switch_win::focus::blocked_reason(&f)
+                    .map(|reason| format!("{reason} · pid {} · процесс {}", f.pid, f.process))
+            });
+            match reason {
+                Some(reason) => {
+                    let _ = tx.send(Task::Skipped(reason));
+                    return Control::Pass;
+                }
+                None => {
+                    for fire in out.fires {
+                        let _ = tx.send(Task::Deliver(fire));
+                    }
+                }
+            }
         }
         if out.consume {
             // Конфиг просит спрятать срабатывание: приложения его не увидят.
@@ -288,13 +308,28 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     let worker_journal = Arc::clone(journal);
     let worker_actions = Arc::clone(&actions);
     let worker = thread::spawn(move || {
-        while let Ok(fire) = rx.recv() {
-            deliver(&worker_journal, &worker_actions, fire);
+        while let Ok(task) = rx.recv() {
+            match task {
+                Task::Deliver(fire) => deliver(&worker_journal, &worker_actions, fire),
+                Task::Skipped(reason) => {
+                    worker_journal.line(&format!("gate: пропуск срабатывания — {reason}"));
+                    println!("пропуск: {reason} — действие не запускаем, клавиши ушли в окно");
+                }
+            }
         }
     });
     let result = backend.listen(handler);
     let _ = worker.join();
     result.map_err(|e| e.to_string())
+}
+
+/// Что рабочий поток должен сделать со срабатыванием: выполнить действие или объяснить отказ.
+///
+/// Причина уезжает из потока хука вместе с задачей намеренно: журнал пишет в файл и зеркалит в
+/// консоль, а низкоуровневый хук обязан возвращаться быстро, иначе Windows снимает его по таймауту.
+enum Task {
+    Deliver(Fire),
+    Skipped(String),
 }
 
 struct Prepared {
@@ -759,6 +794,12 @@ Esc до первого нажатия и Ctrl+C отменяют без зап�
 Второй «боевой» запуск запрещён: слушатель занимает системный мьютекс и выходит с объяснением,
 если он уже занят. Два слушателя подрались бы за хоткей — поздний прячет нажатие от раннего, и
 ранний выглядит мёртвым. --send, --spy-keys и --set-hotkey работают рядом со слушателем намеренно.
+
+Гейт консоли: если окно под фокусом терминальное (класс ConsoleWindowClass,
+CASCADIA_HOSTING_WINDOW_CLASS, WindowsTerminal) или процесс из стоп-листа (cmd, pwsh, powershell,
+wt, conhost, far, alacritty и другие), срабатывание пропускаем целиком — клавиши не прячутся,
+действие не запускается. Причина: следующий шаг — перекодировка — шлёт Ctrl+C, а в консоли это
+убивает процесс.
 
 Клавиши в конфиге: ctrl/shift/alt/win с префиксом l или r (lctrl, rshift), буквы, цифры,
 f1-f24, num0-num9, space, enter, numenter, tab, esc, стрелки и прочая пунктуация.
