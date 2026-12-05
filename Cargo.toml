@@ -27,4 +27,11 @@ windows = { version = "0.62", features = [
     "Win32_System_DataExchange",
     # GlobalAlloc/GlobalLock/GlobalSize — блоки памяти для CF_UNICODETEXT.
     "Win32_System_Memory",
+    # Полный снимок буфера: форматы с отложенной отрисовкой просим через OleGetClipboard.
+    "Win32_System_Ole",
+    # IDataObject, FORMATETC, STGMEDIUM — в COM-наборе; STGMEDIUM дополнительно требует
+    # StructuredStorage, а его объединение (u.hGlobal) — Graphics_Gdi.
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_Graphics_Gdi",
 ] }

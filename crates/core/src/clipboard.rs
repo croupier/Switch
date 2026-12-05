@@ -17,15 +17,26 @@ use crate::recode::recode;
 pub struct Peek {
     /// Текст (`CF_UNICODETEXT` и аналоги). `None` — текстового формата в буфере нет.
     pub text: Option<String>,
-    /// Названия остальных форматов: картинка, файлы, HTML. Нужны, чтобы честно отказаться трогать
-    /// чужой буфер, который мы не умеем восстановить.
+    /// Названия остальных форматов: картинка, файлы, HTML. Нужны для журнала и для решения,
+    /// стоит ли вообще рисковать; отказываемся мы только по [`Backup::lost`].
     pub extra: Vec<String>,
 }
 
-impl Peek {
-    /// Есть ли в буфере то, что мы не сможем вернуть обратно после перекодировки.
-    pub fn has_unrestorable(&self) -> bool {
-        !self.extra.is_empty()
+/// Результат снимка буфера: что удалось скопировать целиком, а что нет.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Backup {
+    /// Названия форматов, байты которых мы сохранили и сможем вернуть.
+    pub captured: Vec<String>,
+    /// Названия форматов, которые прочесть не удалось (например, GDI-битмап вместо блока памяти).
+    /// Если список не пуст, после вставки буфер был бы хуже, чем до неё, поэтому конвейер
+    /// останавливается до любой симуляции нажатий.
+    pub lost: Vec<String>,
+}
+
+impl Backup {
+    /// Можно ли вернуть буфер ровно таким, каким он был.
+    pub fn is_complete(&self) -> bool {
+        self.lost.is_empty()
     }
 }
 
@@ -34,11 +45,16 @@ pub trait Clipboard {
     /// Посмотреть содержимое, ничего не меняя.
     fn peek(&mut self) -> Result<Peek, BackendError>;
 
+    /// Запомнить ВЕСЬ буфер, чтобы потом вернуть его байт в байт. Снимок хранит сама реализация:
+    /// это набор блоков памяти, и протаскивать его через `dyn Clipboard` в типе нельзя.
+    /// Повторный вызов перезаписывает предыдущий снимок.
+    fn snapshot(&mut self) -> Result<Backup, BackendError>;
+
+    /// Вернуть буфер к последнему снимку. Без снимка — молчаливый отказ: выдумывать содержимое мы не вправе.
+    fn restore(&mut self) -> Result<(), BackendError>;
+
     /// Положить текст, заменив всё, что было.
     fn set_text(&mut self, text: &str) -> Result<(), BackendError>;
-
-    /// Освободить буфер (пусто).
-    fn clear(&mut self) -> Result<(), BackendError>;
 
     /// Дождаться текста, отличного от `before`. Возвращает `None`, если за отведённое время буфер
     /// не изменился: значит Ctrl+C ничего не скопировал — выделения нет.
@@ -52,13 +68,13 @@ pub trait Hotkeys {
 }
 
 /// Чем закончился конвейер. Каждый вариант — отдельная строка в журнале, потому что пользователю
-/// важно отличать «нет выделения» от «буфер не текстовый» и от «перекодировать нечего».
+/// важно отличать «нет выделения» от «буфер не восстановить» и от «перекодировать нечего».
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// Текст перекодирован и вставлен, буфер возвращён к снимку `before`.
+    /// Текст перекодирован и вставлен, буфер возвращён к снимку.
     Done { from: String, to: String },
-    /// В буфере были форматы, которые мы не умеем восстановить: не трогали ничего.
-    NotPlainText(Vec<String>),
+    /// Часть форматов прочесть не удалось: вернули бы буфер хуже, чем взяли. Не трогали ничего.
+    NotRestorable(Vec<String>),
     /// После Ctrl+C буфер не изменился — выделения нет (или приложение не поддерживает копирование).
     NoSelection,
     /// Копирование сработало, но в тексте нет ни одного символа из таблицы: вставка ничего бы не
@@ -81,14 +97,14 @@ impl std::fmt::Display for Outcome {
         match self {
             Self::Done { from, to } => write!(
                 f,
-                "готово: «{}» → «{}», буфер возвращён из бэкапа",
+                "готово: «{}» → «{}», буфер возвращён из снимка",
                 preview(from, 40),
                 preview(to, 40)
             ),
-            Self::NotPlainText(extra) => write!(
+            Self::NotRestorable(lost) => write!(
                 f,
-                "в буфере не только текст ({}), поэтому не трогали ничего",
-                extra.join(", ")
+                "буфер не восстановить полностью ({}), поэтому не трогали ничего",
+                lost.join(", ")
             ),
             Self::NoSelection => write!(f, "выделения нет: после Ctrl+C буфер не изменился"),
             Self::NothingToRecode(text) => write!(
@@ -104,15 +120,16 @@ impl std::fmt::Display for Outcome {
 /// Ctrl+V → вернуть снимок.
 ///
 /// Буфер восстанавливается только на успешном пути. Если мы ничего не записывали (не было
-/// выделения, текст не перекодируется, буфер не текстовый), возврат был бы порчей: приложение
-/// только что само положило туда выделенный текст по нашему Ctrl+C, и стирать его нельзя.
+/// выделения, текст не перекодируется), возврат был бы порчей: приложение только что само
+/// положило туда выделенный текст по нашему Ctrl+C, и стирать его нельзя.
 pub fn recode_selection(
     clipboard: &mut dyn Clipboard,
     keys: &mut dyn Hotkeys,
 ) -> Result<Outcome, BackendError> {
     let before = clipboard.peek()?;
-    if before.has_unrestorable() {
-        return Ok(Outcome::NotPlainText(before.extra));
+    let backup = clipboard.snapshot()?;
+    if !backup.is_complete() {
+        return Ok(Outcome::NotRestorable(backup.lost));
     }
 
     keys.copy()?;
@@ -131,10 +148,7 @@ pub fn recode_selection(
     // Пауза перед восстановлением: часть приложений читает буфер не в момент нажатия, а чуть
     // позже, и мгновенная перезапись отняла бы у них вставляемый текст.
     std::thread::sleep(std::time::Duration::from_millis(150));
-    match &before.text {
-        Some(text) => clipboard.set_text(text)?,
-        None => clipboard.clear()?,
-    }
+    clipboard.restore()?;
 
     Ok(Outcome::Done {
         from: copied,
@@ -144,15 +158,20 @@ pub fn recode_selection(
 
 #[cfg(test)]
 mod tests {
-    use super::{Clipboard, Hotkeys, Outcome, Peek, recode_selection};
+    use super::{Backup, Clipboard, Hotkeys, Outcome, Peek, recode_selection};
     use crate::input::BackendError;
 
     /// Буфер для тестов: содержимое задаётся руками, вызовы записываются по порядку.
     struct Fake {
         text: Option<String>,
+        /// Прочие форматы в буфере — для журнала.
         extra: Vec<String>,
         /// Что положит в буфер симулированный Ctrl+C. `None` — выделения нет.
         after_copy: Option<String>,
+        /// Форматы, которые «не удалось прочесть»: на них конвейер обязан встать.
+        lost: Vec<String>,
+        /// Снимок, снятый по snapshot().
+        saved: Option<String>,
         calls: Vec<String>,
     }
 
@@ -162,6 +181,8 @@ mod tests {
                 text: text.map(str::to_string),
                 extra: Vec::new(),
                 after_copy: None,
+                lost: Vec::new(),
+                saved: None,
                 calls: Vec::new(),
             }
         }
@@ -176,15 +197,28 @@ mod tests {
             })
         }
 
-        fn set_text(&mut self, text: &str) -> Result<(), BackendError> {
-            self.calls.push(format!("set:{text}"));
-            self.text = Some(text.to_string());
+        fn snapshot(&mut self) -> Result<Backup, BackendError> {
+            self.calls.push("snapshot".into());
+            self.saved = self.text.clone();
+            Ok(Backup {
+                captured: self
+                    .text
+                    .iter()
+                    .map(|_| "CF_UNICODETEXT".to_string())
+                    .collect(),
+                lost: self.lost.clone(),
+            })
+        }
+
+        fn restore(&mut self) -> Result<(), BackendError> {
+            self.calls.push("restore".into());
+            self.text = self.saved.clone();
             Ok(())
         }
 
-        fn clear(&mut self) -> Result<(), BackendError> {
-            self.calls.push("clear".into());
-            self.text = None;
+        fn set_text(&mut self, text: &str) -> Result<(), BackendError> {
+            self.calls.push(format!("set:{text}"));
+            self.text = Some(text.to_string());
             Ok(())
         }
 
@@ -236,7 +270,7 @@ mod tests {
         assert_eq!(cb.text.as_deref(), Some("старый буфер"));
         assert_eq!(
             cb.calls,
-            vec!["peek", "wait", "set:привет", "set:старый буфер"]
+            vec!["peek", "snapshot", "wait", "set:привет", "restore"]
         );
         assert_eq!(
             keys.calls,
@@ -246,16 +280,34 @@ mod tests {
     }
 
     #[test]
-    fn empty_clipboard_is_cleared_after_paste() {
+    fn html_alongside_text_is_not_a_reason_to_refuse() {
+        // Реальный случай из журнала: браузер кладёт HTML Format вместе с текстом. Буфер полный —
+        // значит worked, а не отказ.
+        let mut cb = Fake::new(Some("что-то до"));
+        cb.extra = vec!["HTML Format".into(), "Rich Text Format".into()];
+        cb.after_copy = Some("ghbdtn".to_string());
+        let mut keys = Keys { calls: Vec::new() };
+
+        assert!(matches!(
+            recode_selection(&mut cb, &mut keys).unwrap(),
+            Outcome::Done { .. }
+        ));
+        assert_eq!(cb.text.as_deref(), Some("что-то до"));
+    }
+
+    #[test]
+    fn empty_clipboard_still_gets_restored() {
         let mut cb = Fake::new(None);
         cb.after_copy = Some("bdfyjd".to_string());
         let mut keys = Keys { calls: Vec::new() };
 
-        let out = recode_selection(&mut cb, &mut keys).unwrap();
-        assert!(matches!(out, Outcome::Done { .. }));
-        // Бэкапа не было — значит буфер обязан стать пустым, а не остаться с нашим текстом.
+        assert!(matches!(
+            recode_selection(&mut cb, &mut keys).unwrap(),
+            Outcome::Done { .. }
+        ));
+        // Снимок был пустым — значит и после восстановления буфер пуст, а не с нашим текстом.
         assert_eq!(cb.text, None);
-        assert!(cb.calls.iter().any(|c| c == "clear"));
+        assert!(cb.calls.iter().any(|c| c == "restore"));
     }
 
     #[test]
@@ -270,21 +322,21 @@ mod tests {
         assert!(
             !cb.calls
                 .iter()
-                .any(|c| c.starts_with("set:") || c == "clear")
+                .any(|c| c.starts_with("set:") || c == "restore")
         );
     }
 
     #[test]
-    fn unrestorable_clipboard_stops_before_ctrl_c() {
-        let mut cb = Fake::new(None);
-        cb.extra = vec!["CF_HDROP".into()];
+    fn incomplete_backup_stops_before_ctrl_c() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.lost = vec!["CF_BITMAP".into()];
         cb.after_copy = Some("должно быть недостижимо".into());
         let mut keys = Keys { calls: Vec::new() };
 
         let out = recode_selection(&mut cb, &mut keys).unwrap();
-        assert_eq!(out, Outcome::NotPlainText(vec!["CF_HDROP".into()]));
-        // Ни одного вызова дальше: ни Ctrl+C, ни записи в буфер.
-        assert_eq!(cb.calls, vec!["peek"]);
+        assert_eq!(out, Outcome::NotRestorable(vec!["CF_BITMAP".into()]));
+        // Снимок снять успели, а вот нажатия и записи в буфер — нет.
+        assert_eq!(cb.calls, vec!["peek", "snapshot"]);
         assert!(keys.calls.is_empty(), "Ctrl+C не отправляем");
     }
 
@@ -312,7 +364,7 @@ mod tests {
         }
         .to_string();
         assert!(
-            done.contains("«ghbdtn» → «привет»") && done.contains("буфер возвращён"),
+            done.contains("«ghbdtn» → «привет»") && done.contains("буфер возвращён из снимка"),
             "{done}"
         );
         // Длинное выделение в журнал целиком не пишем.

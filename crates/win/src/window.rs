@@ -1,0 +1,115 @@
+//! Сообщение-окно, которое становится владельцем содержимого буфера обмена.
+//!
+//! `OpenClipboard` принимает окно; после `EmptyClipboard` именно оно считается владельцем данных,
+//! которым мы распорядились. Если передать `NULL`, Windows «привязывает буфер к текущей задаче»,
+//! и окно для служебных сообщений (`WM_DESTROYCLIPBOARD`, `WM_RENDERALLFORMATS`) отсутствует.
+//! Практический эффект мы поймали тестами 2026-12-05: запись проходила без ошибки, а следующее
+//! чтение того же процесса отдавало пустое перечисление форматов — то есть снимок буфера оказывался
+//! пустым при полном-то содержимом. С реальным окном-владельцем такой гонки нет.
+//!
+//! Окно создаётся на каждый поток, который трогает буфер, и живёт до выхода потока: вместе с ним
+//! система освободит и данные, которые мы в буфер положили. Сообщения мы не разбираем и цикл
+//! сообщений этого окна не крутим — содержимое мы отдаём сразу, отложенная отрисовка нам не нужна,
+//! а очередь сообщений у окна без pumping просто растёт до выхода процесса.
+
+use std::iter::once;
+use std::sync::OnceLock;
+
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, HWND_MESSAGE, RegisterClassW, WINDOW_STYLE, WNDCLASSW,
+};
+use windows::core::PCWSTR;
+
+/// Имя класса и заголовок: оба видны только в инспекторе окон, но должны быть узнаваемы.
+const CLASS_NAME: &str = "QEX.Switch.ClipboardOwner";
+const WINDOW_TITLE: &str = "QEX Switch clipboard owner";
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(once(0)).collect()
+}
+
+/// Всё, что нужно окну-владельцу: система обрабатывает сообщения сама, своих мы не заводим.
+unsafe extern "system" fn wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: вызов из кода Windows, контракт WNDPROC соблюдён — возвращаем то, что скажет система.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+/// Окно-владелец буфера обмена **этого потока**, либо `None`, если Windows отказала в создании.
+///
+/// Хранить окно на весь процесс нельзя, и вот почему: `OpenClipboard` требует, чтобы окно
+/// принадлежало вызывающему потоку. Проверено на этой машине (2026-12-05): окно, созданное в одном
+/// потоке и переданное в другом, даёт `ERROR_INVALID_WINDOW_HANDLE (0x80070578)` — буфер не
+/// открывается вовсе. Поэтому окно локальное для потока, а класс окна общий: регистрация класса
+/// процессу не мешает.
+pub fn owner() -> Option<HWND> {
+    thread_local! {
+        // None — окно ещё не пытались создать; Some(None) — пытались, не вышло, повторно не зовём.
+        static OWNER: std::cell::RefCell<Option<Option<HWND>>> = const {
+            std::cell::RefCell::new(None)
+        };
+    }
+    OWNER.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(create());
+        }
+        slot.unwrap_or(None)
+    })
+}
+
+fn create() -> Option<HWND> {
+    if !class_registered() {
+        return None;
+    }
+    let class = wide(CLASS_NAME);
+    let title = wide(WINDOW_TITLE);
+    // SAFETY: модуль текущего процесса; строки UTF-16 с завершающим нулём живут до конца вызова.
+    let module = unsafe { GetModuleHandleW(None) }.ok()?;
+    // SAFETY: класс зарегистрирован, HWND_MESSAGE делает окно служебным (не видно ни в одном
+    // списке окон), геометрия для такого окна не значащая.
+    unsafe {
+        CreateWindowExW(
+            Default::default(),
+            PCWSTR(class.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            WINDOW_STYLE(0),
+            0,
+            0,
+            0,
+            0,
+            Some(HWND_MESSAGE),
+            None,
+            Some(HINSTANCE(module.0)),
+            None,
+        )
+        .ok()
+    }
+}
+
+/// Класс окна регистрируем один раз на процесс: повторный `RegisterClassW` с тем же именем
+/// возвращает 0 («имя уже занято»), и окно перестало бы создаваться на втором потоке.
+fn class_registered() -> bool {
+    static REGISTERED: OnceLock<bool> = OnceLock::new();
+    *REGISTERED.get_or_init(|| {
+        let class = wide(CLASS_NAME);
+        // SAFETY: строка имени живёт до конца вызова, модуль — это мы сами.
+        let Ok(module) = (unsafe { GetModuleHandleW(None) }) else {
+            return false;
+        };
+        let template = WNDCLASSW {
+            lpfnWndProc: Some(wnd_proc),
+            hInstance: HINSTANCE(module.0),
+            lpszClassName: PCWSTR(class.as_ptr()),
+            ..Default::default()
+        };
+        // SAFETY: структура заполнена по полям.
+        (unsafe { RegisterClassW(&template) }) != 0
+    })
+}

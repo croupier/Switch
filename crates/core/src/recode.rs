@@ -178,6 +178,9 @@ mod tests {
     fn digits_and_spaces_are_untouched() {
         assert_eq!(recode("12345 67890"), "12345 67890");
         assert_eq!(recode("тест 42"), "ntcn 42");
+        // Цифры между буквами в любом направлении: меняются только буквы, разделитель не появляется.
+        assert_eq!(recode("мама123fff"), "vfvf123ааа");
+        assert_eq!(recode("vfvf123ааа"), "мама123fff");
     }
 
     #[test]
