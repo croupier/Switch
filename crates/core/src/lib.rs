@@ -4,7 +4,8 @@
 //! интерфейс, за которым прячутся вызовы конкретной ОС, [`engine`] сопоставляет поток
 //! событий с правилами, [`action`] запускает действия, [`recode`] меняет раскладку текста
 //! по таблице кодов клавиш, [`clipboard`] — договорённость о буфере обмена и порядок шагов
-//! перекодировки выделенного текста, [`config`] читает настройки.
+//! перекодировки выделенного текста, [`record`] записывает комбинацию по нажатию,
+//! [`config`] читает настройки.
 
 pub mod action;
 pub mod clipboard;
@@ -14,6 +15,7 @@ pub mod hotkey;
 pub mod input;
 pub mod journal;
 pub mod recode;
+pub mod record;
 
 pub use config::Config;
 pub use engine::{Engine, Fire, Outcome, Rule, RuleKind};

@@ -5,8 +5,9 @@
 // в main): из-под `switch.bat` — родительская консоль, двойным кликом — `NUL`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-// Модуль = отдельный файл той же программы. Здесь он отвечает за консольную запись комбинации.
-mod record;
+// Модуль записи комбинации переехал в ядро (`switch_core::record`): такие же события нужны и
+// окну настройки на Tauri. Здесь остаётся только то, как эти события выглядят в консоли.
+use switch_core::record::{self, Capture, Note};
 // Иконка в системном лотке: тумблер перекодировки и выход из программы. Нужна только Windows —
 // на macOS и Linux свой лоток, свои библиотеки и свой этап.
 #[cfg(windows)]
@@ -31,7 +32,7 @@ use switch_core::clipboard::{
 };
 use switch_core::config::{self, Action as ActionConfig, Config, LoadedConfig};
 use switch_core::engine::{Engine, Fire, RuleKind};
-use switch_core::hotkey::{KeyId, NamedKey, PhysicalKey, Side, Spec, Token};
+use switch_core::hotkey::{KeyId, MAX_TOKENS, NamedKey, PhysicalKey, Side, Spec, Token};
 // `Control` — ответ обработчика на каждое событие: пропустить клавишу, спрятать её от
 // приложений или завершить подписку. Раньше обработчик возвращал `bool` («спрятать?»), и для
 // записи хоткея этого не хватало: поток нужно уметь останавливать по времени, а не по клавише.
@@ -953,7 +954,12 @@ fn record_and_save(
     let mut backend = make_backend().map_err(|e| e.to_string())?;
     // `as_mut()` даёт `&mut dyn InputBackend` из `Box<dyn InputBackend>` — функция-обёртка
     // `stop_listen` спрячет платформенную специфику (см. ниже).
-    let recorded = record::record(backend.as_mut(), stop_listen);
+    // `Capture::Pass`: консольная запись клавиши не прячет — во-первых, слушатель остановлен и
+    // конфига не касается, во-вторых, человеку полезно видеть, что делает его комбинация в
+    // редакторе. Окно настройки передаст `Capture::Consume`.
+    let recorded = record::record(backend.as_mut(), stop_listen, Capture::Pass, &mut |note| {
+        console_note(note)
+    });
     let spec = match recorded {
         record::Recorded::Done(spec) => spec,
         record::Recorded::Cancelled => {
@@ -1012,6 +1018,20 @@ fn record_and_save(
         Err(err) => println!("предупреждение: не удалось перечитать конфиг: {err}"),
     }
     Ok(())
+}
+
+/// Как событие записи выглядит в консоли. Строки те же, что печатал модуль `record`, пока он
+/// не переехал в ядро: менять их здесь, а не в ядре, — смысл переноса.
+fn console_note(note: Note) {
+    match note {
+        Note::Key(key) => println!("  клавиша: {}", key.display()),
+        Note::Removed(key) => println!("  убрали: {}", key.display()),
+        Note::Capped => {
+            println!("  больше {MAX_TOKENS} клавиш конфиг не принимает — лишние игнорируем")
+        }
+        Note::Finished(spec) => println!("  получено: {spec}"),
+        Note::Cancelled => println!("  отмена"),
+    }
 }
 
 /// --spy-keys: показать, какие нажатия всё ещё доходят до приложений.

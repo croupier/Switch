@@ -1,4 +1,9 @@
-//! Интерактивная запись комбинации клавиш для конфига (`--set-hotkey`).
+//! Интерактивная запись комбинации клавиш для конфига.
+//!
+//! Модуль ничего не печатает и ничего не сохраняет: он только слушает клавиатуру и сообщает
+//! вызывающему коду, что происходит. Так одна реализация правил служит две оболочки — консоль
+//! (`switch.exe --set-hotkey`) и окно настройки (`switch-ui.exe`), а «запись» и «сохранение»
+//! остаются разными ответственностями.
 //!
 //! Три вещи, которые определяют конструкцию:
 //!
@@ -24,11 +29,23 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use switch_core::hotkey::{KeyId, MAX_TOKENS, NamedKey, PhysicalKey, Spec, Token};
-use switch_core::input::{Control, EventHandler, InputBackend, KeyEvent, now_ms};
+use crate::hotkey::{KeyId, MAX_TOKENS, NamedKey, PhysicalKey, Spec, Token};
+use crate::input::{Control, EventHandler, InputBackend, KeyEvent, now_ms};
 
 /// Сколько ждём первое нажатие, прежде чем признать, что записывать никто не собирается.
 pub const WAIT_TIMEOUT_MS: u64 = 120_000;
+
+/// Прятать ли записываемые клавиши от остальных программ.
+///
+/// Консольной записи нужен [`Capture::Pass`]: человек видит эффект на собственном редакторе, а
+/// слушатель в это время остановлен. Окну настройки нужен [`Capture::Consume`] — иначе та же
+/// комбинация, которую человек только что назначил, в тот же момент уйдёт и слушателю (он её
+/// «сожжёт» как горячую клавишу), и программе в фокусе.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Capture {
+    Pass,
+    Consume,
+}
 
 /// Результат записи. `Done` содержит ровно то, что ляжет в поле `hotkey`, — строку вида
 /// «LCtrl+Shift», то есть ту же, которую мы показали пользователю.
@@ -47,19 +64,46 @@ pub enum Recorded {
     Failed(String),
 }
 
+/// Что произошло по ходу записи — повод сказать об этом человеку.
+///
+/// Отдельные события, а не «перерисуй всё»: оболочке важно отличить добавление клавиши от отката
+/// и от упора в лимит, а итог показать один раз.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Note {
+    /// Клавиша вошла в комбинацию.
+    Key(PhysicalKey),
+    /// Откат по Backspace: клавиша из комбинации убрана.
+    Removed(PhysicalKey),
+    /// Лимит [`MAX_TOKENS`] исчерпан, лишние нажатия игнорируются. Присылается один раз за запись.
+    Capped,
+    /// Запись завершена, в `String` — то же, что вернёт [`record`].
+    Finished(String),
+    /// Отмена: Esc до первого нажатия или Backspace, когда откатывать уже нечего.
+    Cancelled,
+}
+
 /// Записывает одну комбинацию.
 ///
 /// * `backend` — слушатель клавиатуры конкретной ОС. `&mut dyn InputBackend` читается как
 ///   «одолжи мне любой тип, реализующий трейт `InputBackend`, и знай, что я могу его менять».
 ///   `dyn` — динамическая диспетчеризация: что именно за ОС, решается при запуске.
 /// * `stop` — функция без аргументов, снимающая подписку (см. пункт 2 в шапке модуля).
+/// * `capture` — прятать ли нажатия от приложений (см. [`Capture`]).
+/// * `sink` — вызывается из этого потока на каждое событие записи; консоль печатает, окно
+///   перерисовывает индикатор.
 ///
 /// Синтетический ввод (`SendInput` из другого процесса) записывается наравне с физическим:
 /// это позволяет и проверить режим автоматизацией, и настроить конфиг скриптом.
-pub fn record(backend: &mut dyn InputBackend, stop: fn()) -> Recorded {
+pub fn record(
+    backend: &mut dyn InputBackend,
+    stop: fn(),
+    capture: Capture,
+    sink: &mut dyn FnMut(Note),
+) -> Recorded {
     // `tx` (transmit) — ручка записи в очередь, её забирает обработчик хука;
     // `rx` (receive) — ручка чтения, её читаем мы.
     let (tx, rx) = mpsc::channel::<KeyEvent>();
+    let hide = matches!(capture, Capture::Consume);
 
     // Обработчик обязан лежать в `Arc<Mutex<..>>`: Arc — счётчик ссылок для передачи между
     // потоками, Mutex — замок, потому что тре́йт требует потокобезопасности.
@@ -67,8 +111,12 @@ pub fn record(backend: &mut dyn InputBackend, stop: fn()) -> Recorded {
     // функцией, а хук живёт в другом потоке.
     let handler: EventHandler = Arc::new(std::sync::Mutex::new(move |ev: KeyEvent| {
         let _ = tx.send(ev);
-        // Запись прозрачна: не прячем нажатие и не завершаем поток — выход делает `stop`.
-        Control::Pass
+        // Запись ничего не завершает: выход делает `stop`. Решает только вызвавший — прятать или нет.
+        if hide {
+            Control::Consume
+        } else {
+            Control::Pass
+        }
     }));
 
     // `thread::scope` запускает поток, одалживая данные у текущего, и гарантирует, что поток
@@ -76,7 +124,7 @@ pub fn record(backend: &mut dyn InputBackend, stop: fn()) -> Recorded {
     // владение через `Box`, а потом ещё как-то забирать обратно.
     thread::scope(|scope| {
         let listener = scope.spawn(move || backend.listen(handler));
-        let outcome = Recorder::default().run(&rx);
+        let outcome = Recorder::default().run(&rx, sink);
 
         // Слушатель всё ещё сидит в `GetMessageW`. Разбудим его, иначе присоединение ниже
         // зависнет навсегда — вместе с процессом.
@@ -134,22 +182,22 @@ impl Default for Recorder {
 
 impl Recorder {
     /// Основной цикл: ждём события, пока время не скажет, что запись закончилась.
-    fn run(&mut self, rx: &Receiver<KeyEvent>) -> Recorded {
+    fn run(&mut self, rx: &Receiver<KeyEvent>, sink: &mut dyn FnMut(Note)) -> Recorded {
         loop {
             // Проверка «время вышло» выполняется на каждом витке, а не только по таймауту:
             // непрерывный поток автоповторов не должен удерживать цикл вечно.
             if let Some(done) = self.finished(now_ms()) {
-                // Итог показываем один раз — здесь, а не в обработчике события: иначе каждое
+                // Итог сообщаем один раз — здесь, а не в обработчике события: иначе каждое
                 // отпускание печатало бы «получено» заново.
                 if let Recorded::Done(spec) = &done {
-                    println!("  получено: {spec}");
+                    sink(Note::Finished(spec.clone()));
                 }
                 return done;
             }
             let left = self.left_ms(now_ms());
             match rx.recv_timeout(Duration::from_millis(left)) {
                 Ok(ev) => {
-                    if self.on_key(ev) == Step::Cancel {
+                    if self.on_key(ev, sink) == Step::Cancel {
                         return Recorded::Cancelled;
                     }
                 }
@@ -167,7 +215,7 @@ impl Recorder {
 
     /// Обработка одного события клавиатуры. Время события здесь не нужно: сроки считает цикл
     /// `run` по часам `now_ms`, а состояние меняется только от фактов «нажато»/«отпущено».
-    fn on_key(&mut self, ev: KeyEvent) -> Step {
+    fn on_key(&mut self, ev: KeyEvent, sink: &mut dyn FnMut(Note)) -> Step {
         if ev.down {
             // Автоповтор удерживаемой клавиши — то же нажатие, а не новая клавиша.
             if self.held.contains(&ev.key) {
@@ -175,22 +223,22 @@ impl Recorder {
             }
             // Esc до первого нажатия — отмена. Если Esc уже часть комбинации, он обычная клавиша.
             if self.combo.is_empty() && ev.key.id == KeyId::Named(NamedKey::Escape) {
-                println!("  отмена");
+                sink(Note::Cancelled);
                 return Step::Cancel;
             }
             // Backspace — откат последней клавиши, а не клавиша комбинации: иначе «зажал,
             // опечатался, поправился» записалось бы как Ctrl+Shift+Backspace.
             if ev.key.id == KeyId::Named(NamedKey::Backspace) {
                 match self.combo.pop() {
-                    Some(removed) => println!("  убрали: {}", removed.display()),
+                    Some(removed) => sink(Note::Removed(removed)),
                     // Откатываться некуда — запись пустая, это отмена.
                     None => {
-                        println!("  отмена");
+                        sink(Note::Cancelled);
                         return Step::Cancel;
                     }
                 }
                 if self.combo.is_empty() {
-                    println!("  отмена");
+                    sink(Note::Cancelled);
                     return Step::Cancel;
                 }
                 return Step::Keep;
@@ -203,15 +251,13 @@ impl Recorder {
             }
             if self.combo.len() >= MAX_TOKENS {
                 if !self.capped_hinted {
-                    println!(
-                        "  больше {MAX_TOKENS} клавиш конфиг не принимает — лишние игнорируем"
-                    );
+                    sink(Note::Capped);
                     self.capped_hinted = true;
                 }
                 return Step::Keep;
             }
             self.combo.push(ev.key);
-            println!("  клавиша: {}", ev.key.display());
+            sink(Note::Key(ev.key));
             return Step::Keep;
         }
 
@@ -290,7 +336,7 @@ pub fn hint(spec: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use switch_core::hotkey::Side;
+    use crate::hotkey::Side;
 
     const LCTRL: PhysicalKey = PhysicalKey {
         id: KeyId::Ctrl,
@@ -344,7 +390,7 @@ mod tests {
     fn replay(events: &[KeyEvent], now: u64) -> Recorded {
         let mut rec = recorder();
         for &e in events {
-            if rec.on_key(e) == Step::Cancel {
+            if rec.on_key(e, &mut |_| {}) == Step::Cancel {
                 return Recorded::Cancelled;
             }
         }
@@ -360,7 +406,7 @@ mod tests {
     fn replay_run(events: &[KeyEvent]) -> (Recorded, usize) {
         let mut rec = recorder();
         for (i, &e) in events.iter().enumerate() {
-            if rec.on_key(e) == Step::Cancel {
+            if rec.on_key(e, &mut |_| {}) == Step::Cancel {
                 return (Recorded::Cancelled, i + 1);
             }
             // В `run` проверка стоит перед ожиданием, то есть сразу после предыдущего события.
@@ -369,6 +415,25 @@ mod tests {
             }
         }
         (rec.current(), events.len())
+    }
+
+    /// Те же события, но собираем то, что рекордер сообщил оболочке: проверяем не только итог,
+    /// но и порядок подсказок.
+    fn replay_notes(events: &[KeyEvent]) -> (Recorded, Vec<Note>) {
+        let mut rec = recorder();
+        let mut notes = Vec::new();
+        for &e in events {
+            if rec.on_key(e, &mut |note: Note| notes.push(note)) == Step::Cancel {
+                return (Recorded::Cancelled, notes);
+            }
+            if let Some(done) = rec.finished(e.at_ms) {
+                if let Recorded::Done(spec) = &done {
+                    notes.push(Note::Finished(spec.clone()));
+                }
+                return (done, notes);
+            }
+        }
+        (rec.current(), notes)
     }
 
     #[test]
@@ -382,11 +447,11 @@ mod tests {
         // Пока что-то зажато — не готово.
         let mut rec = recorder();
         for &e in &events[..3] {
-            rec.on_key(e);
+            rec.on_key(e, &mut |_| {});
         }
         assert_eq!(rec.finished(300), None, "LCtrl ещё нажат");
         // Отпустили последнюю — готова в этот же момент, без всякого окна.
-        rec.on_key(events[3]);
+        rec.on_key(events[3], &mut |_| {});
         assert_eq!(
             rec.finished(320),
             Some(Recorded::Done("LCtrl+LShift".into())),
@@ -540,10 +605,10 @@ mod tests {
     #[test]
     fn waiting_is_bounded_by_the_overall_timeout() {
         let mut rec = recorder();
-        rec.on_key(ev(LCTRL, true, 1_000));
+        rec.on_key(ev(LCTRL, true, 1_000), &mut |_| {});
         // Пока клавиша зажата, ждём до общего таймаута: отсчёт от старта (0) до 120 000.
         assert_eq!(rec.left_ms(1_000), WAIT_TIMEOUT_MS - 1_000);
-        rec.on_key(ev(LCTRL, false, 1_500));
+        rec.on_key(ev(LCTRL, false, 1_500), &mut |_| {});
         // Отпускание больше не сокращает ожидание: оно завершает запись, и решает это `finished`.
         assert_eq!(rec.left_ms(1_500), WAIT_TIMEOUT_MS - 1_500);
         // Просроченный срок не уходит в минус — `saturating_sub` даёт ноль.
@@ -554,7 +619,7 @@ mod tests {
     fn keys_left_held_at_timeout_are_recorded_as_is() {
         // Пользователь нажал и не отпускает: по общему таймауту фиксируем набранное.
         let mut rec = recorder();
-        rec.on_key(ev(LCTRL, true, 100));
+        rec.on_key(ev(LCTRL, true, 100), &mut |_| {});
         assert_eq!(
             rec.finished(WAIT_TIMEOUT_MS),
             Some(Recorded::Done("LCtrl".into()))
@@ -566,5 +631,61 @@ mod tests {
         assert!(hint("LCtrl+LShift").is_some());
         assert!(hint("LCtrl+F13").is_none());
         assert!(hint("не клавиша").is_none(), "битую строку не комментируем");
+    }
+
+    #[test]
+    fn notes_follow_the_recording() {
+        // Оболочка живёт на этих событиях: добавление, откат, итог — и порядок, и состав.
+        let events = [
+            ev(LCTRL, true, 100),
+            ev(LSHIFT, true, 140),
+            ev(Q, true, 200),
+            ev(Q, false, 260),
+            ev(BS, true, 300),
+            ev(BS, false, 360),
+            ev(LSHIFT, false, 400),
+            ev(LCTRL, false, 420),
+        ];
+        let (done, notes) = replay_notes(&events);
+        assert_eq!(done, Recorded::Done("LCtrl+LShift".into()));
+        assert_eq!(
+            notes,
+            vec![
+                Note::Key(LCTRL),
+                Note::Key(LSHIFT),
+                Note::Key(Q),
+                Note::Removed(Q),
+                Note::Finished("LCtrl+LShift".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn cap_is_reported_once() {
+        // Пять нажатий при лимите четыре: «лишние игнорируем» должно прозвучать один раз,
+        // иначе окно мигает подсказкой на каждую клавишу.
+        let events = [
+            ev(LCTRL, true, 100),
+            ev(LSHIFT, true, 110),
+            ev(RALT, true, 120),
+            ev(F13, true, 130),
+            ev(Q, true, 140),
+            ev(ESC, true, 150),
+            ev(ESC, false, 160),
+            ev(Q, false, 170),
+            ev(F13, false, 220),
+            ev(RALT, false, 230),
+            ev(LSHIFT, false, 240),
+            ev(LCTRL, false, 250),
+        ];
+        let (_, notes) = replay_notes(&events);
+        assert_eq!(notes.iter().filter(|n| **n == Note::Capped).count(), 1);
+    }
+
+    #[test]
+    fn cancel_is_reported_to_the_shell() {
+        // Отмена — тоже событие: окно должно убрать индикатор, а консоль печатает «отмена».
+        let (_, notes) = replay_notes(&[ev(ESC, true, 100)]);
+        assert_eq!(notes, vec![Note::Cancelled]);
     }
 }
