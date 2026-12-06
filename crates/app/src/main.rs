@@ -211,11 +211,22 @@ pub fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let journal = match Journal::open(resolve(&loaded.dir, &loaded.config.log_file), true) {
-        Ok(journal) => Arc::new(journal),
-        Err(err) => {
-            eprintln!("switch: не удалось открыть журнал: {err}");
-            return ExitCode::FAILURE;
+    // Журнал: пустой `log_file` — человек выключил файл, строки живут только в консоли (и в трее,
+    // пока окно открыто). Непустой — открываем с потолком из конфига, чтобы файл не разрастался
+    // бесконечно: слушатель стоит в лотке месяцами.
+    let journal = if loaded.config.log_file.trim().is_empty() {
+        Arc::new(Journal::console_only(true))
+    } else {
+        match Journal::with_max(
+            resolve(&loaded.dir, &loaded.config.log_file),
+            true,
+            loaded.config.log_max_bytes,
+        ) {
+            Ok(journal) => Arc::new(journal),
+            Err(err) => {
+                eprintln!("switch: не удалось открыть журнал: {err}");
+                return ExitCode::FAILURE;
+            }
         }
     };
     let result = run(&loaded, &journal, &opts);
@@ -479,6 +490,23 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     for warning in &loaded.warnings {
         journal.line(&format!("warning: {warning}"));
     }
+    // Куда и сколько пишем — отдельная строка: по ней видно и выключенный файл, и уменьшенный
+    // человеком потолок, когда журнал «вдруг» стал короче.
+    journal.line(&format!(
+        "journal: {}",
+        if journal.path().as_os_str().is_empty() {
+            "файл выключен (log_file пуст) — строки только в консоли".to_string()
+        } else if loaded.config.log_max_bytes == 0 {
+            format!("{} без ограничения размера", journal.path().display())
+        } else {
+            format!(
+                "{} потолок {} Б, переполненный переезжает в {}.1",
+                journal.path().display(),
+                loaded.config.log_max_bytes,
+                journal.path().display()
+            )
+        }
+    ));
     if journal.file_failed() {
         eprintln!("switch: журнал пишется только в консоль (файл недоступен)");
     }

@@ -56,7 +56,13 @@ pub struct Config {
     pub consume_hotkey: bool,
     /// Игнорировать синтетический ввод, чтобы собственный SendInput не запускал правила.
     pub ignore_injected: bool,
+    /// Файл журнала относительно конфига. Пустая строка — файл не вести вовсе: записи уходят только
+    /// в консоль, а без консоли (запуск из трея) журнал не сохраняется никуда.
     pub log_file: String,
+    /// Потолок одного файла журнала в байтах. Переполненный файл переезжает в `<имя>.1`, и журнал
+    /// продолжается с нуля — на диске не больше двух таких файлов. `0` — не ограничивать (длительная
+    /// отладка, съём мер). Подробности и замер — в модуле [`crate::journal`].
+    pub log_max_bytes: u64,
     pub action: Action,
     /// Если задано — двойное нажатие запускает свою заглушку; иначе используется `action`.
     pub double_action: Option<Action>,
@@ -85,6 +91,7 @@ impl Default for Config {
             consume_hotkey: true,
             ignore_injected: true,
             log_file: "switch.log".into(),
+            log_max_bytes: crate::journal::DEFAULT_MAX_BYTES,
             action: Action {
                 program: "stub.exe".into(),
                 args: vec!["--log".into(), "stub.log".into()],
@@ -446,7 +453,10 @@ impl Config {
         // член аккорда, и ветка `key == CAPS_KEY` продолжает цикл раньше, чем одиночное правило
         // успевает выставить `complete`. Парсер такую строку принимает (имя `caps` существует),
         // поэтому молчание выглядит как сломанный хоткей. Предупреждаем при чтении конфига.
-        for (field, raw) in [("hotkey", &self.hotkey), ("double_hotkey", &self.double_hotkey)] {
+        for (field, raw) in [
+            ("hotkey", &self.hotkey),
+            ("double_hotkey", &self.double_hotkey),
+        ] {
             if let Ok(spec) = Spec::parse(raw)
                 && spec.tokens.len() == 1
                 && spec.tokens[0].id == KeyId::Named(NamedKey::CapsLock)
@@ -526,6 +536,7 @@ mod tests {
   "consume_hotkey": true,
   "ignore_injected": false,
   "log_file": "custom.log",
+  "log_max_bytes": 1048576,
   "action": { "program": "a.exe", "args": ["x"], "env": {} },
   "double_action": null,
   "caps_switches_layout": false,
@@ -551,6 +562,7 @@ mod tests {
                 "consume_hotkey",
                 "ignore_injected",
                 "log_file",
+                "log_max_bytes",
                 "action",
                 "double_action",
                 "caps_switches_layout",
