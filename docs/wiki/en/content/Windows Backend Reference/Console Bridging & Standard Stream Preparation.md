@@ -3,6 +3,7 @@
 <cite>
 **Referenced Files in This Document**
 - [crates/win/src/console.rs](file://crates/win/src/console.rs)
+- [crates/win/src/console_window.rs](file://crates/win/src/console_window.rs)
 - [crates/app/src/main.rs](file://crates/app/src/main.rs)
 - [crates/win/src/instance.rs](file://crates/win/src/instance.rs)
 - [crates/win/src/lib.rs](file://crates/win/src/lib.rs)
@@ -140,7 +141,7 @@ flowchart TD
 The body follows a strict order:
 
 1. **Acquire the memo slot.** `PREPARED.get_or_init(|| unsafe { ... })` guarantees the closure runs at most once across threads.
-2. **Early exit for console processes.** If `GetConsoleWindow().0.is_null()` is false, the process already owns a console (typically `cargo run` from a terminal), so the routine returns `(true, 0)` without touching anything.
+2. **Early exit for console processes.** If `GetConsoleWindow().0.is_null()` is false, the process already owns a console (typically `cargo run` from a terminal), so the routine returns `(true, 0)` without touching anything. Owning a console is not the same as owning a visible window — see [The console window is not the terminal window](#the-console-window-is-not-the-terminal-window).
 3. **Attach to the parent console.** `AttachConsole(ATTACH_PARENT_PROCESS)` succeeds only while the process has no console of its own; a failure means there is genuinely no console to attach to (GUI double-click, task scheduler). The result is recorded as `attached`.
 4. **Iterate the three standard handles.** For `[STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE]`, the loop skips any handle that `redirected(which)` reports as a disk/pipe/remote target.
 5. **Choose a replacement device.** If `attached` is true, input gets `CONIN$` (read-only) and output/error get `CONOUT$` (read-write); otherwise the attempt yields `None`. A `None` fallback falls back to opening `NUL` (write), guaranteeing that `println!` never encounters an invalid handle. The resulting handle is passed to `SetStdHandle`; only on success is `replaced` incremented. Note that `SetStdHandle` does not close the old handle — ownership transfers to the new stream, which is the correct behaviour for standard streams.
@@ -269,7 +270,7 @@ flowchart TD
 
 `probe()` returns a single-line diagnostic string suitable for printing to a console or writing to a file. It composes fields in this exact order:
 
-- `console={true|false}` — whether `GetConsoleWindow()` returned a non-null handle.
+- `console={true|false}` — whether `GetConsoleWindow()` returned a non-null handle. This reports the *console object*, not a window the user can see; under ConPTY the handle belongs to an invisible helper window.
 - `attached={0|1}` — the boolean part of the `PREPARED` memo.
 - `replaced={u8}` — how many of the three standard streams were successfully substituted.
 - Per-stream entries `in={}`, `out={}`, `err={}` describing the live `STD_*_HANDLE`:
