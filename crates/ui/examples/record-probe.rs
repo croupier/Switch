@@ -6,14 +6,10 @@
 //! Собран как пример, чтобы не тащить диагностику в релизный бинарник:
 //! `cargo build --release -p switch-ui --example record-probe`.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use switch_core::journal::Journal;
 use switch_core::record::{Capture, Note, record};
-
-/// Флаг остановки для `stop`: у примера никто не жмёт «Стоп», запись кончается сама — по лимиту
-/// `record::record` или по отпущенным клавишам.
-static STOP: AtomicBool = AtomicBool::new(false);
 
 fn main() {
     let ms: u64 = std::env::args()
@@ -26,15 +22,20 @@ fn main() {
     )
     .expect("журнал пробы не открыт");
     journal.line(&format!(
-        "recprobe: старт pid {}, лимит {ms} мс",
+        "recprobe: старт pid {}, ждём нажатий {ms} мс",
         std::process::id()
     ));
 
+    // Сторож: без него проба висит до общего таймаута рекордера (120 с), удерживая перехват всей
+    // клавиатуры — если человек ничего не нажал.
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(ms));
+        switch_win::hook::quit();
+    });
+
     let outcome = record(
         &mut switch_win::hook::KeyboardHook::new(),
-        || {
-            let _ = STOP.load(Ordering::SeqCst);
-        },
+        switch_win::hook::quit,
         Capture::Consume,
         &mut |note: Note| journal.line(&format!("recprobe: {note:?}")),
     );
