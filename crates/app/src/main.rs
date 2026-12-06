@@ -736,7 +736,7 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
 
     journal.line(
         "listen: ожидание клавиш (в трее: левый клик — пауза/включить, правый — меню: одиночный \
-         хоткей, двойной хоткей, Выход; в консоли ещё и Ctrl+C)",
+         хоткей, двойной хоткей, две галочки раскладки, Выход; в консоли ещё и Ctrl+C)",
     );
     let worker_journal = Arc::clone(journal);
     let worker_actions = Arc::clone(&actions);
