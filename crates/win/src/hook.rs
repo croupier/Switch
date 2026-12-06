@@ -150,6 +150,16 @@ unsafe fn pump_messages() -> Result<(), BackendError> {
         let _ = UnhookWindowsHookEx(hook);
         HOOK_THREAD.store(0, Ordering::SeqCst);
     }
+    // Код 2 — отказ `GetMessageW`. Раньше он, как и штатный WM_QUIT, возвращал `Ok(())`, и сорванный
+    // хук выглядел для вызывающего спокойным «никто не нажимал»: процесс выходил с кодом 0, в
+    // журнале ни строки, а человек остаётся с иконкой в трее, которая ничего не перехватывает.
+    let exit = PUMP_EXIT.load(Ordering::SeqCst);
+    if exit == 2 {
+        return Err(BackendError::Listen(format!(
+            "цикл сообщений хука оборвался: GetMessageW с ошибкой Windows {}",
+            PUMP_ERR.load(Ordering::SeqCst)
+        )));
+    }
     Ok(())
 }
 
