@@ -242,7 +242,7 @@ classDiagram
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 ### Сопоставление правил в Engine
-`Engine` владеет `rules`, `armed`, `held`, `ignore_injected`, `last_event_ms` и переключателем `enabled`. Каждый вызов `on_key` выполняет: отсев инъекций, сброс по длинному перерыву (порог 3 с), проверку включённости, обработку отпускания, подавление автоповтора, чистку состояния armed по другим клавишам и оценку завершения правила. Двойные хоткеи используют отметки времени `Armed` и `window_ms`; потребление правила ставит `consume` и помечает зажатую клавишу, чтобы её отпускание тоже осталось скрытым.
+`Engine` владеет `rules`, `armed`, `episode`, `held`, `ignore_injected`, `last_event_ms` и переключателем `enabled`. Каждый вызов `on_key` выполняет: отсев инъекций, сброс по длинному перерыву (порог 3 с), проверку включённости, обработку отпускания (одиночные правила срабатывают, когда зажатых клавиш не осталось вовсе), подавление автоповтора, обновление серий одиночных правил, чистку состояния armed по другим клавишам и оценку завершения двойных правил. Двойные хоткеи используют отметки времени `Armed` и `window_ms`; потребление правила ставит `consume` и помечает зажатую клавишу, чтобы её отпускание тоже осталось скрытым, — это работает только у двойного правила.
 
 ```mermaid
 flowchart TD
@@ -255,13 +255,14 @@ flowchart TD
     LastMs --> Enabled
     Enabled -->|Нет| ReturnEmpty2["reset(), return Outcome::default()"]
     Enabled -->|Да| IsRelease{"!ev.down?"}
-    IsRelease -->|Да| ReleaseHandled["скрытые отпускания потребляющих клавиш?"]
+    IsRelease -->|Да| ReleaseHandled["скрытые отпускания потребляющих клавиш?<br/>одиночные правила срабатывают при пустом held"]
     IsRelease -->|Нет| AutoRepeat{"клавиша уже зажата?"}
     AutoRepeat -->|Да| ReturnConsume["вернуть только outcome.consume"]
     AutoRepeat -->|Нет| PushHeld["held.push(key)"]
-    PushHeld --> PruneArmed["чистка armed по другим клавишам"]
-    PruneArmed --> EvaluateRules["оценка каждого rule.spec.completes"]
-    EvaluateRules --> Decide{"press_count == 1 или валидное двойное?"}
+    PushHeld --> UpdateEpisode["обновить серии одиночных правил:<br/>чужая клавиша — дисквалификация,<br/>группа собрана — complete"]
+    UpdateEpisode --> PruneArmed["чистка armed по другим клавишам"]
+    PruneArmed --> EvaluateRules["оценка каждого двойного rule.spec.completes"]
+    EvaluateRules --> Decide{"валидное двойное срабатывание?"}
     Decide -->|Да| MarkConsume{"rule.consume?"}
     Decide -->|Нет| NextRule["следующее правило"]
     MarkConsume --> SetHidden["held.hidden = true"]

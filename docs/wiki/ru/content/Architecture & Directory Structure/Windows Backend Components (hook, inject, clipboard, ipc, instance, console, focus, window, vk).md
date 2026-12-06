@@ -331,7 +331,7 @@ stateDiagram-v2
 
 - `spawn(handler)` — кладёт `Arc<Handler>` в `HANDLER`, запускает `run` потоком `"switch-ipc"`, сохраняет `JoinHandle` в `WORKER`, а идентификатор потока — в `THREAD_ID`. Если запуск не удался, очистка убирает ссылки из статиков.
 - `Signal::message_id(self)` — кодирует `"QEX.Switch.reload"` или `"QEX.Switch.takeover"` в UTF-16 и вызывает `RegisterWindowMessageW`. Это безопасно: ASCII-литералы корректны как UTF-16 и завершены нулём.
-- `Signal::post(signal)` — находит окно только для сообщений через `FindWindowExW(None, None, CLASS, None)` и отправляет `PostMessageW(message_id, WPARAM(0), LPARAM(sender_pid))`. Возвращает `Err(String)`, если окно не найдено (слушатель не запущен либо работает под другой учётной записью) или при сбое ОС.
+- `Signal::post(signal)` — находит окно только для сообщений через `FindWindowExW(None, None, CLASS, None)`, читает `GetWindowThreadProcessId` владельца найденного окна и отправляет `PostMessageW(message_id, WPARAM(0), LPARAM(sender_pid))`. При успехе возвращает pid слушателя — именно этот номер печатают CLI и журнал. Возвращает `Err(String)`, если окно не найдено (слушатель не запущен либо работает под другой учётной записью) или при сбое ОС.
 - `shutdown()` — отправляет `WM_QUIT` сохранённому идентификатору потока, делает join воркера и очищает `HANDLER`.
 
 Цикл сообщений и разбор:
@@ -359,7 +359,9 @@ sequenceDiagram
 
     A->>B: Signal::post(Reload)
     B->>B: FindWindowExW("QEX.Switch.listener")
+    B->>B: GetWindowThreadProcessId → listener pid
     B->>C: PostMessageW(id, 0, pid_of_A)
+    B-->>A: Ok(listener_pid)
     C->>D: handler(Signal::Reload, pid_of_A)
     D->>D: RESTART.store(true), stop_listen()
     A-->>E: выход, родитель перезапускает ребёнка

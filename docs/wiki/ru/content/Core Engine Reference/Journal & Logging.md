@@ -251,7 +251,7 @@ flowchart TD
 
 ```
 2026-12-06 12:03:45.127  start: config=C:\Switch\config.json
-2026-12-06 12:03:45.128  rule hotkey: ctrl+shift count=1 consume=да
+2026-12-06 12:03:45.128  rule hotkey: ctrl+shift count=1 consume=нет (решение на отпускании)
 2026-12-06 12:03:45.129  action: stub.exe --log stub.log
 2026-12-06 12:03:46.310  recode: OK
 2026-12-06 12:03:47.005  keys: клавиши хоткея отпущены

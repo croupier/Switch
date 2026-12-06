@@ -292,19 +292,24 @@ flowchart TD
     Start(["Engine::on_key"]) --> InjectedCheck{"ignore_injected и event.injected?"}
     InjectedCheck -->|Yes| ReturnEmpty["Вернуть пустой Outcome"]
     InjectedCheck -->|No| StaleCheck{"Промежуток больше STALE_GAP_MS?"}
-    StaleCheck -->|Yes| ResetState["Сбросить состояние взведённых и удерживаемых клавиш"]
+    StaleCheck -->|Yes| ResetState["Сбросить состояние взведённых, эпизодных и удерживаемых клавиш"]
     StaleCheck -->|No| EnabledCheck{"enabled?"}
     EnabledCheck -->|No| CleanAndReturn["Сбросить и вернуть пустой Outcome"]
     EnabledCheck -->|Yes| DownCheck{"event.down?"}
     DownCheck -->|No| HandleUp["Снять удерживаемую клавишу и вернуть consume, если она скрыта"]
+    HandleUp --> EpisodeEnd{"Зажатых клавиш не осталось?"}
+    EpisodeEnd -->|Да| FireEpisode["Срабатывают одиночные правила<br/>с целой неиспорченной серией"]
+    FireEpisode --> End(["Вернуть Outcome"])
+    EpisodeEnd -->|Нет| End
     DownCheck -->|Yes| AutoRepeat{"Та же клавиша уже удерживается?"}
     AutoRepeat -->|Yes| ReturnConsume["Вернуть прежнее значение consume"]
     AutoRepeat -->|No| PushHeld["Добавить удерживаемую клавишу"]
-    PushHeld --> InvalidateRules["Аннулировать двойные правила, не принимающие постороннюю клавишу"]
-    InvalidateRules --> MatchRules["Проверить завершённые и взведённые правила"]
-    MatchRules --> Complete{"Правило завершается сейчас?"}
+    PushHeld --> UpdateEpisode["Обновить серию одиночных правил:<br/>чужая клавиша — дисквалификация,<br/>собранная группа — отметка"]
+    UpdateEpisode --> InvalidateRules["Аннулировать двойные правила, не принимающие постороннюю клавишу"]
+    InvalidateRules --> MatchRules["Проверить взведённые двойные правила"]
+    MatchRules --> Complete{"Двойное правило завершается сейчас?"}
     Complete -->|No| ArmDouble["Взвести двойное состояние на следующее окно"]
-    ArmDouble --> End(["Вернуть частичный Outcome"])
+    ArmDouble --> End
     Complete -->|Yes| DecideConsumed{"rule.consume?"}
     DecideConsumed --> SetHidden["Пометить удерживаемую клавишу скрытой"]
     SetHidden --> AddFire["Добавить запись Fire"]
