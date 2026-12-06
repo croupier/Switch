@@ -335,6 +335,38 @@ impl Spec {
         })
     }
 
+    /// Комбинация из событий вебвью: набор `KeyboardEvent.code` в порядке нажатия.
+    ///
+    /// Окно настройки получает нажатия стандартным событием страницы, а не нативным хуком, и этому
+    /// событию нужен наш токен. Берём именно `code`, а не `key`: `code` описывает ФИЗИЧЕСКУЮ клавишу
+    /// и не зависит от раскладки («ShiftLeft» остаётся «ShiftLeft» и в русской, и в английской),
+    /// тогда как `key` зависит и от раскладки, и от Caps Lock.
+    ///
+    /// Ошибки те же, что у [`Spec::parse`], включая длину: человек в окне видит привычное сообщение,
+    /// а не новый текст про браузер.
+    pub fn from_web_codes(codes: &[String]) -> Result<Self, SpecError> {
+        let mut tokens = Vec::new();
+        for code in codes {
+            if tokens.len() >= MAX_TOKENS {
+                return Err(SpecError::TooLong(codes.len()));
+            }
+            let Some(token) = web_code(code) else {
+                return Err(SpecError::Unknown { name: code.clone() });
+            };
+            if tokens.contains(&token) {
+                return Err(SpecError::Duplicate(code.clone()));
+            }
+            tokens.push(token);
+        }
+        if tokens.is_empty() {
+            return Err(SpecError::Empty);
+        }
+        Ok(Self {
+            tokens,
+            raw: codes.join("+"),
+        })
+    }
+
     /// Срабатывание: `completing` замкнула комбинацию (остальные клавиши уже удержаны),
     /// и ни один лишний модификатор не прижат. Порядок нажатий не важен.
     pub fn completes(&self, held: &[PhysicalKey], completing: PhysicalKey) -> bool {
@@ -386,6 +418,94 @@ impl fmt::Display for Spec {
 enum TokenError {
     Unknown,
     SideOnNonModifier,
+}
+
+/// Один `KeyboardEvent.code` → наш токен, или `None`, если клавишу не умеем называть.
+///
+/// Имена берутся из перечисления W3C UI Events: его отдаёт любой Chromium, а значит и WebView2, на
+/// любой раскладке. Модификаторы разбираются полным совпадением (у них есть сторона), буквы, цифры,
+/// `F…` и `Numpad…` — по шаблону имени, остальное списком. Стрелки («ArrowLeft») и «PageUp» — это
+/// имена клавиш, а не сторона, поэтому их сопоставляем целиком: иначе «ArrowLeft» стало бы «стрелкой
+/// влево со стороной Left», чего в конфиге нет.
+pub fn web_code(code: &str) -> Option<Token> {
+    let side = |id: KeyId, side: Side| Token { id, side };
+    let plain = |id: KeyId| Token { id, side: Side::Any };
+
+    match code {
+        "ControlLeft" => return Some(side(KeyId::Ctrl, Side::Left)),
+        "ControlRight" => return Some(side(KeyId::Ctrl, Side::Right)),
+        "ShiftLeft" => return Some(side(KeyId::Shift, Side::Left)),
+        "ShiftRight" => return Some(side(KeyId::Shift, Side::Right)),
+        "AltLeft" => return Some(side(KeyId::Alt, Side::Left)),
+        "AltRight" => return Some(side(KeyId::Alt, Side::Right)),
+        // «Meta…» — как в современном стандарте, «OS…» — старое имя того же ключа Windows.
+        "MetaLeft" | "OSLeft" => return Some(side(KeyId::Win, Side::Left)),
+        "MetaRight" | "OSRight" => return Some(side(KeyId::Win, Side::Right)),
+        _ => {}
+    }
+
+    if let Some(letter) = code.strip_prefix("Key")
+        && letter.len() == 1
+        && letter.as_bytes()[0].is_ascii_alphabetic()
+    {
+        return Some(plain(KeyId::Char(
+            letter.as_bytes()[0].to_ascii_uppercase() as char
+        )));
+    }
+    if let Some(rest) = code.strip_prefix("Digit")
+        && let Ok(digit) = rest.parse::<u8>()
+        && digit < 10
+    {
+        return Some(plain(KeyId::Digit(digit)));
+    }
+    // «Numpad5» — цифра, «NumpadEnter» — именованная клавиша: ветка ниже поймает её после отказа
+    // разбора числа, поэтому порядок «сначала цифры, потом список» здесь правильный.
+    if let Some(rest) = code.strip_prefix("Numpad")
+        && let Ok(digit) = rest.parse::<u8>()
+        && digit < 10
+    {
+        return Some(plain(KeyId::Numpad(digit)));
+    }
+    if let Some(rest) = code.strip_prefix("F")
+        && let Ok(n) = rest.parse::<u8>()
+        && (1..=24).contains(&n)
+    {
+        return Some(plain(KeyId::Function(n)));
+    }
+
+    Some(plain(KeyId::Named(match code {
+        "Space" => NamedKey::Space,
+        "Enter" => NamedKey::Enter,
+        "NumpadEnter" => NamedKey::NumpadEnter,
+        "Tab" => NamedKey::Tab,
+        "Escape" => NamedKey::Escape,
+        "Backspace" => NamedKey::Backspace,
+        "Delete" => NamedKey::Delete,
+        "Insert" => NamedKey::Insert,
+        "Home" => NamedKey::Home,
+        "End" => NamedKey::End,
+        "PageUp" => NamedKey::PageUp,
+        "PageDown" => NamedKey::PageDown,
+        "ArrowUp" => NamedKey::Up,
+        "ArrowDown" => NamedKey::Down,
+        "ArrowLeft" => NamedKey::Left,
+        "ArrowRight" => NamedKey::Right,
+        "Minus" => NamedKey::Minus,
+        "Equal" => NamedKey::Equals,
+        "BracketLeft" => NamedKey::LeftBracket,
+        "BracketRight" => NamedKey::RightBracket,
+        "Backslash" => NamedKey::Backslash,
+        "Semicolon" => NamedKey::Semicolon,
+        "Quote" => NamedKey::Quote,
+        "Comma" => NamedKey::Comma,
+        "Period" => NamedKey::Period,
+        "Slash" => NamedKey::Slash,
+        "Backquote" => NamedKey::Grave,
+        "CapsLock" => NamedKey::CapsLock,
+        "PrintScreen" => NamedKey::PrintScreen,
+        "ContextMenu" => NamedKey::Menu,
+        _ => return None,
+    })))
 }
 
 fn parse_token(part: &str) -> Result<Token, TokenError> {
@@ -636,5 +756,122 @@ mod tests {
             !spec.completes(&[rctrl], rctrl),
             "правый ctrl — не левый ctrl"
         );
+    }
+
+    #[test]
+    fn web_codes_keep_the_side_of_modifiers() {
+        // Главный смысл записи из окна: «LShift+RShift» должна получиться из событий страницы так же,
+        // как из хука. Порядок в списке = порядок нажатий, как человек и держал.
+        let codes: Vec<String> = ["ShiftLeft", "ShiftRight", "ControlRight", "MetaLeft"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let spec = Spec::from_web_codes(&codes).expect("комбинация собрана");
+        assert_eq!(spec.display(), "LShift+RShift+RCtrl+LWin");
+    }
+
+    #[test]
+    fn web_codes_ignore_the_layout() {
+        // `code` описывает физическую клавишу: на русской раскладке клавиша «A» приходит как «KeyA» и
+        // даёт тот же токен, что и на английской. Это и есть причина брать `code`, а не `key`.
+        for (code, want) in [
+            ("KeyA", "A"),
+            ("Digit1", "1"),
+            ("Numpad5", "Num5"),
+            ("F7", "F7"),
+            ("ArrowLeft", "Left"),
+            ("PageDown", "PgDn"),
+            ("CapsLock", "CapsLock"),
+            ("Backquote", "`"),
+            ("ContextMenu", "Apps"),
+        ] {
+            let spec = Spec::from_web_codes(&[code.to_string()]).unwrap_or_else(|_| {
+                panic!("клавиша {code} должна разбираться: окно не сможет её показать")
+            });
+            assert_eq!(spec.display(), want, "имя для {code}");
+        }
+    }
+
+    #[test]
+    fn every_supported_web_code_parses_back_from_its_display() {
+        // Круг: событие страницы → наш токен → человекочитаемая строка → `Spec::parse`. Если строка
+        // не читается обратно, конфиг, записанный окном, оказался бы непонятен слушателю.
+        let codes = [
+            "ControlLeft",
+            "ControlRight",
+            "ShiftLeft",
+            "ShiftRight",
+            "AltLeft",
+            "AltRight",
+            "MetaLeft",
+            "MetaRight",
+            "OSLeft",
+            "OSRight",
+            "KeyQ",
+            "Digit0",
+            "Numpad9",
+            "NumpadEnter",
+            "F1",
+            "F24",
+            "Space",
+            "Enter",
+            "Tab",
+            "Escape",
+            "Backspace",
+            "Delete",
+            "Insert",
+            "Home",
+            "End",
+            "PageUp",
+            "PageDown",
+            "ArrowUp",
+            "ArrowDown",
+            "ArrowLeft",
+            "ArrowRight",
+            "Minus",
+            "Equal",
+            "BracketLeft",
+            "BracketRight",
+            "Backslash",
+            "Semicolon",
+            "Quote",
+            "Comma",
+            "Period",
+            "Slash",
+            "Backquote",
+            "CapsLock",
+            "PrintScreen",
+            "ContextMenu",
+        ];
+        for code in codes {
+            let spec = Spec::from_web_codes(&[code.to_string()])
+                .unwrap_or_else(|err| panic!("{code}: {err}"));
+            let shown = spec.display();
+            let again = Spec::parse(&shown).unwrap_or_else(|err| panic!("{code} → {shown}: {err}"));
+            assert_eq!(again.tokens, spec.tokens, "потеря токена на круге {code}");
+        }
+    }
+
+    #[test]
+    fn bad_web_codes_get_the_same_errors_as_typed_ones() {
+        // Неизвестная клавиша (её окно всё равно покажет человекочитаемо), повтор, пусто и длина —
+        // четыре отказа, которые человек может увидеть в окне.
+        let unknown = Spec::from_web_codes(&["AudioVolumeUp".to_string()]).unwrap_err();
+        assert!(matches!(unknown, SpecError::Unknown { .. }));
+        let repeated =
+            Spec::from_web_codes(&["ShiftLeft".to_string(), "ShiftLeft".to_string()]).unwrap_err();
+        assert!(matches!(repeated, SpecError::Duplicate(_)));
+        assert!(matches!(
+            Spec::from_web_codes(&[]).unwrap_err(),
+            SpecError::Empty
+        ));
+        let five: Vec<String> = ["ShiftLeft", "ControlLeft", "AltLeft", "MetaLeft", "KeyA"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert!(matches!(
+            Spec::from_web_codes(&five).unwrap_err(),
+            SpecError::TooLong(_)
+        ));
     }
 }
