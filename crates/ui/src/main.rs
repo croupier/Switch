@@ -63,8 +63,9 @@ const TAB_DOUBLE: &str = "double-hotkey";
 
 /// Заголовок окна — обязан совпадать с `app.windows[0].title` в `tauri.conf.json`: по нему второй
 /// экземпляр ищет уже открытое окно, чтобы поднять его. Tauri заголовок берёт из конфига, поэтому
-/// читаем мы, а не задаём.
-const WINDOW_TITLE: &str = "qexSwitcher · запись хоткея";
+/// читаем мы, а не задаём. Строка общая с треем (`switch_win::window::SETTINGS_TITLE`): он поднимает
+/// это же окно по пункту меню.
+const WINDOW_TITLE: &str = switch_win::window::SETTINGS_TITLE;
 
 /// Вкладка, которую просит открыть трей.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
