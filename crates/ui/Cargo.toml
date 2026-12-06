@@ -1,0 +1,24 @@
+[package]
+name = "switch-ui"
+version.workspace = true
+edition.workspace = true
+
+# Окно записи хоткея на Tauri: отдельный бинарник, который трей поднимает вместо консоли.
+#
+# Зачем вынесен из `switch.exe`: слушатель остаётся крошечным (никакого WebView2 в памяти фонового
+# процесса), а человеку нужен нормальный диалог. Настройка читается и пишется тем же кодом,
+# что и у слушателя (`switch_core::config`), поэтому формат конфига общий.
+#
+# `switch-win` здесь появится вместе с низким хуком клавиатуры и сигналом перечитывания: окно
+# обязано перехватывать комбинацию раньше слушателя, иначе та уйдёт в действие.
+[dependencies]
+switch-core.workspace = true
+serde.workspace = true
+tauri = "2"
+
+[build-dependencies]
+tauri-build = "2"
+
+[[bin]]
+name = "switch-ui"
+path = "src/main.rs"

@@ -3,3 +3,4 @@
 /.sandbox
 /.qoder
 *.log
+/crates/ui/gen

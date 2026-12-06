@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/win", "crates/app", "crates/stub"]
+# `crates/ui` — окно настройки хоткея на Tauri (`switch-ui.exe`). Отдельный бинарник: слушатель
+# остаётся маленьким и без вебвью, а настройки человек правит в нормальном окне.
+members = ["crates/core", "crates/win", "crates/app", "crates/stub", "crates/ui"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>qexSwitcher · запись хоткея</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="head">
+      <span class="mark" aria-hidden="true">Q</span>
+      <span class="word">qex<i>Switcher</i></span>
+    </header>
+
+    <div class="tabs" role="tablist" aria-label="Хоткеи">
+      <button
+        class="tab"
+        type="button"
+        role="tab"
+        id="tab-hotkey"
+        data-tab="hotkey"
+        aria-controls="panel"
+        aria-selected="true"
+      >
+        Одиночный хоткей
+      </button>
+      <button
+        class="tab"
+        type="button"
+        role="tab"
+        id="tab-double"
+        data-tab="double-hotkey"
+        aria-controls="panel"
+        aria-selected="false"
+        tabindex="-1"
+      >
+        Двойной хоткей
+      </button>
+    </div>
+
+    <main class="panel" id="panel" role="tabpanel" tabindex="-1">
+      <p class="current">
+        сейчас установлено:
+        <b class="now" id="current">…</b>
+      </p>
+
+      <p class="hint" id="hint">нажмите клавишу или сочетание клавиш</p>
+
+      <!-- Крупный индикатор нажатого: сюда Rust кладёт клавиши по мере записи. -->
+      <div class="caps" id="caps" aria-live="polite" aria-atomic="true"></div>
+
+      <p class="status" id="status" role="status"></p>
+    </main>
+
+    <footer class="actions">
+      <button class="btn primary" type="button" id="save" disabled>Сохранить</button>
+      <button class="btn" type="button" id="close">Закрыть</button>
+    </footer>
+
+    <!--
+      Подтверждение закрытия делаем своим слоем, а не window.confirm: вебвью Tauri молча
+      подавляет штатные диалоги страницы, и человек бы увидел «ничего не произошло».
+    -->
+    <div class="sheet" id="confirm" hidden>
+      <div class="sheet-card">
+        <p class="sheet-text">Изменения не сохранены. Всё равно закрыть?</p>
+        <div class="sheet-actions">
+          <button class="btn" type="button" id="stay">Продолжить запись</button>
+          <button class="btn danger" type="button" id="leave">Закрыть без сохранения</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

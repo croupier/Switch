@@ -1,0 +1,283 @@
+/*
+  Окно записи хоткея. Палитра и приёмы взяты с лендинга qexSwitcher (site/assets/styles.css):
+  графит #10171c, мята #7ce7b2, «клавиши»-капсы. Своих шрифтов не подключаем: в окне их всё
+  равно не лицензировать, а системный стек выглядит так же, как настройки Windows рядом.
+*/
+
+:root {
+  --graphite: #10171c;
+  --graphite-soft: #1a242c;
+  --graphite-line: #2a3742;
+  --cream: #f4f2ea;
+  --key: #fbfaf4;
+  --mint: #7ce7b2;
+  --mint-deep: #0f7a55;
+  --muted: #8b9aa3;
+  --danger: #ff8f7a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--graphite);
+  color: var(--cream);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 14px 16px 16px;
+  /* Окно не должно вести себя как страница: скролла и выделения текста здесь быть не должно. */
+  overflow: hidden;
+  user-select: none;
+}
+
+.head {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+.mark {
+  align-items: center;
+  background: var(--mint);
+  border-radius: 7px;
+  color: var(--graphite);
+  display: inline-flex;
+  font-size: 13px;
+  font-weight: 700;
+  height: 24px;
+  justify-content: center;
+  width: 24px;
+}
+
+.word {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.word i {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--mint);
+}
+
+.tabs {
+  background: var(--graphite-soft);
+  border: 1px solid var(--graphite-line);
+  border-radius: 10px;
+  display: grid;
+  gap: 3px;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+}
+
+.tab {
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  padding: 7px 8px;
+  transition: background 0.14s, color 0.14s;
+}
+
+.tab:hover {
+  color: var(--cream);
+}
+
+.tab[aria-selected="true"] {
+  background: var(--mint);
+  color: var(--graphite);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 6px;
+  min-height: 0;
+}
+
+.current {
+  color: var(--muted);
+  margin: 0;
+}
+
+.now {
+  color: var(--cream);
+  font-weight: 600;
+}
+
+/* Если поле в конфиге не разбирается — показываем это, а не притворяемся, что всё в порядке. */
+.now.bad {
+  color: var(--danger);
+}
+
+.now.none {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0;
+  min-height: 19px;
+}
+
+.caps {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  justify-content: center;
+  min-height: 84px;
+  flex-wrap: wrap;
+}
+
+/* Клавиша как её видит человек: светлая капсула, «плюс» между ними. */
+.cap {
+  align-items: center;
+  background: linear-gradient(180deg, #ffffff, var(--key));
+  border-radius: 9px;
+  box-shadow:
+    inset 0 1px rgba(255, 255, 255, 0.9),
+    0 3px 0 #2f3d47,
+    0 8px 16px rgba(0, 0, 0, 0.35);
+  color: var(--graphite);
+  display: inline-flex;
+  font-size: 19px;
+  font-weight: 700;
+  justify-content: center;
+  min-width: 54px;
+  padding: 10px 14px;
+}
+
+.cap.mod {
+  background: linear-gradient(180deg, #9bf0c6, var(--mint));
+  box-shadow:
+    inset 0 1px rgba(255, 255, 255, 0.6),
+    0 3px 0 var(--mint-deep),
+    0 8px 16px rgba(0, 0, 0, 0.35);
+}
+
+.plus {
+  color: var(--muted);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.status {
+  color: var(--mint);
+  font-size: 13px;
+  margin: 0;
+  min-height: 19px;
+}
+
+.status.warn {
+  color: var(--danger);
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.btn {
+  background: var(--graphite-soft);
+  border: 1px solid var(--graphite-line);
+  border-radius: 9px;
+  color: var(--cream);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  padding: 8px 16px;
+  transition: background 0.14s, border-color 0.14s;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--mint);
+}
+
+.btn.primary {
+  background: var(--mint);
+  border-color: var(--mint);
+  color: var(--graphite);
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: #93ecc0;
+}
+
+.btn:disabled {
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.5;
+}
+
+.btn.danger {
+  border-color: #4a2f2b;
+  color: var(--danger);
+}
+
+:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+
+/* Подтверждение закрытия с несохранёнными изменениями: свой слой вместо диалога вебвью. */
+.sheet {
+  align-items: center;
+  background: rgba(10, 15, 19, 0.86);
+  display: flex;
+  flex-direction: column;
+  inset: 0;
+  justify-content: center;
+  padding: 24px;
+  position: fixed;
+  z-index: 10;
+}
+
+.sheet[hidden] {
+  display: none;
+}
+
+.sheet-card {
+  background: var(--graphite-soft);
+  border: 1px solid var(--graphite-line);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 18px 20px;
+  width: 100%;
+}
+
+.sheet-text {
+  color: var(--cream);
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0 0 14px;
+  text-align: center;
+}
+
+.sheet-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
