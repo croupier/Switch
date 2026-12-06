@@ -343,7 +343,12 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     // Режим записи комбинации — самостоятельная ветка: правила могут быть пустыми или битыми,
     // именно поэтому мы сюда пришли, а слушать клавиатуру «в бою» ещё не обязаны.
     if let Some(kind) = opts.record {
-        return record_and_save(loaded, journal, kind);
+        let outcome = record_and_save(loaded, journal, kind);
+        // Клавиши аккорда, пока окно записи было в фокусе, осели во входном буфере консоли, и
+        // `pause` в конце команды трея дочитал бы их мгновенно — человек не увидел бы итог.
+        #[cfg(windows)]
+        switch_win::console::flush_input();
+        return outcome;
     }
 
     // --spy-keys: только показываем, что дошло до приложений. Правила не нужны — наблюдателю

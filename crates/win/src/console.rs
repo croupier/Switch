@@ -18,12 +18,12 @@
 use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, HANDLE, WIN32_ERROR};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_CREATION_DISPOSITION, FILE_SHARE_MODE,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TYPE_DISK, FILE_TYPE_PIPE, FILE_TYPE_REMOTE,
-    GetFileType, OPEN_EXISTING,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TYPE_CHAR, FILE_TYPE_DISK, FILE_TYPE_PIPE,
+    FILE_TYPE_REMOTE, GetFileType, OPEN_EXISTING,
 };
 use windows::Win32::System::Console::{
-    ATTACH_PARENT_PROCESS, AttachConsole, GetConsoleWindow, GetStdHandle, STD_ERROR_HANDLE,
-    STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
+    ATTACH_PARENT_PROCESS, AttachConsole, FlushConsoleInputBuffer, GetConsoleWindow, GetStdHandle,
+    STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
 };
 use windows::core::PCWSTR;
 
@@ -168,6 +168,29 @@ pub fn probe() -> String {
         out.push_str(&format!("{name}={text} "));
     }
     out
+}
+
+/// Сбросить буфер ввода консоли, чтобы `pause` в конце команды записи действительно ждал.
+///
+/// Окно записи открывается поверх текущего приложения и получает фокус, поэтому клавиши аккорда
+/// уходят не только нашему хуку, но и во входной буфер консоли. Дочитав его, `pause` возвращается
+/// мгновенно, и окно закрывается раньше, чем человек успел увидеть итог («применено» /
+/// «отменено, файл не изменён»). Очистка буфера оставляет `pause` ожидание настоящего нажатия.
+pub fn flush_input() {
+    unsafe {
+        let Ok(handle) = GetStdHandle(STD_INPUT_HANDLE) else {
+            return;
+        };
+        // Ручка `NUL` (запуск без консоли) имеет тот же тип CHAR, но чистить там нечего: отказ
+        // молча игнорируем — подсказки к этому моменту уже напечатаны.
+        if handle.is_invalid() || !matches!(GetFileType(handle), FILE_TYPE_CHAR) {
+            return;
+        }
+        let _ = FlushConsoleInputBuffer(handle);
+        // Снять код ошибки возможного отказа: следующий Win32-вызов в другом модуле не должен
+        // прочитать его как свой.
+        windows::Win32::Foundation::SetLastError(WIN32_ERROR(0));
+    }
 }
 
 #[cfg(test)]
