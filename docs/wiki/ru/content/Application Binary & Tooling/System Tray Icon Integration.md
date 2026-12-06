@@ -6,6 +6,7 @@
 - [main.rs](file://crates/app/src/main.rs)
 - [engine.rs](file://crates/core/src/engine.rs)
 - [lib.rs](file://crates/win/src/lib.rs)
+- [console_window.rs](file://crates/win/src/console_window.rs)
 - [Cargo.toml](file://crates/app/Cargo.toml)
 - [make-tray-icons.py](file://tools/make-tray-icons.py)
 </cite>
@@ -65,6 +66,7 @@ graph TB
         WINLIB["lib.rs<br/>stop_listen / listen"]
         IPC["ipc.rs<br/>отправка сигнала / shutdown"]
         HOOK["hook.rs<br/>здесь блокирует listen"]
+        CONSOLE_WIN["console_window.rs<br/>set_title / raise / протокол подъёма"]
     end
 
     subgraph "Инструменты (tools/)"
@@ -75,6 +77,7 @@ graph TB
     MAIN --> RECORD
     TRAY --> ENGINE
     TRAY --> JOURNAL
+    TRAY --> CONSOLE_WIN
     MAIN --> ENGINE
     MAIN --> IPC
     IPC --> WINLIB
@@ -87,7 +90,8 @@ graph TB
 - [tray.rs:1-60](file://crates/app/src/tray.rs#L1-L60)
 - [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
 - [engine.rs:1-60](file://crates/core/src/engine.rs#L1-L60)
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
+- [lib.rs:1-53](file://crates/win/src/lib.rs#L1-L53)
+- [console_window.rs:1-469](file://crates/win/src/console_window.rs#L1-L469)
 
 **Источники раздела**
 - [tray.rs:1-60](file://crates/app/src/tray.rs#L1-L60)
@@ -162,11 +166,17 @@ IPC-обработчик в `main.rs` в ветке `Reload` также вызы
 | `SET_DOUBLE_HOTKEY` | "Назначить двойной хоткей" | То же, но с `--set-double-hotkey` |
 | `QUIT` | "Выход" | Ставит флаг `quit` и постит `WM_QUIT`, чтобы `GetMessageW` вернулся |
 
-Запуск окна записи дедуплицирован: хранится `static RECORD: Mutex<Option<Child>>`, и пока предыдущий рекордер жив, новый не стартует — пишется «окно записи уже открыто», действие пропускается.
+Запуск окна записи дедуплицирован, но дедупликация больше не означает «клик отброшен». В статике `RECORD: Mutex<Option<(Child, String)>>` лежат живой ребёнок `cmd.exe` и маркер токена его окна. Пока этот ребёнок жив (`child.try_wait()` даёт `Ok(None)`), второй клик по тому же пункту не плодит второй рекордер, а поднимает существующее окно: вызывается `switch_win::console_window::raise(&token)`, в журнал идёт `tray: окно записи уже открыто (<flag>, токен <token>) — поднимаем: <protocol>`, а balloon «Окно записи поднято» говорит человеку, что рекордер ждёт именно в том окне. `Ok(Some(_))` (процесс исчез) либо ошибка сначала очищают слот, и такой клик уже открывает новое окно.
+
+Токен придумывает трей, а не рекордер: `format!("{}-{}", std::process::id(), RECORD_SEQ.fetch_add(1, Ordering::SeqCst) + 1)` — pid трея плюс монотонный счётчик, потому что один pid не отличит первое окно записи от второго после перезапуска. Вниз токен уходит аргументом `--record-token <token>` в командной строке ребёнка. Только знающий токен способен снова найти окно, а само окно не принадлежит ни одному из наших процессов: у `cmd.exe` есть хост терминала, и из-под ConPTY `GetConsoleWindow()` отдаёт служебное невидимое окно `PseudoConsoleWindow` вместо того, что видно на экране, так что поиск по pid изначально бессмысленен.
+
+После удачного запуска подъём делается не в этом потоке: отдельный поток `switch-record-raise` зовёт `raise_after_spawn(&token)`, который ждёт появления маркера до `SPAWN_ATTEMPTS = 30` раз с шагом `SPAWN_STEP_MS = 100` (хост переписывает заголовок асинхронно, поэтому маркера нет в тот же миг стартов ребёнка) и затем проходит цепочку подъёма. Поток трея сразу возвращается к циклу `GetMessageW` и продолжает отвечать на клики, пока тот поток ждёт.
 
 **Источники раздела**
-- [tray.rs:137-188](file://crates/app/src/tray.rs#L137-L188)
-- [tray.rs:201-240](file://crates/app/src/tray.rs#L201-L240)
+- [tray.rs:58-68](file://crates/app/src/tray.rs#L58-L68)
+- [tray.rs:221-357](file://crates/app/src/tray.rs#L221-L357)
+- [tray.rs:435-450](file://crates/app/src/tray.rs#L435-L450)
+- [console_window.rs:258-329](file://crates/win/src/console_window.rs#L258-L329)
 
 ## Обзор архитектуры
 
@@ -272,6 +282,44 @@ flowchart TD
 
 **Источники диаграммы**
 - [tray.rs:322-358](file://crates/app/src/tray.rs#L322-L358)
+
+### Компонент: `spawn_record()` — одно окно, которое ищут по маркеру в заголовке
+
+```mermaid
+flowchart TD
+    Click(["MenuEvent: SET_HOTKEY / SET_DOUBLE_HOTKEY"]) --> Lock["RECORD.lock()"]
+    Lock --> State{"child.try_wait()"}
+    State -->|"Ok(None) — окно живо"| Raise["console_window::raise(token)"]
+    Raise --> LogRaise["журнал: «окно записи уже открыто … поднимаем: …»"]
+    LogRaise --> BalloonUp["balloon: «Окно записи поднято»"] --> End(["выход — второго рекордера нет"])
+    State -->|"Ok(Some(_)) или Err"| Reset["слот = None"]
+    Reset --> Token["токен = pid + счётчик RECORD_SEQ"]
+    Token --> Spawn["cmd.exe /c chcp 65001 >nul & switch.exe <flag> --record-token <токен> & echo. & pause<br/>CREATE_NEW_CONSOLE"]
+    Spawn -->|Ok| BalloonOpen["журнал + balloon: «Окно записи открыто»"]
+    BalloonOpen --> Thread["поток 'switch-record-raise'<br/>raise_after_spawn(token): до 30 × 100 мс"]
+    Thread --> LogRaise2["журнал: «подъём окна записи (токен …): …»"]
+    Spawn -->|Err| BalloonFail["журнал error + balloon: «Окно записи не открыто»"]
+```
+
+Сам подъём — не один вызов, а цепочка, потому что окно чужое. `raise()` сначала ищет верхнее окно, в заголовке которого лежит маркер `#QEXSW<токен>#` (`EnumWindows`, совпадение «содержит»: Windows Terminal дописывает к заголовку имя профиля). Поиск повторяется `SEARCH_ATTEMPTS = 12` раз с шагом `SEARCH_STEP_MS = 25`, так как хост применяет новый заголовок асинхронно. Если маркер так и не появился, модуль откатывается к собственному дескриптору из `GetConsoleWindow()`.
+
+Дальше `attempt()` ведёт эскалацию и после каждого шага проверяет `GetForegroundWindow()` — сравнивая его с целевым окном и напрямую, и через `GetAncestor(…, GA_ROOT)`: фокус может держать дочерний элемент терминала, и тогда верхний уровень всё ещё наш:
+
+1. `ShowWindow(SW_RESTORE)`, если `IsIconic()` сообщает, что окно свёрнуто.
+2. `BringWindowToTop`, затем `SetForegroundWindow`.
+3. `SwitchToThisWindow` — механизм переключения задач оболочки, который правилами защиты переднего плана не связан.
+4. Если передний план так и не достался — `FlashWindowEx(FLASHW_ALL, 3)` как подстраховка, чтобы окно нашли хотя бы глазами.
+
+Коды возврата этих функций намеренно не считаются признаком успеха: Windows регулярно отказывает в переднем плане, и трактовать отказ как ошибку значит потерять случай, когда `SwitchToThisWindow` всё-таки довёл дело. Итог и весь протокол попыток одной строкой через ` → ` уходят в журнал — только так потом понятно, какой именно вызов сработал.
+
+**Источники диаграммы**
+- [tray.rs:238-357](file://crates/app/src/tray.rs#L238-L357)
+- [console_window.rs:157-179](file://crates/win/src/console_window.rs#L157-L179)
+- [console_window.rs:263-363](file://crates/win/src/console_window.rs#L263-L363)
+
+**Источники раздела**
+- [tray.rs:58-68](file://crates/app/src/tray.rs#L58-L68)
+- [console_window.rs:1-33](file://crates/win/src/console_window.rs#L1-L33)
 
 ### Компонент: конвейер ресурсов — `tools/make-tray-icons.py`
 
@@ -398,7 +446,7 @@ graph LR
 - **Накладные расходы мьютекса.** Каждый toggle берёт `Mutex<Engine>`; `on_key` движка тоже его захватывает. Оба случая ограничены по частоте (на клик / на событие) и ничтожны по сравнению с захватом буфера обмена и запуском подпроцессов.
 - **Аллокация иконки.** `icon(...)` каждый раз копирует встроенные байты в новый `Vec<u8>`. Это ничтожно на фоне перерисовки UI и освобождает `Icon` от требования `Sync` в глобальном замыкании.
 - **Подавление двойного клика.** Атомарный `suppress` спасает от двух вызовов `toggle()` на двойной клик, вдвое сокращая лишнюю блокировочную работу.
-- **Дедупликация окна записи.** Статический страж `RECORD` не даёт разрастись цепочке процессов-рекордеров, если пользователь быстро гоняет меню туда-сюда.
+- **Дедупликация окна записи.** Статический страж `RECORD` не даёт разрастись цепочке процессов-рекордеров, если пользователь быстро гоняет меню туда-сюда: повторный клик поднимает уже открытое окно вместо нового запуска. Ожидание маркера и сам подъём идут в отдельном потоке `switch-record-raise`, чтобы цикл `GetMessageW` трея не спал до трёх секунд; inline-подъём по второму клику ограничен `SEARCH_ATTEMPTS × SEARCH_STEP_MS` = те же ~300 мс.
 
 **Источники раздела**
 - [tray.rs:1-40](file://crates/app/src/tray.rs#L1-L40)
@@ -422,13 +470,16 @@ graph LR
 | --- | --- | --- |
 | Левый клик открывает меню вместо переключения | Не применён `with_menu_on_left_click(false)` | Убедиться, что `tray.rs` строит `TrayIconBuilder` с этим флагом (он стоит в `run()`) |
 | Двойной клик ничего не делает | Логика флага suppress это предполагает | Обработчик двойного клика ставит `suppress = true`; последующее событие `Up` пропускается в `toggle` |
-| Окно рекордера запускается много раз | Отравление слота `RECORD` | Статика защищена `Mutex<Option<Child>>`; отравенный лок пишет ошибку и сбрасывает слот |
+| Окно рекордера запускается много раз | Отравление слота `RECORD` | Статика защищена `Mutex<Option<(Child, String)>>`; отравенный лок пишет «tray error: состояние окна записи не узнать», сбрасывает слот, и следующий клик открывает новое окно |
+| Второй клик отвечает «подняли», но окно не появилось | Право на передний план у чужого окна не выиграли | `raise()` пишет в журнал весь протокол («по маркеру → BringWindowToTop → SetForegroundWindow=… → SwitchToThisWindow → итог: foreground=…»). Отказ Windows — норма; подстраховка — `FlashWindowEx`, который мигает три раза, поэтому ищите мигающую плитку, а в заголовке окна маркер `#QEXSW<токен>#` |
+| Маркер в заголовке так и не нашёлся | Рекордер ещё не стартовал, либо хост не успел переписать заголовок | Маркер пишет ребёнок (`record_and_save` → `console_window::set_title`), а не трей: смотрите в журнале строку `record: токен окна <token> заголовок=<true|false>`. Ложь вместе с «консоли нет» означает, что у ребёнка консоли нет вовсе |
 | Сигнал Reload попал не в тот экземпляр | Поиск IPC-окна | `send_signal` нацеливается на первое подходящее окно через `switch_win::ipc::post`; убедитесь, что только один слушатель держит мьютекс экземпляра |
 | После выхода иконка осталась | Цикл `get_message` не получил `WM_QUIT` | `quit()` постит через `PostThreadMessageW` по записанному `THREAD_ID`; проверьте, что `THREAD_ID` был ненулевым (на выходе из цикла он сбрасывается в 0) |
 
 **Источники раздела**
 - [tray.rs:105-135](file://crates/app/src/tray.rs#L105-L135)
 - [tray.rs:190-320](file://crates/app/src/tray.rs#L190-L320)
+- [console_window.rs:279-363](file://crates/win/src/console_window.rs#L279-L363)
 - [make-tray-icons.py:1-35](file://tools/make-tray-icons.py#L1-L35)
 
 ## Заключение
@@ -439,6 +490,7 @@ graph LR
 - Хранение `Arc<Mutex<Engine>>`, чтобы `toggle()` мог безопасно переключать флаг `enabled`, пока `backend.listen(handler)` заблокирован.
 - Использование `arc<Mutex<TrayIcon>>` через слот `thread_local`, чтобы не требовать от `TrayIcon` быть `Send`.
 - Плотная интеграция с потоком перезапуска: `tray::quit()` вызывается до того, как `restart_self()` запустит дочерний процесс, а `PostThreadMessageW` разблокирует поток трея, чтобы тот отпустил хук через `stop_listen()`.
+- Одно окно записи на пункт меню: `RECORD` хранит пару «живой ребёнок + маркер токена», повторный клик поднимает это окно средствами `switch_win::console_window` (поиск по `#QEXSW<токен>#`, цепочка подъёма, balloon), а ожидание маркера живёт в отдельном потоке `switch-record-raise`, чтобы иконка не выглядела зависшей.
 - Встроенные заранее сгенерированные 32×32 RGBA-иконки (`include_bytes!("../assets/tray-*.rgba")`), которые готовит `tools/make-tray-icons.py` на Pillow: 4-кратный суперсэмплинг, уменьшение LANCZOS и принудительная полностью непрозрачная альфа — иначе AND-маска Windows по байту на пиксель рвёт изображение.
 
 Для обновления графики нужно запустить Python-скрипт и пересобрать `switch-app`; иначе встроенные байты останутся устаревшими.

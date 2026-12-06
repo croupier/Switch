@@ -9,6 +9,7 @@
 - [input.rs](file://crates/core/src/input.rs)
 - [hook.rs](file://crates/win/src/hook.rs)
 - [lib.rs (win)](file://crates/win/src/lib.rs)
+- [console_window.rs](file://crates/win/src/console_window.rs)
 - [Cargo.toml (app)](file://crates/app/Cargo.toml)
 </cite>
 
@@ -56,10 +57,12 @@ graph TB
     subgraph "Windows Crate"
         Hook["hook.rs<br/>low-level hook + GetMessageW"]
         WinLib["lib.rs<br/>stop_listen(), WindowsBackend"]
+        ConsoleWin["console_window.rs<br/>set_title(), describe(), own_token()"]
     end
 
     Main --> Record
     Main --> Config
+    Main --> ConsoleWin
     Record --> Input
     Record --> Hotkey
     Record -.uses.-> Hook
@@ -68,7 +71,7 @@ graph TB
 ```
 
 **Diagram sources**
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
+- [main.rs:954-1050](file://crates/app/src/main.rs#L954-L1050)
 - [record.rs:1-60](file://crates/app/src/record.rs#L1-L60)
 - [config.rs](file://crates/core/src/config.rs)
 - [hotkey.rs](file://crates/core/src/hotkey.rs)
@@ -78,7 +81,7 @@ graph TB
 
 **Section sources**
 - [record.rs:1-60](file://crates/app/src/record.rs#L1-L60)
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
+- [main.rs:954-1050](file://crates/app/src/main.rs#L954-L1050)
 
 ## Core Components
 
@@ -194,7 +197,7 @@ flowchart TD
 
 **Diagram sources**
 - [main.rs:340-350](file://crates/app/src/main.rs#L340-L350)
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
+- [main.rs:954-1050](file://crates/app/src/main.rs#L954-L1050)
 
 **Section sources**
 - [main.rs:1260-1288](file://crates/app/src/main.rs#L1260-L1288)
@@ -322,23 +325,44 @@ A future TODO notes that the tool could ask whether side matters and collapse `L
 
 1. Resolve the target field name and its current value based on `RuleKind`.
 2. Print the prompt describing which field is being recorded and the current value (parsed through `Spec::parse` so typos such as "ctrl+shit" are shown literally alongside the parse failure).
-3. Create the backend via `make_backend()` — on Windows this constructs a `WindowsBackend`, elsewhere it returns `BackendError::Unsupported`.
-4. Call `record::record(backend.as_mut(), stop_listen)` and match on `Recorded`:
+3. **Windows only**: before subscribing to the keyboard, the process stamps its console window with the recorder marker. `record_token()` resolves the token, `switch_win::console_window::set_title(&token)` writes the title `QEX Switch · запись хоткея · #QEXSW<token>#`, and the journal line `record: токен окна <token> заголовок=<true|false>, окно: <describe>` records both the result and the window snapshot. The marker is written *before* the listener starts, so that a second tray click arriving while the human still reads the prompt finds this exact window rather than "some terminal tab".
+4. Create the backend via `make_backend()` — on Windows this constructs a `WindowsBackend`, elsewhere it returns `BackendError::Unsupported`.
+5. Call `record::record(backend.as_mut(), stop_listen)` and match on `Recorded`:
    - `Done(spec)` continues to validation.
    - `Cancelled` prints "отменено, файл не изменён" and returns `Ok(())`.
    - `TimedOut` prints "нажатий не было, файл не изменён" and returns `Ok(())`.
    - `Failed(err)` returns the error up the chain.
-5. Round-trip-parse the spec through `Spec::parse`; if it fails, wrap it in an internal error explaining the captured spec could not be read back.
-6. Warn on modifier-only `hotkey` values via `record::hint`.
-7. Warn on multi-key `double_hotkey` values because they require two synchronous hold-and-release cycles.
-8. Ask for confirmation through `ask_save(field, &spec)`; declining exits unchanged.
-9. Persist through `config::set_hotkey(&loaded.path, kind, &spec)`.
-10. Append a journal line naming the field and the saved path.
-11. Notify the running listener via `notify_reload()` — on Windows this posts a `Reload` IPC signal; on non-Windows platforms it reports that on-the-fly reload is unsupported.
-12. Reload the file and re-print any warnings (for example overlap between `hotkey` and `double_hotkey`) so the user sees exactly what the listener will observe at next startup.
+6. Round-trip-parse the spec through `Spec::parse`; if it fails, wrap it in an internal error explaining the captured spec could not be read back.
+7. Warn on modifier-only `hotkey` values via `record::hint`.
+8. Warn on multi-key `double_hotkey` values because they require two synchronous hold-and-release cycles.
+9. Ask for confirmation through `ask_save(field, &spec)`; declining exits unchanged.
+10. Persist through `config::set_hotkey(&loaded.path, kind, &spec)`.
+11. Append a journal line naming the field and the saved path.
+12. Notify the running listener via `notify_reload()` — on Windows this posts a `Reload` IPC signal; on non-Windows platforms it reports that on-the-fly reload is unsupported.
+13. Reload the file and re-print any warnings (for example overlap between `hotkey` and `double_hotkey`) so the user sees exactly what the listener will observe at next startup.
 
 **Section sources**
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
+- [main.rs:950-1050](file://crates/app/src/main.rs#L950-L1050)
+- [main.rs:927-948](file://crates/app/src/main.rs#L927-L948)
+- [console_window.rs:106-137](file://crates/win/src/console_window.rs#L106-L137)
+
+### The window marker — `record_token()` and `--record-token`
+
+The recorder cannot point at "its own window", because it does not own one: `cmd.exe` is started with `CREATE_NEW_CONSOLE`, and the top-level window on screen belongs to the terminal host (`windowsterminal.exe`, class `CASCADIA_HOSTING_WINDOW_CLASS`, or legacy `conhost.exe`). Under ConPTY, `GetConsoleWindow()` returns the invisible `PseudoConsoleWindow` service window of `cmd.exe`, which neither can be raised nor identifies what the user sees. The marker in the window title is therefore the only handle that survives the process boundary.
+
+`record_token()` reads `--record-token` straight out of `std::env::args()` — it is deliberately not a field of `Options`, because the flag exists only to carry a value from the tray to the child. Without the flag (the human ran `switch --set-hotkey` in their own terminal) it falls back to `switch_win::console_window::own_token()`, which is the process id: nobody will raise that window, but the journal line stops being anonymous.
+
+Two facts about the marker deserve to be remembered when extending this code:
+
+- `title_for(token)` closes the marker with a second `#`, so a search for token `1` cannot match the window of token `12`. The unit tests in `console_window.rs` pin exactly that (`markers_of_different_runs_do_not_collide`, `plain_titles_do_not_match_a_marker`).
+- The search matches by *contains*, not by equality: Windows Terminal appends the profile name to the title it displays. The host also applies a new title asynchronously, which is why `describe()` and the tray's raise retry instead of reading once.
+
+One asymmetry in the current code is worth flagging for maintainers: `parse_args()` has no arm for `--record-token` and rejects unknown keys with `неизвестный аргумент`, while `record_token()` is reached only after parsing succeeds. The marker path described above therefore works for a recorder started without the flag (pid token), and the tray-supplied token makes the whole flow functional only once the parser accepts the key.
+
+**Section sources**
+- [main.rs:927-948](file://crates/app/src/main.rs#L927-L948)
+- [console_window.rs:96-137](file://crates/win/src/console_window.rs#L96-L137)
+- [console_window.rs:424-469](file://crates/win/src/console_window.rs#L424-L469)
 
 ### Unit tests — verifying the state machine
 
@@ -382,11 +406,13 @@ graph LR
     MainModule["main.rs"] --> RecordModule
     MainModule --> ConfigMod["config::set_hotkey"]
     MainModule --> WinStop["switch_win::stop_listen"]
+    MainModule --> WinConsole["switch_win::console_window<br/>set_title(), describe()"]
+    TrayModule["tray.rs"] --> WinConsole
 ```
 
 **Diagram sources**
 - [record.rs:22-28](file://crates/app/src/record.rs#L22-L28)
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
+- [main.rs:954-1050](file://crates/app/src/main.rs#L954-L1050)
 
 **Section sources**
 - [record.rs:22-28](file://crates/app/src/record.rs#L22-L28)
@@ -416,6 +442,8 @@ Three distinct causes produce this symptom. Diagnose them in order:
 3. **`listen()` not started.** `record()` spawns the listener via `thread::scope`. If `scope.spawn` cannot create the OS thread, or if `listen()` exits without ever entering `GetMessageW`, the channel sends will fail and `rx.recv_timeout` will return `RecvTimeoutError::Disconnected`. The loop then returns `current()`, which is `TimedOut` when no keys were recorded.
 
 Practical check: confirm the process holds the expected hook handle and that `--set-hotkey` is run as a fresh process. The module header's constraint #1 exists precisely to prevent these classes of deadlock.
+
+4. **The window exists but is not in front.** None of the above is wrong — the console was simply left under other windows. The recorder's own journal line (`record: токен окна …, окно: …`) shows what the process can see; a second click on the tray menu item runs `console_window::raise()`, which looks for the title marker, walks the escalation chain and, if foreground rights stay refused, blinks the window instead.
 
 **Section sources**
 - [record.rs:57-103](file://crates/app/src/record.rs#L57-L103)
@@ -454,12 +482,12 @@ The `Recorded` enum cleanly separates success, user cancellation, idle timeout, 
 
 ### Usage walkthrough
 
-1. Run `switch --set-hotkey` to record a single-press shortcut, or `switch --set-double-hotkey` for a double-press shortcut. Both are recognised with flexible casing (`--set-hotkey`, `--SetHotKey`, `--set_hotkey`).
-2. The program prints the path to the active configuration file, the currently stored value (or an unparsable literal with the associated parse error), and the instruction prompt.
+1. Run `switch --set-hotkey` to record a single-press shortcut, or `switch --set-double-hotkey` for a double-press shortcut. Both are recognised with flexible casing (`--set-hotkey`, `--SetHotKey`, `--set_hotkey`). When the tray starts the child it also passes `--record-token <token>`; typing that flag by hand is not part of the documented CLI.
+2. The program prints the path to the active configuration file, the currently stored value (or an unparsable literal with the associated parse error), and the instruction prompt. The console window title changes to `QEX Switch · запись хоткея · #QEXSW<token>#` — the readable half tells a human which window to click, the marker half lets the tray raise exactly that window later.
 3. Press your desired key combination. Each key prints a line so you can confirm what was captured. Modifiers must be held together when adding further keys; release them in any order to finalize.
 4. Confirm the prompt. On `hotkey` only, a modifier-only warning is offered. On `double_hotkey` with more than one key, a synchrony warning is offered.
 5. The spec is round-trip-parsed, persisted, journaled, and the running listener is notified for immediate reload. A final config reload reprints any warnings about overlapping fields.
 
 **Section sources**
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
+- [main.rs:954-1050](file://crates/app/src/main.rs#L954-L1050)
 - [main.rs:1317-1348](file://crates/app/src/main.rs#L1317-L1348)

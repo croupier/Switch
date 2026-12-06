@@ -6,6 +6,7 @@
 - [main.rs](file://crates/app/src/main.rs)
 - [engine.rs](file://crates/core/src/engine.rs)
 - [lib.rs](file://crates/win/src/lib.rs)
+- [console_window.rs](file://crates/win/src/console_window.rs)
 - [Cargo.toml](file://crates/app/Cargo.toml)
 - [make-tray-icons.py](file://tools/make-tray-icons.py)
 </cite>
@@ -65,6 +66,7 @@ graph TB
         WINLIB["lib.rs<br/>stop_listen / listen"]
         IPC["ipc.rs<br/>Signal post / shutdown"]
         HOOK["hook.rs<br/>listen blocks here"]
+        CONSOLE_WIN["console_window.rs<br/>set_title / raise / balloon protocol"]
     end
 
     subgraph "Tools (tools/)"
@@ -75,6 +77,7 @@ graph TB
     MAIN --> RECORD
     TRAY --> ENGINE
     TRAY --> JOURNAL
+    TRAY --> CONSOLE_WIN
     MAIN --> ENGINE
     MAIN --> IPC
     IPC --> WINLIB
@@ -87,7 +90,8 @@ graph TB
 - [tray.rs:1-60](file://crates/app/src/tray.rs#L1-L60)
 - [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
 - [engine.rs:1-60](file://crates/core/src/engine.rs#L1-L60)
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
+- [lib.rs:1-53](file://crates/win/src/lib.rs#L1-L53)
+- [console_window.rs:1-469](file://crates/win/src/console_window.rs#L1-L469)
 
 **Section sources**
 - [tray.rs:1-60](file://crates/app/src/tray.rs#L1-L60)
@@ -162,11 +166,17 @@ Because `Engine::set_enabled(on)` zeroes the internal state when turned off (so 
 | `SET_DOUBLE_HOTKEY` | "Назначить двойной хоткей" | Same, with `--set-double-hotkey` |
 | `QUIT` | "Выход" | Sets a `quit` flag and posts `WM_QUIT` so `GetMessageW` returns |
 
-The record spawner is deduplicated: it keeps a `static RECORD: Mutex<Option<Child>>` and refuses to launch again while the prior recorder is alive, logging "окно записи уже открыто" and skipping the action.
+The record spawner is deduplicated, but deduplication no longer means "drop the click". The static `RECORD: Mutex<Option<(Child, String)>>` holds the live `cmd.exe` child together with the marker token of its window. While that child is alive (`child.try_wait()` returns `Ok(None)`), a second click on the same menu entry raises the existing window instead of launching a second recorder: `switch_win::console_window::raise(&token)` runs, the journal gets `tray: окно записи уже открыто (<flag>, токен <token>) — поднимаем: <protocol>`, and the balloon "Окно записи поднято" tells the user the recorder is still waiting in that same window. A `Ok(Some(_))` (process gone) or an error clears the slot first, so the click then starts a fresh window.
+
+The token is minted by the tray, not by the recorder: `format!("{}-{}", std::process::id(), RECORD_SEQ.fetch_add(1, Ordering::SeqCst) + 1)` — the tray pid plus a monotonic counter, because a pid alone cannot tell the first record window from the second one after a restart. It travels down the process chain as `--record-token <token>` on the child's command line. Only the holder of the token can find the window again, and the window belongs to none of our processes: `cmd.exe` gets a terminal host, and under ConPTY `GetConsoleWindow()` answers with the invisible `PseudoConsoleWindow` service window instead of anything on screen, so searching by pid is pointless by construction.
+
+After a successful spawn the raise is not done inline: a detached thread named `switch-record-raise` calls `raise_after_spawn(&token)`, which polls for the marker up to `SPAWN_ATTEMPTS = 30` times with `SPAWN_STEP_MS = 100` (the host rewrites its title asynchronously, so the marker is not there the instant the child starts) and then walks the raise chain. The tray thread returns to its `GetMessageW` pump immediately and keeps answering clicks while that thread waits.
 
 **Section sources**
-- [tray.rs:137-188](file://crates/app/src/tray.rs#L137-L188)
-- [tray.rs:201-240](file://crates/app/src/tray.rs#L201-L240)
+- [tray.rs:58-68](file://crates/app/src/tray.rs#L58-L68)
+- [tray.rs:221-357](file://crates/app/src/tray.rs#L221-L357)
+- [tray.rs:435-450](file://crates/app/src/tray.rs#L435-L450)
+- [console_window.rs:258-329](file://crates/win/src/console_window.rs#L258-L329)
 
 ## Architecture Overview
 
@@ -272,6 +282,44 @@ flowchart TD
 
 **Diagram sources**
 - [tray.rs:322-358](file://crates/app/src/tray.rs#L322-L358)
+
+### Component: `spawn_record()` — One Window, Found by Its Title Marker
+
+```mermaid
+flowchart TD
+    Click(["MenuEvent: SET_HOTKEY / SET_DOUBLE_HOTKEY"]) --> Lock["RECORD.lock()"]
+    Lock --> State{"child.try_wait()"}
+    State -->|"Ok(None) — window alive"| Raise["console_window::raise(token)"]
+    Raise --> LogRaise["journal: 'окно записи уже открыто … поднимаем: …'"]
+    LogRaise --> BalloonUp["balloon: 'Окно записи поднято'"] --> End(["return — no second recorder"])
+    State -->|"Ok(Some(_)) or Err"| Reset["slot = None"]
+    Reset --> Token["token = pid + RECORD_SEQ counter"]
+    Token --> Spawn["cmd.exe /c chcp 65001 >nul & switch.exe <flag> --record-token <token> & echo. & pause<br/>CREATE_NEW_CONSOLE"]
+    Spawn -->|Ok| BalloonOpen["journal + balloon: 'Окно записи открыто'"]
+    BalloonOpen --> Thread["thread 'switch-record-raise'<br/>raise_after_spawn(token): up to 30 × 100 ms"]
+    Thread --> LogRaise2["journal: 'подъём окна записи (токен …): …'"]
+    Spawn -->|Err| BalloonFail["journal error + balloon: 'Окно записи не открыто'"]
+```
+
+The raise itself is a chain, not a single call, because the window is somebody else's. `raise()` first looks for the top-level window whose title contains the marker `#QEXSW<token>#` (`EnumWindows`, match by *contains* — Windows Terminal appends the profile name to titles); it retries `SEARCH_ATTEMPTS = 12` times with `SEARCH_STEP_MS = 25`, since the host applies a new title asynchronously. If the marker never appears, the module falls back to its own `GetConsoleWindow()` handle.
+
+Then `attempt()` runs the escalation, checking `GetForegroundWindow()` after every step and comparing it against the target both directly and through `GetAncestor(…, GA_ROOT)` — the focus may sit on a child element of the terminal, in which case the top-level window is still ours:
+
+1. `ShowWindow(SW_RESTORE)` when `IsIconic()` says the window is minimized.
+2. `BringWindowToTop` followed by `SetForegroundWindow`.
+3. `SwitchToThisWindow`, the shell's task-switching entry point, which is not bound by the foreground-lock rules.
+4. If the window still is not in front: `FlashWindowEx(FLASHW_ALL, 3)` as a fallback so the user can at least find it by eye.
+
+Return values of these functions are deliberately ignored as success signals — Windows denies foreground rights routinely, and treating a refusal as failure would hide the case where `SwitchToThisWindow` still delivered. The outcome and the full protocol of attempts are written to the journal as a single ` → `-joined line, which is the only way to tell afterwards which call actually worked.
+
+**Diagram sources**
+- [tray.rs:238-357](file://crates/app/src/tray.rs#L238-L357)
+- [console_window.rs:157-179](file://crates/win/src/console_window.rs#L157-L179)
+- [console_window.rs:263-363](file://crates/win/src/console_window.rs#L263-L363)
+
+**Section sources**
+- [tray.rs:58-68](file://crates/app/src/tray.rs#L58-L68)
+- [console_window.rs:1-33](file://crates/win/src/console_window.rs#L1-L33)
 
 ### Component: Asset Pipeline — `tools/make-tray-icons.py`
 
@@ -398,7 +446,7 @@ graph LR
 - **Mutex overhead.** Every toggle acquires `Mutex<Engine>`; the engine's `on_key` also locks it. Both are bounded (per-click / per-event) and trivial compared to clipboard capture and subprocess spawning.
 - **Icon allocation.** `icon(...)` allocates a `Vec<u8>` copy of the embedded bytes each time. This is negligible relative to a UI redraw and keeps `Icon` free of `Sync` requirements in the global closure.
 - **Suppressed double-click.** The `suppress` atomic avoids two `toggle()` calls per double-click, halving unnecessary locking work.
-- **Record window deduplication.** The `RECORD` static guard prevents a runaway chain of recorder processes if the user rapidly repeats-menu-cycles.
+- **Record window deduplication.** The `RECORD` static guard prevents a runaway chain of recorder processes if the user rapidly repeats menu cycles: a repeat click raises the existing window instead of spawning another recorder. The marker wait and the raise chain run on the separate `switch-record-raise` thread, so the tray's `GetMessageW` pump never sleeps for the up-to-3-second search; the inline raise on a second click is bounded by `SEARCH_ATTEMPTS × SEARCH_STEP_MS` = 300 ms.
 
 **Section sources**
 - [tray.rs:1-40](file://crates/app/src/tray.rs#L1-L40)
@@ -422,13 +470,16 @@ graph LR
 | --- | --- | --- |
 | Left click opens menu instead of toggling | `with_menu_on_left_click(false)` not applied | Ensure `tray.rs` builds the `TrayIconBuilder` with this flag (it is set in `run()`) |
 | Double click has no effect | Suppress flag logic expected | The double-click handler stores `suppress = true`; the subsequent `Up` event is skipped by `toggle` |
-| Recorder window spawns many copies | `RECORD` slot poisoning | The static is guarded by `Mutex<Option<Child>>`; a poisoned lock logs an error and resets the slot |
+| Recorder window spawns many copies | `RECORD` slot poisoning | The static is guarded by `Mutex<Option<(Child, String)>>`; a poisoned lock logs `tray error: состояние окна записи не узнать`, resets the slot and lets the click start a fresh window |
+| Second click reports "window raised" but nothing appears | Foreground rights denied to a foreign window | `raise()` logs its full protocol (`по маркеру → BringWindowToTop → SetForegroundWindow=… → SwitchToThisWindow → итог: foreground=…`). Windows refusing the foreground is normal; the fallback is `FlashWindowEx` blinking three times, so look for a blinking taskbar entry, and note the title carries the `#QEXSW<token>#` marker |
+| Marker never found in the title | Recorder not started, or title not yet rewritten by the host | The marker is written by the child (`record_and_save` → `console_window::set_title`), not by the tray; check the journal for `record: токен окна <token> заголовок=<true|false>`. `заголовок=false` with `консоли нет` means the child has no console at all |
 | Reload signal applied to wrong instance | IPC window lookup | `send_signal` targets the first matching window via `switch_win::ipc::post`; ensure only one listener holds the instance mutex |
 | Quit leaves icon | `get_message` loop didn't receive `WM_QUIT` | `quit()` posts via `PostThreadMessageW` using the recorded `THREAD_ID`; verify `THREAD_ID` was non-zero (it is reset to 0 at loop exit) |
 
 **Section sources**
 - [tray.rs:105-135](file://crates/app/src/tray.rs#L105-L135)
 - [tray.rs:190-320](file://crates/app/src/tray.rs#L190-L320)
+- [console_window.rs:279-363](file://crates/win/src/console_window.rs#L279-L363)
 - [make-tray-icons.py:1-35](file://tools/make-tray-icons.py#L1-L35)
 
 ## Conclusion
@@ -440,6 +491,7 @@ The Windows system tray is a purpose-built, minimal UI for pausing/resuming and 
 - Using `arc<Mutex<TrayIcon>>` via a `thread_local` slot to avoid making `TrayIcon` `Send`.
 - Integrating tightly with the restart flow: `tray::quit()` is called before `restart_self()` spawns the child, and `PostThreadMessageW` unblocks the tray thread so it can release the hook via `stop_listen()`.
 - Embedding pre-generated 32×32 RGBA icons (`include_bytes!("../assets/tray-*.rgba")`) produced by `tools/make-tray-icons.py`, which uses Pillow, 4× supersampling, LANCZOS downscaling, and forces fully opaque alpha so Windows' one-byte-per-pixel AND-mask does not tear the image.
+- Keeping exactly one record window per session: `RECORD` pairs the live child with its title marker, a repeat menu click raises that window through `switch_win::console_window` (search by `#QEXSW<token>#`, escalation, then balloon), and the wait for the marker happens off the tray thread so the icon stays responsive.
 
 Regenerating artwork requires running the Python script and rebuilding `switch-app`; otherwise the embedded bytes stay stale.
 

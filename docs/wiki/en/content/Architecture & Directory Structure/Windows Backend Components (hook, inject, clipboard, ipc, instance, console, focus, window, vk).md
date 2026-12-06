@@ -10,6 +10,7 @@
 - [crates/win/src/ipc.rs](file://crates/win/src/ipc.rs)
 - [crates/win/src/instance.rs](file://crates/win/src/instance.rs)
 - [crates/win/src/console.rs](file://crates/win/src/console.rs)
+- [crates/win/src/console_window.rs](file://crates/win/src/console_window.rs)
 - [crates/win/src/focus.rs](file://crates/win/src/focus.rs)
 - [crates/win/src/window.rs](file://crates/win/src/window.rs)
 - [crates/win/src/vk.rs](file://crates/win/src/vk.rs)
@@ -31,15 +32,15 @@
 
 ## Introduction
 
-The `switch-win` crate implements the Windows side of the keyboard-input backend used by Switch. It turns raw Win32 low-level keyboard events into `KeyEvent`s for `switch-core`, injects synthetic keystrokes when needed, captures and restores the clipboard, enforces a single listener process, exposes cross-process reload/takeover signaling, and bridges GUI-process standard streams back into a usable console.
+The `switch-win` crate implements the Windows side of the keyboard-input backend used by Switch. It turns raw Win32 low-level keyboard events into `KeyEvent`s for `switch-core`, injects synthetic keystrokes when needed, captures and restores the clipboard, enforces a single listener process, exposes cross-process reload/takeover signaling, bridges GUI-process standard streams back into a usable console, and — since the hotkey recorder lives in a console it does not own — locates and raises the terminal window that displays that console.
 
-Its public contract lives in `lib.rs`: a single `WindowsBackend` struct implementing `switch_core::input::InputBackend`, plus a global `stop_listen()` helper that forcibly stops whichever `listen()` loop is running. That interface is what `crates/app/src/main.rs` calls, and it is also where `KeyboardHook.listen(...)` is wired into the engine.
+Its public contract lives in `lib.rs`: a single `WindowsBackend` struct implementing `switch_core::input::InputBackend`, plus a global `stop_listen()` helper that forcibly stops whichever `listen()` loop is running. That interface is what `crates/app/src/main.rs` calls, and it is also where `KeyboardHook.listen(...)` is wired into the engine. Module order in `lib.rs` is alphabetical: `clipboard`, `console`, `console_window`, `focus`, `hook`, `inject`, `instance`, `ipc`, `vk`, `window`.
 
 This document examines each module under `crates/win/src/`, describing responsibility, entry points, synchronization strategy, and failure modes in detail, then shows how they compose together.
 
 ## Project Structure
 
-The crate declares nine modules and one dependency line beyond `windows`, `thiserror`, and `switch-core`. The `windows` crate supplies every FFI binding; there are no direct Syscalls, only typed wrappers.
+The crate declares ten modules and one dependency line beyond `windows`, `thiserror`, and `switch-core`. The `windows` crate supplies every FFI binding; there are no direct Syscalls, only typed wrappers.
 
 ```mermaid
 graph TB
@@ -55,6 +56,7 @@ graph TB
         ipc_mod["win/src/ipc.rs<br/>spawn(), post(), shutdown()"]
         instance_mod["win/src/instance.rs<br/>acquire(), Guard"]
         console_mod["win/src/console.rs<br/>prepare_stdio(), probe()"]
+        console_window_mod["win/src/console_window.rs<br/>set_title(), top_window(), raise()"]
         focus_mod["win/src/focus.rs<br/>Focus, blocked_reason()"]
         window_mod["win/src/window.rs<br/>owner(), message-only HWND"]
         vk_mod["win/src/vk.rs<br/>decode(), encode()"]
@@ -69,11 +71,12 @@ graph TB
     app_main --> ipc_mod
     app_main --> instance_mod
     app_main --> console_mod
+    app_main --> console_window_mod
     app_main --> focus_mod
 ```
 
 **Diagram sources**  
-- [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
+- [crates/win/src/lib.rs:1-53](file://crates/win/src/lib.rs#L1-L53)
 - [crates/app/src/main.rs:360-642](file://crates/app/src/main.rs#L360-L642)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 
@@ -91,6 +94,7 @@ graph TB
 | `ipc` | One-way Reload/Takeover signal to an already-listening process | `spawn(handler)`, `Signal::post`, `shutdown()` | Static handlers/IDs guarded by `Mutex`; worker join in `shutdown` | `FindWindowExW` misses class → string error; `PostMessageW` fails → propagated string error; missing target thread ID in `shutdown` becomes no-op |
 | `instance` | Enforce exactly one listener session-wide | `LISTENER`, `acquire(name)` returning `Guard` | Kernel mutex named `Local\QEX.Switch.listener` | `CreateMutexW` failure → formatted string error; `ERROR_ALREADY_EXISTS` → “already started” error; caller must keep `Guard` alive until exit |
 | `console` | Make `stdout`/`stderr`/`stdin` usable inside a `windows_subsystem = "windows"` binary | `prepare_stdio()`, `probe()` | Process-wide `OnceLock<(bool, u8)>` result; never panics | `AttachConsole` fails → silently falls back to `NUL`; redirected handles kept untouched so test harnesses still work |
+| `console_window` | Show the human the terminal window that displays our console (the recorder window) | `hwnd()`, `title_for(token)`, `own_token()`, `set_title(token)`, `top_window(token)`, `info(window)`, `describe(token)`, `raise(token)`, `raise_after_spawn(token)` | None; `EnumWindows` callback state lives on the caller's stack, waits use `thread::sleep` | No console → `hwnd()` is `None` and `describe()` says "консоли нет"; marker never appears → search falls back to `GetConsoleWindow()`; foreground refused → `FlashWindowEx` blinks instead, and `raise()` returns a protocol string rather than an error |
 | `focus` | Identify foreground window and decide whether recode is blocked | `Focus`, `current()`, `blocked_reason(&Focus)` | None (pure function over small struct) | Invalid foreground window returns `None`; denied process handle returns empty name/class — both treated as “not a terminal”, which is intentionally conservative |
 | `window` | Message-only owner HWND required by `SetClipboardData` | `owner()` | Thread-local `RefCell<Option<Option<HWND>>>`; class registered once process-wide via `OnceLock` | Class registration failure returns `None`; wrong-thread ownership causes `ERROR_INVALID_WINDOW_HANDLE (0x80070578)` if reused across threads |
 | `vk` | Map between platform-independent `PhysicalKey` and `VK_*` codes and extended flags | `decode(vk, extended)`, `encode(key)`, `is_extended` | None; pure constants + lookups | Unmapped virtual code returns `None` (skipped event); non-alphabetic char/digit out of range returns `None` |
@@ -102,6 +106,7 @@ graph TB
 - [crates/win/src/ipc.rs:1-251](file://crates/win/src/ipc.rs#L1-L251)
 - [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
 - [crates/win/src/console.rs:1-187](file://crates/win/src/console.rs#L1-L187)
+- [crates/win/src/console_window.rs:1-469](file://crates/win/src/console_window.rs#L1-L469)
 - [crates/win/src/focus.rs:1-200](file://crates/win/src/focus.rs#L1-L200)
 - [crates/win/src/window.rs:1-115](file://crates/win/src/window.rs#L1-L115)
 - [crates/win/src/vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
@@ -423,7 +428,27 @@ The comment explicitly states that preserving disk/pipe handles is intentional. 
 
 **Section sources**  
 - [crates/win/src/console.rs:1-187](file://crates/win/src/console.rs#L1-L187)
+- [crates/win/src/console_window.rs:1-469](file://crates/win/src/console_window.rs#L1-L469)
 - [crates/app/src/main.rs:65-100](file://crates/app/src/main.rs#L65-L100)
+
+### `console_window.rs` — The Terminal Window That Shows Our Console
+
+`console.rs` makes the streams work; this module makes the *window* visible. The two are easy to conflate and must not be: under ConPTY `GetConsoleWindow()` returns the invisible `PseudoConsoleWindow` service window belonging to `cmd.exe`, while what the user sees is a top-level window of the terminal host (`windowsterminal.exe`, class `CASCADIA_HOSTING_WINDOW_CLASS`, or `conhost.exe` with `ConsoleWindowClass` on the legacy path). Our process is not the owner of that window, cannot enumerate it by pid, and cannot rely on being granted the foreground.
+
+The window is therefore tagged from the inside. `title_for(token)` builds `QEX Switch · запись хоткея · #QEXSW<token>#`, and the closing `#` is load-bearing: without it, a search for token `1` would match the window of token `12`. `set_title(token)` pushes that string through `SetConsoleTitleW` — and returns `false` when `hwnd()` reports no console at all, because `SetConsoleTitleW` can answer "success" to a GUI process that has no window to show.
+
+`top_window(token)` enumerates top-level windows with `EnumWindows` and matches by *contains* (the host appends the profile name to titles), stopping at the first hit; `wait_for_marker()` repeats that enumeration `SEARCH_ATTEMPTS = 12` times every `SEARCH_STEP_MS = 25` ms because the host applies titles asynchronously. Only if the marker is absent does the module fall back to `GetAncestor(GetConsoleWindow(), GA_ROOT)` and finally to the pseudo-console handle itself.
+
+`info(window)` collects what the log needs in one pass — `Info { hwnd, host_pid, host, class, title, visible, iconic, foreground }`, where `host` is resolved through `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` + `QueryFullProcessImageNameW` and lowercased. `Info::line()` renders it as a single line, `describe(token)` uses it for "what is on screen right now", and `raise(token)` returns the whole attempt protocol joined with ` → `.
+
+`raise()` is a best-effort escalation, not a transaction: `ShowWindow(SW_RESTORE)` when `IsIconic()`, then `BringWindowToTop` + `SetForegroundWindow`, then `SwitchToThisWindow` (the shell's task-switching path, which the foreground-lock rules do not gate), and finally `FlashWindowEx(FLASHW_ALL, 3)` when the window still is not in front. After each step `on_top()` compares `GetForegroundWindow()` with the target both directly and via `GetAncestor(…, GA_ROOT)`, because the focus may sit on a child element of the terminal. Return codes are deliberately ignored: Windows refusing the foreground is normal, so treating refusal as failure would discard the only meaningful signal, which is the observed state. `raise_after_spawn(token)` wraps the same call with a longer, 30 × 100 ms wait for the marker and is documented as "call from a separate thread only" — the tray's message pump must keep answering clicks.
+
+Four unit tests cover the pure half of the module (marker inside the title, non-collision of markers between runs, ordinary titles such as `QEX Switch` or bare `#QEXSW` not matching, `own_token()` equal to the pid); the Win32 side is exercised through the journal protocol lines instead.
+
+**Section sources**
+- [crates/win/src/console_window.rs:1-469](file://crates/win/src/console_window.rs#L1-L469)
+- [crates/app/src/main.rs:950-1050](file://crates/app/src/main.rs#L950-L1050)
+- [crates/app/src/tray.rs:238-357](file://crates/app/src/tray.rs#L238-L357)
 
 ### `focus.rs` — Foreground Window Tracking and Console Gate
 
@@ -545,6 +570,7 @@ graph LR
     app_main --> ipc_mod
     app_main --> instance_mod
     app_main --> console_mod
+    app_main --> console_window_mod["win/console_window.rs<br/>set_title(), top_window(), raise()"]
     app_main --> focus_mod
 ```
 
@@ -563,6 +589,7 @@ Coupling summary:
 - `ipc.rs` depends on Win32 window, thread, library loader, and messaging APIs. It is independent of the hook; `main` wires them together.
 - `instance.rs` depends only on `Foundation`, `Threading`, and `core::PCWSTR`.
 - `console.rs` depends on `Foundation`, `Storage::FileSystem`, and `System::Console`.
+- `console_window.rs` depends on `System::Console` (`GetConsoleWindow`, `SetConsoleTitleW`), `Threading` (`OpenProcess`, `QueryFullProcessImageNameW`) and `UI::WindowsAndMessaging` (`EnumWindows`, `ShowWindow`, `SetForegroundWindow`, `SwitchToThisWindow`, `FlashWindowEx`). It is not reached from `WindowsBackend`; its callers are the recorder (`--set-hotkey`) and the tray thread in `crates/app`, and it keeps its own `process_name()` copy rather than reusing `focus::current()`, which always looks at the foreground window instead of a specific one.
 - `focus.rs` depends on `Foundation`, `Threading`, and `UI::WindowsAndMessaging`.
 - `window.rs` depends on `Foundation`, `LibraryLoader`, and `UI::WindowsAndMessaging`.
 - `vk.rs` depends only on `core::hotkey`.
@@ -603,6 +630,7 @@ Optimization opportunities visible in the code:
 | `send_keys` reports fewer inputs accepted than sent | Partial `SendInput` success | Examine `BackendError::Inject` details |
 | Hook never responds | `SetWindowsHookExW` failed or module handle invalid | Log `BackendError::Listen`; verify `GetModuleHandleW(None)` succeeds in GUI subsystem |
 | `listen()` hangs forever | Message pump waiting with no `WM_QUIT` source | Confirm `quit()` is called via `stop_listen()` when leaving `record` or spy modes, or that `Control::Stop` flows from engine |
+| The recorder console opens but stays behind other windows, or only flashes | The terminal host withheld the foreground, or `GetConsoleWindow()` points at the invisible `PseudoConsoleWindow` | Read the `record: токен окна ... окно:` journal line from `console_window::describe()` — it names the host process, window class, `visible`/`iconic`/`foreground`; a missing `#QEXSW<token>#` marker means the title never reached the host |
 
 Specific failure-handling patterns to respect:
 
@@ -620,4 +648,4 @@ Specific failure-handling patterns to respect:
 
 ## Conclusion
 
-The `switch-win` crate divides Windows platform concerns into nine focused modules, each exposing a minimal public surface and failing loudly or defensively according to the surrounding context. The hook thread owns the message pump and is terminated either internally by `Control::Stop` or externally by `quit()` through `PostThreadMessageW`. `inject.rs` translates `PhysicalKey` to `SendInput` payloads with proper extended-key flags and distinguishes synthetic input via the `injected` flag. `clipboard.rs` performs a careful full-format snapshot, avoiding unsafe GDI handle access on objects and honoring deferred rendering through `OleGetClipboard` while the clipboard remains open. `ipc.rs` solves configuration updates without file watching by establishing a per-session message-only window and posting registered-window messages. `instance.rs` enforces a single listener through `Local\QEX.Switch.listener`. `console.rs` makes `println!` safe under `windows_subsystem = "windows"` by attaching to the parent console or falling back to `NUL`, while leaving redirected handles alone. `focus.rs` gates recode on terminal detection using class and process lists, and `vk.rs` provides round-trip mapping between `PhysicalKey` and `VK_*` including the extended-key distinction. The principal dangers — holding `GlobalLock` across yields, neglecting `CloseClipboard`, destroying windows before joining receivers, and calling `PostThreadMessageW` against an absent target thread — are all handled by explicit guards and documented in the respective modules.
+The `switch-win` crate divides Windows platform concerns into ten focused modules, each exposing a minimal public surface and failing loudly or defensively according to the surrounding context. The hook thread owns the message pump and is terminated either internally by `Control::Stop` or externally by `quit()` through `PostThreadMessageW`. `inject.rs` translates `PhysicalKey` to `SendInput` payloads with proper extended-key flags and distinguishes synthetic input via the `injected` flag. `clipboard.rs` performs a careful full-format snapshot, avoiding unsafe GDI handle access on objects and honoring deferred rendering through `OleGetClipboard` while the clipboard remains open. `ipc.rs` solves configuration updates without file watching by establishing a per-session message-only window and posting registered-window messages. `instance.rs` enforces a single listener through `Local\QEX.Switch.listener`. `console.rs` makes `println!` safe under `windows_subsystem = "windows"` by attaching to the parent console or falling back to `NUL`, while leaving redirected handles alone. `console_window.rs` makes that console visible: it stamps a `#QEXSW<token>#` marker into the console title, finds the top-level window of the terminal host that actually owns the pixels, and escalates through `ShowWindow`/`BringWindowToTop`/`SetForegroundWindow`/`SwitchToThisWindow`/`FlashWindowEx`, treating every return code as advisory because the foreground lock makes legitimate refusals normal. `focus.rs` gates recode on terminal detection using class and process lists, and `vk.rs` provides round-trip mapping between `PhysicalKey` and `VK_*` including the extended-key distinction. The principal dangers — holding `GlobalLock` across yields, neglecting `CloseClipboard`, destroying windows before joining receivers, and calling `PostThreadMessageW` against an absent target thread — are all handled by explicit guards and documented in the respective modules.
