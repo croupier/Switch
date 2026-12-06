@@ -159,13 +159,13 @@ graph LR
 | `record` | `Option<RuleKind>` | Interactive recording target: `hotkey` or `double_hotkey`. | None |
 | `spy` | `bool` | Read keyboard events without consuming them. | `false` |
 | `spy_ms` | `u64` | Time limit for spy mode; `0` means wait for explicit termination. | 0 |
-| `consume` | `bool` | Force hiding hotkey presses this run without editing `config.json`; only the double rule actually hides presses. | `false` |
+| `consume` | `bool` | Consume hotkey presses this run without editing `config.json`. | `false` |
 | `signal` | `Option<String>` | Send `reload` or `takeover` to a running listener and exit. | None |
 | `count` | `u8` | How many presses to send or selftest with. | 1 |
 | `gap_ms` | `u64` | Gap between injected presses. | 120 |
 | `hold_ms` | `u64` | Synthetic modifier hold duration. | 40 |
 | `linger_ms` | `u64` | Linger behavior between presses. | 700 |
-| `settle_ms` | `u64` | Wait after Ctrl+V before restoring clipboard content. | 150 |
+| `settle_ms` | `u6四位数` | Wait after Ctrl+V before restoring clipboard content. | 150 |
 | `help` | `bool` | Print help and exit. | `false` |
 | `print_config` | `bool` | Print located config path and exit. | `false` |
 | `print_log` | `bool` | Print log path and exit. | `false` |
@@ -315,7 +315,7 @@ The parser accepts flags by normalized name, maps each known name to an `Options
 | `--set-double-hotkey` | Records a double-press hotkey and persists it. |
 | `--spy-keys` | Prints keys reaching applications without consuming them. |
 | `--spy-ms` | Requires `--spy-keys`; times out spy mode after the given interval. |
-| `--consume` | Temporarily enables hiding hotkey presses during this run; only the double rule actually hides presses. |
+| `--consume` | Temporarily consumes hotkey presses during this run. |
 | `--count` | Number of repeated injected presses. |
 | `--gap-ms` | Gap between injected presses. |
 | `--hold-ms` | Modifier hold length used by both sending and internal clipboard simulation. |
@@ -416,12 +416,13 @@ flowchart TD
 
 ### Signal handling
 
-Two signal types drive restart-based reconfiguration:
+Four signals reach the listener through its message-only window; two of them drive restart-based reconfiguration:
 
 | Signal | Direction | Effect |
 |---|---|---|
 | `Reload` | From another process or tray record/save | Current listener sets the restart flag, shuts down its own listen loop, then relaunches itself with the same command-line arguments. |
-| `Takeover` | Posted to a listener | Currently logged as a planned next step rather than implemented active removal. |
+| `Takeover` | Posted by a starting instance to the current owner | The listener journals "ipc: вытеснение — выхожу, слушать остаётся новый экземпляр", removes its tray icon and returns from the listen loop without restarting itself, so the newcomer can take `Local\QEX.Switch.listener`. The newcomer waits 50 ms × 40 attempts, and if the owner is still alive and still owns the window (`ipc::owner()`), calls `process::terminate(pid)` and waits another second. |
+| `Pause` / `Resume` | Posted by the settings window | Flip `Engine::muted`: while the recording window has focus the listener stops intercepting anything, otherwise its own injected keys would fight the window. The listener also watches the sender process (`process::alive`), so a killed window cannot leave it muted forever, and `restart_self` passes the pause through `--pause <pid>`. |
 
 The critical ordering detail is that reload exits through a path where:
 
@@ -704,7 +705,7 @@ The hotkey path is explicitly designed to keep the hook callback fast. The handl
 
 Long operations such as clipboard inspection, synthetic typing, action spawning, and logging occur in a separate worker thread or after the hook callback returns. Clipboard copy and paste operations use right-side modifiers specifically so that the left modifier held by the user’s physical hotkey is not disturbed by a synthetic key-up.
 
-The recode pipeline waits for physical hotkey keys to release before synthetic Ctrl+C — this is now insurance: a single rule fires at the exact moment nothing is held anymore, so the wait window mainly matters for the double rule, whose combo closes on the second press while the keys are still in hand. If keys remain held past the timeout, it attempts synthetic key-up so the next injection does not inherit leftover modifier state.
+The recode pipeline waits for physical hotkey keys to release before synthetic Ctrl+C. If keys remain held past the timeout, it attempts synthetic key-up so the next injection does not inherit leftover modifier state.
 
 Recording and spy modes avoid busy-waiting by using `recv_timeout` over the event channel and an overall `WAIT_TIMEOUT_MS` bound.
 

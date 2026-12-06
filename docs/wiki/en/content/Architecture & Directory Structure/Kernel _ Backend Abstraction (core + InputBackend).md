@@ -38,7 +38,7 @@ This document explains:
 - The exact contracts of `InputBackend::listen` and `inject`, including error handling and thread-safety expectations.
 - How Windows routing turns a `WH_KEYBOARD_LL` callback into `Engine::on_key`.
 - The full end-to-end pipeline from physical press to `QEX_*` environment variables and clipboard recoding.
-- Cross-cutting policies: the 3-second stale gap, armed double-tap tracking, single-rule episodes, held-key consumption, and injection-loop prevention.
+- Cross-cutting policies: the 3-second stale gap, armed double-tap tracking, held-key consumption, and injection-loop prevention.
 - What a new non-Windows backend must implement, with a skeleton contract and test checklist.
 
 ## Project Structure
@@ -85,7 +85,7 @@ The root comment in `lib.rs` states the contract directly: the kernel contains e
 
 | Symbol | Source | Responsibility |
 |---|---|---|
-| `Engine` | `engine.rs` | Maintains armed slots, single-rule episodes, held keys, the enabled flag, and timestamp ordering; returns `Outcome` per event. |
+| `Engine` | `engine.rs` | Maintains armed slots, held keys, enabled flag, and timestamp ordering; returns `Outcome` per event. |
 | `Rule` | `engine.rs` | One matchable combination: kind, spec, press count, window, consume flag. |
 | `RuleKind` | `engine.rs` | `Hotkey` or `DoubleHotkey`. |
 | `Fire` | `engine.rs` | Immutable description of one matched rule, emitted without references to internal state. |
@@ -253,21 +253,21 @@ flowchart TD
     Start([Engine::on_key]) --> CheckInjected{"ignore_injected<br/>and injected?"}
     CheckInjected -->|Yes| ReturnEmpty["Return default Outcome"]
     CheckInjected -->|No| Stale{"Gap between<br/>previous event<br/>exceeds STALE_GAP_MS?"}
-    Stale -->|Yes| Reset["Clear held, armed and episode state"]
+    Stale -->|Yes| Reset["Clear held and armed state"]
     Stale -->|No| UpdateTime["Save last_event_ms"]
     Reset --> UpdatedTime["Update last_event_ms"]
     UpdatedTime --> Enabled{"Enabled?"}
     Enabled -->|No| ClearAndReturn["Reset and return default Outcome"]
     Enabled -->|Yes| IsRelease{"ev.down == false?"}
-    IsRelease -->|Yes| ReleaseLogic["Erase matching held entry<br/>consume only if previously hidden;<br/>single rules fire with a whole episode<br/>once nothing is held"]
+    IsRelease -->|Yes| ReleaseLogic["Erase matching held entry<br/>consume only if previously hidden"]
     IsRelease -->|No| IsAutoRepeat{"Same key already held?"}
     IsAutoRepeat -->|Yes| PropagateConsume["Propagate existing hidden flag"]
     IsAutoRepeat -->|No| PushHeld["Push Held{key:false}"]
-    PushHeld --> EpisodeUp["Update single-rule episode:<br/>stray key sets foreign, group gathered sets complete"]
-    EpisodeUp --> ArmClear["Discard armed slot<br/>if rule rejects extra key"]
-    ArmClear --> TryRules{"Double rule completes?"}
-    TryRules -->|Window ok| Fire["Add Fire"]
-    TryRules -->|Needs first tap| Arm["Record Armed at_ms + pressed"]
+    PushHeld --> ArmClear["Discard armed slot<br/>if rule rejects extra key"]
+    ArmClear --> TryRules{"Any rule completes?"}
+    TryRules -->|Single| Fire["Add Fire"]
+    TryRules -->|Double window ok| Fire
+    TryRules -->|Double needs first tap| Arm["Record Armed at_ms + pressed"]
     TryRules -->|No match| Finish["Keep armed slots"]
     Fire --> SetHidden{"rule.consume?"}
     SetHidden -->|Yes| MarkHidden["Mark consumed<br/>and hold flag true"]
@@ -283,12 +283,11 @@ flowchart TD
 **Diagram sources**
 - [engine.rs:90-204](file://crates/core/src/engine.rs#L90-L204)
 
-The state machine enforces four main constraints before producing `Fire`:
+The state machine enforces three main constraints before producing `Fire`:
 
 1. Synthetic events can be rejected entirely through `ignore_injected`.
-2. Events separated by more than `STALE_GAP_MS = 3_000` clear any partially held, armed or episode state.
+2. Events separated by more than `STALE_GAP_MS = 3_000` clear any partially held or armed state.
 3. An unexpected key between the two halves of a double-tap clears only the affected armed slot.
-4. A single-shot rule waits until no key is held at all; a stray key inside the episode disqualifies it until everything is released.
 
 **Section sources**
 - [engine.rs:23-90](file://crates/core/src/engine.rs#L23-L90)
@@ -423,7 +422,7 @@ Clipboard recoding runs before the external action. It waits for physical modifi
 `STALE_GAP_MS` protects against UI scenarios where the hook cannot observe all inputs, such as UAC elevation dialogs or fullscreen security prompts. The relevant logic is:
 
 1. Before updating internal state, compare `ev.at_ms` to `last_event_ms`.
-2. If the difference exceeds 3 seconds, call `reset()`, which clears `held` and `episode` and fills `armed` with `None`.
+2. If the difference exceeds 3 seconds, call `reset()`, which clears `held` and fills `armed` with `None`.
 3. Then store the current timestamp regardless of enabled/disabled state.
 4. If disabled, reset again immediately and return an empty outcome.
 
@@ -459,7 +458,7 @@ The first tap of a double-hotkey never fires and is never marked consumed, becau
 
 Held keys are tracked separately from rules. `Engine::held` remembers each press together with whether its output was requested to be hidden. Three behaviors depend on this:
 
-1. **Initial press.** If the completed double rule requests `consume`, the corresponding `Held.hidden` bit becomes true. Single-shot rules hide nothing: their decision arrives on release, when the keys have already reached applications.
+1. **Initial press.** If the completed rule requests `consume`, the corresponding `Held.hidden` bit becomes true.
 2. **Auto-repeat.** A subsequent press of the same held key reports no `Fire` but preserves the previous `consume` decision.
 3. **Release.** A release matches a held key; if hidden, `Outcome.consume` is true so the application does not see an unmatched key-up. Once removed from `held`, further releases are transparent.
 

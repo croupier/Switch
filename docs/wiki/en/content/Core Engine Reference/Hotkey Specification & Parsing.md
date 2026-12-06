@@ -208,7 +208,7 @@ flowchart TD
     OneChar -->|Yes| Letter{"ASCII letter?"}
     Letter -->|Yes| Char(["Return KeyId::Char(uppercase)"])
     Letter -->|No| DigitCheck{"ASCII digit?"}
-    DigitCheck -->|Yes| D([Return KeyId::Digit])
+    DigitCheck -->|Yes| D([回返回 KeyId::Digit])
     DigitCheck -->|No| Next
     OneChar -->|No| FunctionPrefix{"Starts with 'f'?"}
     FunctionPrefix -->|Yes| FunctionRange{"Number in 1..=24?"}
@@ -558,14 +558,13 @@ Engine code imports `Spec` and `PhysicalKey`, then constructs `Rule` objects car
 2. `Engine::new(rules, ignore_injected)` retains the rule list alongside state buffers.
 3. `on_key()` processes each `KeyEvent`:
    - Skips injected events according to configuration.
-   - Resets armed and episode state after `STALE_GAP_MS`.
-   - Treats key release by marking the corresponding held key consumed when applicable; if nothing is held after the removal, single-shot rules with a whole unspoiled episode emit `Fire` and the episodes reset.
+   - Resets armed state after `STALE_GAP_MS`.
+   - Treats key release by marking the corresponding held key consumed when applicable.
    - Ignores auto-repeat presses beyond the initially recorded hold.
-   - Disarms double-hotkey slots when any non-matching key breaks continuity; for single-shot rules the same key spoils the episode via the `foreign` flag until everything is released.
-   - Updates each single-shot rule's episode through `rule.spec.accepts(key)` and group completeness; a single rule never fires on a press.
-   - Evaluates `rule.spec.completes(&pressed, key)` for each double rule.
-   - On a double match, emits a `Fire` carrying `spec.display()`, the pressed `PhysicalKey` list, and the timestamp (a single rule's keys are already released when it fires).
-   - Sets `consume` when a double rule requests hidden injection; a single rule can no longer hide its presses.
+   - Disarms double-hotkey slots when any non-matching key breaks continuity.
+   - Evaluates `rule.spec.completes(&pressed, key)` for each rule.
+   - On success, emits a `Fire` carrying `spec.display()`, the held `PhysicalKey` list, and the timestamp.
+   - Sets `consume` when the rule requests hidden injection.
 
 ```mermaid
 sequenceDiagram
@@ -579,14 +578,12 @@ sequenceDiagram
     Engine->>Engine: stale-check and reset
     alt key release
         Engine->>Engine: mark held key consume
-        Engine->>Engine: held empty ⇒ single rules with a<br/>whole episode emit Fire
     else key press
         Engine->>Engine: update held list
         Engine->>Spec: accepts(key)
-        Engine->>Engine: update single-rule episode
-        Engine->>Spec: completes(pressed, key) for double rules
+        Engine->>Spec: completes(pressed, key)
         Spec-->>Engine: completion result
-        alt completed (double rule)
+        alt completed
             Engine->>Fire: build Fire { kind, spec, keys, at_ms }
             alt rule.consume
                 Engine->>Engine: mark key hidden

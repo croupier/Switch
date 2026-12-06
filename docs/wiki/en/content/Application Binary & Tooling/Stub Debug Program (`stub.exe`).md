@@ -2,9 +2,14 @@
 
 <cite>
 **Referenced Files in This Document**   
-- [crates/stub/src/main.rs](file://crates/stub/src/main.rs)
+- [crates/stub/src/main.rs](file://crrates/stub/src/main.rs)
 - [crates/stub/Cargo.toml](file://crates/stub/Cargo.toml)
+- [crates/stub/build.rs](file://crates/stub/build.rs)
+- [assets/version-info-build.rs](file://assets/version-info-build.rs)
+- [assets/version-info.rc.in](file://assets/version-info.rc.in)
 - [crates/core/src/action.rs](file://crates/core/src/action.rs)
+- [installer/build.ps1](file://installer/build.ps1)
+- [installer/product.wxs](file://installer/product.wxs)
 - [Cargo.toml](file://Cargo.toml)
 </cite>
 
@@ -16,14 +21,15 @@
 4. [Architecture Overview](#architecture-overview)
 5. [Detailed Component Analysis](#detailed-component-analysis)
 6. [Dependency Analysis](#dependency-analysis)
-7. [Performance Considerations](#performance-considerations)
-8. [Troubleshooting Guide](#troubleshooting-guide)
-9. [Conclusion](#conclusion)
-10. [Appendices](#appendices)
+7. [Distribution and Installation Surface](#distribution-and-installation-surface)
+8. [Performance Considerations](#performance-considerations)
+9. [Troubleshooting Guide](#troubleshooting-guide)
+10. [Conclusion](#conclusion)
+11. [Appendices](#appendices)
 
 ## Introduction
 
-`crates/stub/src/main.rs` builds the minimal executable `stub.exe` that ships with this Switch project as a proof-of-hook action. Its purpose is simple and specific: confirm that a hotkey event successfully reached the application layer and that the surrounding code delivered its match context. The program does not perform real work such as copying text, launching programs, or modifying focus; it only records what it received and exits quickly.
+`crates/stub/src/main.rs` builds the minimal executable `stub.exe` shipped with this Switch project as a proof-of-hook action. Its purpose is simple and specific: confirm that a hotkey event successfully reached the application layer and that the surrounding code delivered its match context. The program does not perform real work such as copying text, launching programs, or modifying focus; it only records what it received and exits quickly.
 
 The program receives no meaningful data through ordinary command-line arguments. Instead, it treats four environment variables as the canonical API surface for an action invocation:
 
@@ -32,15 +38,19 @@ The program receives no meaningful data through ordinary command-line arguments.
 - `QEX_KEYS`: physical-key display names joined by `+`.
 - `QEX_AT_MS`: timestamp in milliseconds when the action was fired.
 
-These variables are populated by the host crate’s action runner. Because stub reads them directly from the process environment, stub works identically whether invoked from the host process or from another launcher that respects the same contract.
+These variables are populated by the host crate's action runner in `crates/core/src/action.rs`. Because stub reads them directly from the process environment, stub works identically whether invoked from the host process or from another launcher that respects the same contract.
+
+Stub is part of the released Windows package installed by the installer. It is built alongside `switch.exe` and `switch-ui.exe`, placed in the staged `%LOCALAPPDATA%\qexSwitcher` directory, embedded into the per-user MSI produced by `installer/build.ps1` using WiX v4 (`WixToolset.UI.wixext`), and given version-resource metadata through `crates/stub/build.rs` invoking `assets/version-info-build.rs` with `@NAME=stub`.
 
 **Section sources**
 - [crates/stub/src/main.rs:1-15](file://crates/stub/src/main.rs#L1-L15)
-- [crates/core/src/action.rs:78-99](file://crates/core/src/action.rs#L78-L99)
+- [crates/core/src/action.rs:78-91](file://crates/core/src/action.rs#L78-L91)
+- [installer/product.wxs:45-49](file://installer/product.wxs#L45-L49)
+- [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
 
 ## Project Structure
 
-Stub is one member of the workspace root and depends on `switch-core` only through its journal helper. It declares a single binary target named `stub` whose entry point is `src/main.rs`, plus a Windows-only dependency that enables `MessageBoxW`.
+Stub is one member of the workspace root and depends on `switch-core` only through its journal helper. It declares a single binary target named `stub` whose entry point is `src/main.rs`. A Windows-only dependency enables `MessageBoxW`, and a Windows-only build dependency includes `embed-resource`, which is skipped on Linux because `rc.exe` is unavailable there.
 
 ```mermaid
 graph TB
@@ -49,7 +59,12 @@ graph TB
     Win["switch-win crate"]
     App["switch-app crate"]
     Stub["switch-stub crate<br/>builds stub.exe"]
-    ActionRunner["core::action.rs"]
+    BuildRS["crates/stub/build.rs"]
+    VersionBuilder["assets/version-info-build.rs"]
+    RCTemplate["assets/version-info.rc.in"]
+    Installer["installer/product.wxs"]
+    PSBuild["installer/build.ps1"]
+    ActionRunner["core::action.run"]
     Journal["core::journal::stamp()"]
     MessageBox["Windows.MessageBoxW"]
     
@@ -57,7 +72,12 @@ graph TB
     Workspace --> Win
     Workspace --> App
     Workspace --> Stub
+    Stub --> BuildRS
+    BuildRS --> VersionBuilder
+    VersionBuilder --> RCTemplate
     Stub --> Core
+    PSBuild --> Installer
+    Installer --> Stub
     ActionRunner --> Journal
     Stub --> Journal
     Stub --> MessageBox
@@ -65,11 +85,14 @@ graph TB
 
 **Diagram sources**
 - [Cargo.toml:1-10](file://Cargo.toml#L1-L10)
-- [crates/stub/Cargo.toml:1-14](file://crates/stub/Cargo.toml#L1-L14)
-- [crates/core/src/action.rs:1-20](file://crates/core/src/action.rs#L1-L20)
+- [crates/stub/Cargo.toml:1-18](file://crates/stub/Cargo.toml#L1-L18)
+- [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
+- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
+- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
+- [installer/product.wxs:45-49](file://installer/product.wxs#L45-L49)
 
 **Section sources**
-- [crates/stub/Cargo.toml:1-14](file://crates/stub/Cargo.toml#L1-L14)
+- [crates/stub/Cargo.toml:1-18](file://crates/stub/Cargo.toml#L1-L18)
 - [Cargo.toml:1-10](file://Cargo.toml#L1-L10)
 
 ## Core Components
@@ -89,7 +112,7 @@ Arguments are consumed positionally after skipping the program name. The parser 
 The most important behavioral subtlety is the handling of unknown arguments: they do not produce errors. Instead, the parser appends each unrecognized token to `note`. Consequently, `--note`, unknown flags, and extra words can merge into a single note payload. If you rely on strict argument validation, add your own check before the loop consumes `--note`; otherwise treat stub as permissive rather than rejecting input.
 
 **Section sources**
-- [crates/stub/src/main.rs:17-36](file://crates/stub/src/main.rs#L17-L36)
+- [crates/stub/src/main.rs:16-34](file://crates/stub/src/main.rs#L16-L34)
 
 ### Environment-variable API
 
@@ -105,7 +128,7 @@ The program never parses `QEX_*` directly. It calls `env_or(key, fallback)` for 
 Because `env_or` uses `unwrap_or_else`, the function evaluates the fallback only on failure. This makes the default fast for correctly executed actions while remaining safe during debugging of early integration problems.
 
 **Section sources**
-- [crates/stub/src/main.rs:69-72](file://crates/stub/src/main.rs#L69-L72)
+- [crates/stub/src/main.rs:57-60](file://crates/stub/src/main.rs#L57-L60)
 - [crates/core/src/action.rs:78-91](file://crates/core/src/action.rs#L78-L91)
 
 ### Log-file handling
@@ -121,7 +144,7 @@ When `--log` supplies a path, stub opens it through append semantics:
 This design means repeated hook firings accumulate readable history instead of overwriting prior evidence. However, the current implementation writes exactly one line per process startup. Long-running actions are not expected; if stub must stay alive across multiple firings, additional logic would be required.
 
 **Section sources**
-- [crates/stub/src/main.rs:38-54](file://crates/stub/src/main.rs#L38-L54)
+- [crates/stub/src/main.rs:36-55](file://crates/stub/src/main.rs#L36-L55)
 
 ### Popup path on Windows
 
@@ -134,7 +157,7 @@ On Windows, `show_popup(text)` converts both the message body and the caption to
 The caption is a fixed human-readable identifier, which helps users distinguish stub popups from unrelated dialogs while inspecting hook behavior.
 
 **Section sources**
-- [crates/stub/src/main.rs:74-87](file://crates/stub/src/main.rs#L74-L87)
+- [crates/stub/src/main.rs:62-78](file://crates/stub/src/main.rs#L62-L78)
 - [crates/stub/Cargo.toml:11-13](file://crates/stub/Cargo.toml#L11-L13)
 
 ## Architecture Overview
@@ -144,7 +167,7 @@ The caption is a fixed human-readable identifier, which helps users distinguish 
 1. The host process resolves the action, prepares environment variables, spawns the program, suppresses inherited standard handles, and ignores its exit output.
 2. Stub reads those environment variables, logs once, prints once, optionally shows a popup, and exits.
 
-The most important architectural detail is that the *environment* is the contract, not argv. Stub’s argument parser exists only for operator convenience during manual testing and inspection.
+The most important architectural detail is that the *environment* is the contract, not argv. Stub's argument parser exists only for operator convenience during manual testing and inspection.
 
 ```mermaid
 sequenceDiagram
@@ -167,7 +190,7 @@ sequenceDiagram
 
 **Diagram sources**
 - [crates/core/src/action.rs:78-99](file://crates/core/src/action.rs#L78-L99)
-- [crates/stub/src/main.rs:17-68](file://crates/stub/src/main.rs#L17-L68)
+- [crates/stub/src/main.rs:16-60](file://crates/stub/src/main.rs#L16-L60)
 
 ## Detailed Component Analysis
 
@@ -209,7 +232,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [crates/stub/src/main.rs:17-68](file://crates/stub/src/main.rs#L17-L68)
+- [crates/stub/src/main.rs:16-60](file://crates/stub/src/main.rs#L16-L60)
 
 ### Output contract
 
@@ -229,7 +252,7 @@ Every successful run emits exactly one logical record composed of the same field
 The exact pattern is produced with a single format expression. The `pid={}`, `rule={}`, `spec={}`, `keys={}`, and `note={}` tokens are the stable identifiers to grep against when verifying that a configured action actually ran.
 
 **Section sources**
-- [crates/stub/src/main.rs:38-54](file://crates/stub/src/main.rs#L38-L54)
+- [crates/stub/src/main.rs:36-55](file://crates/stub/src/main.rs#L36-L55)
 
 ### Error-handling paths
 
@@ -248,8 +271,7 @@ Stub deliberately avoids failing hard under common misconfiguration. The table s
 The deliberate divergence between Windows and other targets is important: cross-compilation or remote verification will silently fall back to stderr rather than displaying a GUI dialog. This should not be mistaken for a broken popup option.
 
 **Section sources**
-- [crates/stub/src/main.rs:56-68](file://crates/stub/src/main.rs#L56-L68)
-- [crates/stub/src/main.rs:80-84](file://crates/stub/src/main.rs#L80-L84)
+- [crates/stub/src/main.rs:57-78](file://crates/stub/src/main.rs#L57-L78)
 
 ## Dependency Analysis
 
@@ -285,22 +307,71 @@ classDiagram
         +to_wide(String) Vec<u16>
     }
     
+    class EmbedResource {
+        +embed(name, desc) void
+    }
+    
     Main --> JournalStamp : "uses"
     Main --> ProcessId : "reads pid"
     Main --> ConfigOptions : "opens log file"
     Main --> MessageBoxW : "calls on Windows"
     Main --> WideEncoder : "encodes UTF-16"
+    Main --> EmbedResource : "linked via build.rs"
 ```
 
 **Diagram sources**
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
-- [crates/stub/Cargo.toml:1-14](file://crates/stub/Cargo.toml#L1-L14)
+- [crates/stub/Cargo.toml:1-18](file://crates/stub/Cargo.toml#L1-L18)
+- [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
 
-Stub does not depend on `switch-win`. All Windows-specific ABI work stays inside stub itself, while the host’s spawn logic lives in `switch-core`. The two crates meet only through a shared filename contract and the four `QEX_*` environment variables.
+Stub does not depend on `switch-win`. All Windows-specific ABI work stays inside stub itself, while the host's spawn logic lives in `switch-core`. The two crates meet only through a shared filename contract and the four `QEX_*` environment variables.
 
 **Section sources**
-- [crates/stub/Cargo.toml:1-14](file://crates/stub/Cargo.toml#L1-L14)
+- [crates/stub/Cargo.toml:1-18](file://crates/stub/Cargo.toml#L1-L18)
 - [Cargo.toml:1-10](file://Cargo.toml#L1-L10)
+
+## Distribution and Installation Surface
+
+Stub reaches end users through the installer pipeline. `installer/build.ps1` compiles the `switch-app` and `switch-stub` crates, verifies that `target\release\stub.exe` exists alongside `switch.exe` and `switch-ui.exe`, copies all three into `target\msi\stage`, invokes `switch.exe --init` to generate `config.json` there, and finally runs `wix build` over `product.wxs` using WiX v4 with `WixToolset.UI.wixext` and `-arch x64 -culture ru-RU`.
+
+`installer/product.wxs` registers a per-user package under `StandardDirectory Id="LocalAppDataFolder"` whose child directory is named `qexSwitcher`, yielding `%LOCALAPPDATA%\qexSwitcher`. That directory contains `switch.exe`, `switch-ui.exe`, and `stub.exe` under a single `Application` component whose GUID is frozen manually. A second `Config` component owns `config.json` and is marked `NeverOverwrite="yes"` so user edits survive repair and major upgrades. The shortcut points at `[AppFolder]switch.exe` with `WorkingDirectory="AppFolder"`.
+
+```mermaid
+flowchart LR
+    Cargo["cargo build<br/>switch-app switch-stub"] --> Stage["target/msi/stage"]
+    Switch["switch.exe --init"] --> Stage
+    Stage --> Wix["wix build product.wxs"]
+    Wix --> MSI["qexSwitcher-&lt;version&gt;-win-x64.msi"]
+    MSI --> Install["msiexec installs per-user"]
+    Install --> LocApData["%LOCALAPPDATA%\\qexSwitcher"]
+    LocApData --> SExe["switch.exe"]
+    LocApData --> UExe["switch-ui.exe"]
+    LocApData --> TExe["stub.exe"]
+    LocApData --> Cfg["config.json (NeverOverwrite)"]
+```
+
+**Diagram sources**
+- [installer/build.ps1:56-115](file://installer/build.ps1#L56-L115)
+- [installer/product.wxs:38-66](file://installer/product.wxs#L38-L66)
+
+Stub's own build script, `crates/stub/build.rs`, conditionally includes `assets/version-info-build.rs` and calls `embed("stub", "qexSwitcher — заглушка действия по хоткею")` when compiling for Windows. The generator reads `CARGO_PKG_VERSION`, strips any `-rcN` suffix, expands it into a four-part numeric quad and dotted string, substitutes the placeholders into `assets/version-info.rc.in`, and hands the generated `.rc` file to `embed_resource::compile(...).manifest_optional()`. The template defines `VOS_NT_WINDOWS32`, `VFT_APP`, and `VFT2_UNKNOWN` locally so `rc.exe` does not need SDK headers, sets Russian string-file culture `0x041904B0`, exposes `ProductName = qexSwitcher`, `FileDescription`, `FileVersion`, and an icon resource `101 ICON "@ICON@"`.
+
+Because `installer/product.wxs` documents that the three executables all carry a version resource, the MSBuild-generated `ProductCode` changes per build while the `UpgradeCode` stays constant, allowing old installs to be replaced automatically on major version bumps. The comment also notes that `EmbedCab="yes"` packs the cab inline and that `DisplayIcon` resolution requires care outside this script.
+
+For consumers of stub-as-a-real-action:
+
+1. Treat `QEX_RULE`, `QEX_SPEC`, `QEX_KEYS`, and `QEX_AT_MS` as the immutable canonical API surface.
+2. Ignore all argv tokens except `--log`, `--popup`, `--note`, and `--help/--h`, preserving stub's permissive contract.
+3. On non-Windows targets remember that `show_popup` only echoes to stderr.
+4. Use `pid={}` to correlate the stub process with the parent runner's `pid=` return value from `action::run`.
+
+**Section sources**
+- [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
+- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
+- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
+- [installer/build.ps1:56-115](file://installer/build.ps1#L56-L115)
+- [installer/product.wxs:1-20](file://installer/product.wxs#L1-L20)
+- [installer/product.wxs:38-66](file://installer/product.wxs#L38-L66)
 
 ## Performance Considerations
 
@@ -317,7 +388,7 @@ The only measurable growth is the growing log file when `--log` is enabled. That
 
 **Section sources**
 - [crates/core/src/action.rs:91-99](file://crates/core/src/action.rs#L91-L99)
-- [crates/stub/src/main.rs:38-54](file://crates/stub/src/main.rs#L38-L54)
+- [crates/stub/src/main.rs:36-55](file://crates/stub/src/main.rs#L36-L55)
 
 ## Troubleshooting Guide
 
@@ -340,36 +411,45 @@ Check these conditions in order:
 If `rule=`, `spec=`, `keys=`, and `note=` still show `?`, stub could not find those environment variables. This usually indicates a custom launcher that does not call the documented `describe` function, or an override that removes the variables. Treat `?` as evidence that the environment contract is violated, not as a crash.
 
 **Section sources**
-- [crates/stub/src/main.rs:38-44](file://crates/stub/src/main.rs#L38-L44)
-- [crates/stub/src/main.rs:69-72](file://crates/stub/src/main.rs#L69-L72)
+- [crates/stub/src/main.rs:36-44](file://crates/stub/src/main.rs#L36-L44)
+- [crates/stub/src/main.rs:57-60](file://crates/stub/src/main.rs#L57-L60)
 
 ### Log file was not created
 
 If `--log` was supplied, verify that the target directory is writable before starting the hotkey subsystem. The program reports the failure path to stderr together with the attempted path, but the line itself still reaches stdout. Also verify that you did not pass another positional argument accidentally, because the parser treats the token immediately following `--log` as the path.
 
 **Section sources**
-- [crates/stub/src/main.rs:38-54](file://crates/stub/src/main.rs#L38-L54)
-- [crates/stub/src/main.rs:17-24](file://crates/stub/src/main.rs#L17-L24)
+- [crates/stub/src/main.rs:36-55](file://crates/stub/src/main.rs#L36-L55)
+- [crates/stub/src/main.rs:18-20](file://crates/stub/src/main.rs#L18-L20)
 
 ### Popup does not appear on Linux, macOS, or a container build
 
 That is expected. The `show_popup` implementation under `#[cfg(not(windows))]` echoes the line to stderr. Replace the flag check with stderr observation if you are cross-testing. To restore real dialog behavior, build for the Windows target.
 
 **Section sources**
-- [crates/stub/src/main.rs:80-84](file://crates/stub/src/main.rs#L80-L84)
+- [crates/stub/src/main.rs:74-78](file://crates/stub/src/main.rs#L74-L78)
 
 ### Note contains unexpected tokens
 
 Remember that unrecognized positional arguments are appended to `note` rather than rejected. If you write `stub --log file.txt arg`, then `arg` becomes part of the note. Add explicit argument validation if you need rejection semantics, or document the convention precisely for users editing `action.args`.
 
 **Section sources**
-- [crates/stub/src/main.rs:25-35](file://crates/stub/src/main.rs#L25-L35)
+- [crates/stub/src/main.rs:26-34](file://crates/stub/src/main.rs#L26-L34)
+
+### Version info missing from Explorer or installer list
+
+Stub ships a compiled-in version block, so `explorer.properties` displays `ProductName = qexSwitcher`, `FileVersion`, and `FileDescription`, and Windows Installer picks up the file icon. If the block is absent, the failure is in `assets/version-info-build.rs` not finding the template or icon, `embed_resource` failing to run `rc.exe`, or the stub crate being compiled under a non-Windows target where `build.rs` skips embedding entirely. Verify `CARGO_MANIFEST_DIR`, `OUT_DIR`, and `CARGO_PKG_VERSION` at build time.
+
+**Section sources**
+- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
+- [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
+- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
 
 ## Conclusion
 
 `stub.exe` is deliberately minimal. Its entire contribution to the system is proving that a hotkey matched a rule, that the runner invoked the configured program, and that the `QEX_*` environment contract delivered its match context. Every extension beyond this goal should start from the documented API surface: treat `QEX_RULE`, `QEX_SPEC`, `QEX_KEYS`, and `QEX_AT_MS` as immutable inputs, keep argument handling strictly permissive for backward compatibility, and prefer appending a structured log line over producing interactive output unless the running target is Windows.
 
-For production consumers, continue ignoring all arguments except `--log`, `--popup`, `--note`, and help, so that future switches to the host action runner do not break third-party integrations. Use `pid={}` to correlate stub rows with host-side runner entries, and always validate the environment values rather than assuming presence, exactly as the `env_or` fallback already demonstrates.
+Stub is packaged in the per-user MSI, installed alongside `switch.exe` and `switch-ui.exe` under `%LOCALAPPDATA%\qexSwitcher`, and carries version-resource metadata from `assets/version-info-build.rs` and `assets/version-info.rc.in`. Consumers should continue ignoring all arguments except `--log`, `--popup`, `--note`, and help, so that future switches to the host action runner do not break third-party integrations. Use `pid={}` to correlate stub rows with host-side runner entries, and always validate the environment values rather than assuming presence, exactly as the `env_or` fallback already demonstrates.
 
 [No sources needed since this section summarizes without analyzing specific files]
 
@@ -387,12 +467,14 @@ A reliable way to confirm that `action.program` pointing at `stub.exe` is workin
 6. Optionally add `--note debug-test` and search the file for that literal token.
 7. On Windows, also enable `--popup` to visually confirm the message arrives and is topmost.
 8. Cross-validate by temporarily changing the rule kind or spec and observing both the new values and the resulting process ID.
+9. Validate distribution separately by reinstalling the MSI and confirming `stub.exe` landed in `%LOCALAPPDATA%\qexSwitcher` with version properties visible in Explorer.
 
 This workflow requires no tooling beyond the generated log file and confirms the complete chain from hotkey capture to action execution.
 
 **Section sources**
-- [crates/stub/src/main.rs:38-54](file://crates/stub/src/main.rs#L38-L54)
+- [crates/stub/src/main.rs:36-55](file://crates/stub/src/main.rs#L36-L55)
 - [crates/core/src/action.rs:78-99](file://crates/core/src/action.rs#L78-L99)
+- [installer/product.wxs:38-66](file://installer/product.wxs#L38-L66)
 
 ### Exact environment contract reference
 
@@ -407,3 +489,18 @@ Treat this four-variable list as the public interface to stub. Anything else is 
 
 **Section sources**
 - [crates/core/src/action.rs:78-91](file://crates/core/src/action.rs#L78-L91)
+
+### Installed binary set reference
+
+The MSI places exactly four artifacts in `%LOCALAPPDATA%\qexSwitcher`:
+
+| Artifact | Role | Component policy |
+|---|---|---|
+| `switch.exe` | Listener and host application | KeyPath; replaces on upgrade. |
+| `switch-ui.exe` | Tauri-based UI window. | Replaces on upgrade. |
+| `stub.exe` | Proof-of-hook debug action. | Replaces on upgrade. |
+| `config.json` | Per-user hotkey configuration. | `NeverOverwrite`; survives repair and upgrade. |
+
+**Section sources**
+- [installer/product.wxs:38-66](file://installer/product.wxs#L38-L66)
+- [installer/build.ps1:66-89](file://installer/build.ps1#L66-L89)

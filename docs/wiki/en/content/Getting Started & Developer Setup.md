@@ -92,11 +92,12 @@ Key facts derived from the manifest files:
 Follow these exact steps. They mirror the logic described inside the batch wrapper and the application's own CLI parsing.
 
 1. Open **Command Prompt** or PowerShell in the repository root (the folder containing `switch.bat`).
-2. Build the workspace in release mode:
+2. Build the listener and its debug action in release mode:
    ```
-   cargo build --workspace --release
+   cargo build --release
    ```
-   This compiles `switch-core`, `switch-win`, `switch-app` (producing `switch.exe`), and `crates/stub` (producing `stub.exe`).
+   This compiles `switch-core`, `switch-win`, `switch-app` (producing `switch.exe`), and `crates/stub` (producing `stub.exe`). The Tauri settings window is intentionally outside `default-members`; build it with a separate invocation, `cargo build --release -p switch-ui`.
+   Do not use a single `cargo build --workspace --release`: Cargo unifies the `windows` crate features of all packages in one invocation, `switch.exe` gains an import of `TaskDialogIndirect` from comctl32 v6, and the listener dies in the loader with `0xC0000139` (STATUS_ENTRYPOINT_NOT_FOUND) without writing a single journal line. Measured on the development machine: `-p switch-app -p switch-stub` produces a listener that starts, the unified `--workspace` build of the same commit produces one that does not.
 3. Launch the interactive menu:
    ```
    switch.bat
@@ -104,7 +105,7 @@ Follow these exact steps. They mirror the logic described inside the batch wrapp
 
 What happens at launch, in order:
 - `switch.bat` resolves its own directory into `%ROOT%` and searches for `switch.exe` in three locations, stopping at the first match: `%ROOT%app\switch.exe`, `%ROOT%target\release\switch.exe`, `%ROOT%target\debug\switch.exe`. This order lets you keep a portable `app` folder separate from cargo output.
-- If none is found, it prints a Russian-language error instructing you to build with `cargo build --workspace --release`, pauses, and exits non-zero.
+- If none is found, it prints a Russian-language error telling you to run `cargo build --release -p switch-app -p switch-stub` (and `-p switch-ui` separately for the settings window) and why one `--workspace --release` invocation is not enough, pauses, and exits non-zero.
 - It then calls the built executable with `--print-config` and captures the first stdout line as the config path. If the program returns nothing, it warns and exits.
 - It calls `--print-log` similarly; if that fails it falls back to `<root>/switch.log`.
 - It locates Notepad++ under `ProgramFiles(x86)`, then `ProgramFiles`, and finally falls back to the shell command `notepad.exe`.
@@ -160,7 +161,7 @@ Resolves the previously queried config path and opens it with Notepad++. Falls b
 Resolves the previously queried log path and opens it with the same editor chain as option 5.
 
 ### Option 7 — Listen with hidden firing (--consume)
-Equivalent to option 1 but passes `--consume`, which forces every rule's `consume` flag to `true` for this session without editing the file. In consume mode the pressed keys are swallowed and never reach applications above the listener — but only for the double rule; the single rule fires on release and hides nothing. When finished, the previous listener is killed first so two listeners do not both claim the keys.
+Equivalent to option 1 but passes `--consume`, which forces every rule's `consume` flag to `true` for this session without editing the file. In consume mode the pressed keys are swallowed and never reach applications above the listener. When finished, the previous listener is killed first so two listeners do not both claim the keys.
 
 ```mermaid
 flowchart TD
@@ -198,7 +199,7 @@ The log filename comes from `config.log_file` (defaults to `switch.log`). The ba
 | Hotkey combo | `hotkey` | `ctrl+shift` | Primary rule |
 | Double-tap combo | `double_hotkey` | `shift` | Second rule |
 | Double-tap window | `double_press_window_ms` | `350` | Gap allowed between two taps |
-| Consume keys | `consume_hotkey` | `true` | Hide presses from apps (double rule only) |
+| Consume keys | `consume_hotkey` | `true` | Hide presses from apps |
 | Ignore synthetic | `ignore_injected` | `true` | Skip SendInput-generated events |
 | Log file name | `log_file` | `switch.log` | Journal filename, relative to config dir |
 | Action program | `action.program` | `stub.exe` | Executable launched on trigger |
@@ -254,7 +255,7 @@ You do not need to edit a file manually on first use — options 2 and 3 create 
 
 - `hotkey` — primary combination, e.g. `"ctrl+shift"`.
 - `double_hotkey` — repeated single-key rule, e.g. `"shift"`.
-- `consume_hotkey` — whether to hide the press from applications (default `true`; applies to the double rule only).
+- `consume_hotkey` — whether to hide the press from applications (default `true`).
 - `ignore_injected` — ignore synthetic `SendInput` events from this app (default `true`).
 - `action` — object with `program` (e.g. `"stub.exe"`) and optional `args`/`env`.
 
@@ -283,10 +284,10 @@ For the quick scenario you can point `action.program` at the shipped `stub.exe`;
 ## End-to-End Scenario: Record, Trigger, Verify, Double-Tap
 This sequence uses only the `switch.bat` menu. Do not edit `config.json` manually.
 
-1. Build once: `cargo build --workspace --release`, then run `switch.bat`.
+1. Build once: `cargo build --release`, plus `cargo build --release -p switch-ui` if you want the settings window, then run `switch.bat`.
 2. Choose **option 2** and press `Ctrl+Shift` while holding it, then release. The recorder prints the resulting spec and writes it as `hotkey`.
 3. Choose **option 4** to self-test. Press Enter to reuse the just-recorded hotkey, and confirm the count. You should see the listener detect the injected keystroke (synthetic input detection is temporarily disabled inside `--selftest`), and `stub.exe` should appear in your task list briefly.
-4. Select some text in any application, then press the recorded hotkey. If `consume_hotkey` is `true` and the double rule fired, the key does not reach the active window; otherwise it does (a single rule never hides its presses). Confirm that whatever `action` points at ran — with the default `stub.exe`, a `stub.log` line appears.
+4. Select some text in any application, then press the recorded hotkey. If `consume_hotkey` is `true`, the key does not reach the active window; otherwise it does. Confirm that whatever `action` points at ran — with the default `stub.exe`, a `stub.log` line appears.
 5. Now trigger the double-tap flow: choose **option 3**, record `Shift` (or whatever key you like), then double-tap it quickly. The engine compares the gap against `double_press_window_ms`; within the window it fires the double rule and runs `double_action` (or `action` if `double_action` is absent).
 
 A helpful diagnostic trick: after changing `consume_hotkey` between `true` and `false`, restart the listener (options 1 or 7) so the engine reloads the rule state. The app supports a `Reload` signal over IPC, which shuts down the current listener and re-launches it with the updated config.
@@ -299,7 +300,7 @@ A helpful diagnostic trick: after changing `consume_hotkey` between `true` and `
 ## Troubleshooting Guide
 
 ### Binary not found
-**Symptom**: `switch.bat` prints `Бинарник switch.exe не найден. Соберите: cargo build --workspace --release` and pauses.  
+**Symptom**: `switch.bat` prints `Бинарник switch.exe не найден. Соберите: cargo build --release -p switch-app -p switch-stub` and pauses.  
 **Cause**: None of the three searched locations contained `switch.exe`.  
 **Fix**: Run the build command from the repository root so `target/release/switch.exe` (or `target/debug/`) is created, then rerun `switch.bat`.
 
@@ -402,6 +403,6 @@ A few important design details worth noting up front:
 - [crates/app/src/record.rs:1-60](file://crates/app/src/record.rs#L1-L60)
 
 ## Conclusion
-You now have everything needed to install, build, and operate QEX Switch: a Rust 2024 toolchain, `cargo build --workspace --release`, and `switch.bat`. The batch wrapper discovers the binary in `app\`, then `target\release`, then `target\debug`; it asks the program for config and log paths via `--print-config` and `--print-log`; and it wires all seven modes — listen, record hotkey, record double-hotkey, self-test, open config, open log, and consume-listen. With a minimal `config.json` pointing `action.program` at `stub.exe`, you can record a hotkey, trigger it over selected text, verify the action ran, and then exercise the double-tap flow. When things go sideways, consult the troubleshooting table above focusing on privilege, permissions, and stale listeners.
+You now have everything needed to install, build, and operate QEX Switch: a Rust 2024 toolchain, `cargo build --release` (plus `-p switch-ui` for the settings window), and `switch.bat`. The batch wrapper discovers the binary in `app\`, then `target\release`, then `target\debug`; it asks the program for config and log paths via `--print-config` and `--print-log`; and it wires all seven modes — listen, record hotkey, record double-hotkey, self-test, open config, open log, and consume-listen. With a minimal `config.json` pointing `action.program` at `stub.exe`, you can record a hotkey, trigger it over selected text, verify the action ran, and then exercise the double-tap flow. When things go sideways, consult the troubleshooting table above focusing on privilege, permissions, and stale listeners.
 
 [No sources needed since this section summarizes without analyzing specific files]

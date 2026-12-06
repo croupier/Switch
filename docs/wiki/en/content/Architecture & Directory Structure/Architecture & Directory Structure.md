@@ -242,7 +242,7 @@ classDiagram
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 ### Engine Rule Matching
-`Engine` owns `rules`, `armed`, `episode`, `held`, `ignore_injected`, `last_event_ms`, and an `enabled` toggle. Every `on_key` call performs: injection filtering, stale-gap reset (3 s threshold), enabled/disable checks, release handling (single-shot rules fire once nothing is held at all), auto-repeat suppression, single-rule episode updates, armed-state pruning on other keys, and completion evaluation for double rules. Double-hotkeys use `Armed` timestamps and `window_ms`; consuming a rule sets `consume` and marks the held key so its release is also hidden — the double rule only.
+`Engine` owns `rules`, `armed`, `held`, `ignore_injected`, `last_event_ms`, and an `enabled` toggle. Every `on_key` call performs: injection filtering, stale-gap reset (3 s threshold), enabled/disable checks, release handling, auto-repeat suppression, armed-state pruning on other keys, and rule completion evaluation. Double-hotkeys use `Armed` timestamps and `window_ms`; consuming a rule sets `consume` and marks the held key so its release is also hidden.
 
 ```mermaid
 flowchart TD
@@ -255,14 +255,13 @@ flowchart TD
     LastMs --> Enabled
     Enabled -->|No| ReturnEmpty2["reset(), return Outcome::default()"]
     Enabled -->|Yes| IsRelease{"!ev.down?"}
-    IsRelease -->|Yes| ReleaseHandled["consuming hidden releases?<br/>single rules fire when held is empty"]
+    IsRelease -->|Yes| ReleaseHandled["consuming hidden releases?"]
     IsRelease -->|No| AutoRepeat{"key already held?"}
     AutoRepeat -->|Yes| ReturnConsume["return outcome.consume only"]
     AutoRepeat -->|No| PushHeld["held.push(key)"]
-    PushHeld --> UpdateEpisode["update single-rule episodes:<br/>stray key disqualifies,<br/>gathered group marks complete"]
-    UpdateEpisode --> PruneArmed["prune armed rules on other keys"]
-    PruneArmed --> EvaluateRules["evaluate each double rule.spec.completes"]
-    EvaluateRules --> Decide{"valid double fire?"}
+    PushHeld --> PruneArmed["prune armed rules on other keys"]
+    PruneArmed --> EvaluateRules["evaluate each rule.spec.completes"]
+    EvaluateRules --> Decide{"press_count == 1 or valid double?"}
     Decide -->|Yes| MarkConsume{"rule.consume?"}
     Decide -->|No| NextRule["next rule"]
     MarkConsume --> SetHidden["set held.hidden = true"]

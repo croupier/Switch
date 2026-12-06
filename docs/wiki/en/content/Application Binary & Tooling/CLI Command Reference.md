@@ -3,8 +3,9 @@
 <cite>
 **Referenced Files in This Document**
 - [main.rs](file://crates/app/src/main.rs)
-- [record.rs](file://crates/app/src/record.rs)
+- [ipc.rs](file://crates/win/src/ipc.rs)
 - [Cargo.toml](file://crates/app/Cargo.toml)
+- [config.rs](file://crates/core/src/config.rs)
 </cite>
 
 ## Table of Contents
@@ -20,9 +21,9 @@
 
 ## Introduction
 
-This document is a complete reference for every command-line flag exposed by the `switch` executable (`crates/app/src/main.rs`, compiled as binary name `switch` per `crates/app/Cargo.toml`). The CLI controls how the program starts, whether it listens for hotkeys, injects synthetic key events into the system, records a combo interactively, or communicates with an already-running listener.
+This document is a complete reference for every command-line flag exposed by the `switch` executable (`crates/app/src/main.rs`, compiled as binary name `switch` per `crates/app/Cargo.toml`). The CLI controls how the program starts, whether it listens for hotkeys, injects synthetic key events into the system, records a combo interactively, communicates with an already-running listener, or prints diagnostic locations.
 
-The flag set is defined by the `Options` struct and its `Default` implementation in `crates/app/src/main.rs`, consumed by `parse_args()`, and printed by `usage()`. Every short-circuit mode (help, print-config, print-log, signal, init) returns early from `main()` before the expensive load/run stages, so flags that only affect injection timing are unreachable in those paths.
+The flag set is defined by the `Options` struct and its `Default` implementation in `crates/app/src/main.rs`, consumed by `parse_args()`, and printed by `usage()`. Every short-circuit mode (help, print-config, print-log, signal, init) returns early from `main()` before the expensive load/run stages, so flags that only affect injection timing and runtime behaviour are unreachable in those paths.
 
 ## Project Structure
 
@@ -63,12 +64,11 @@ graph TB
 ```
 
 **Diagram sources**
-- [main.rs:1-200](file://crates/app/src/main.rs#L1-L200)
-- [record.rs:1-60](file://crates/app/src/record.rs#L1-L60)
+- [main.rs:1-90](file://crates/app/src/main.rs#L1-L90)
 - [Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
 
 **Section sources**
-- [main.rs:1-200](file://crates/app/src/main.rs#L1-L200)
+- [main.rs:1-90](file://crates/app/src/main.rs#L1-L90)
 - [Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
 
 ## Core Components
@@ -86,7 +86,8 @@ Every flag is a field on `Options`. Defaults live in `Options::default()`.
 | `spy` | `bool` | `false` | Observer mode — shows keys reaching applications, no hide. |
 | `spy_ms` | `u64` | `0` | Milliseconds to observe in `--spy-keys`; `0` means until Ctrl+C. |
 | `consume` | `bool` | `false` | Override `consume_hotkey` in memory, never touching the file. |
-| `signal` | `Option<String>` | `None` | IPC to a running listener: `reload` or `takeover`. |
+| `signal` | `Option<String>` | `None` | IPC to a running listener: `reload`, `takeover`, `pause`, or `resume`. |
+| `pause` | `Option<u32>` | `None` | Internal pid of the settings window whose process should keep recode muted. Only meaningful to a listener; rejected on senders/spy/recorders. |
 | `count` | `u8` | `1` | How many times to send in self-test / send. |
 | `gap_ms` | `u64` | `120` | Sleep between repeated sends. |
 | `hold_ms` | `u64` | `40` | Duration keys are held during synthetic injection. |
@@ -98,11 +99,11 @@ Every flag is a field on `Options`. Defaults live in `Options::default()`.
 | `init` | `bool` | `false` | Create default config and print its path. |
 
 **Section sources**
-- [main.rs:45-125](file://crates/app/src/main.rs#L45-L125)
+- [main.rs:90-165](file://crates/app/src/main.rs#L90-L165)
 
 ## Architecture Overview
 
-`main()` implements a strict early-return chain. Once a branch returns, no later stage runs — this is what makes flags like `--send`, `--set-hotkey`, `--spy-keys`, `--consume`, and `--signal` mutually exclusive in practice.
+`main()` implements a strict early-return chain. Once a branch returns, no later stage runs — this is what makes flags like `--send`, `--set-hotkey`, `--spy-keys`, `--consume`, `--signal`, and `--pause` mutually exclusive in practice.
 
 ```mermaid
 flowchart TD
@@ -111,17 +112,17 @@ flowchart TD
     ProbePrint --> Success1([ExitCode::SUCCESS])
     Probe -->|No| Parse["parse_args()"]
     Parse --> ParseErr{"Err?"}
-    ParseErr -->|Yes| UsageFail["eprintln(\"switch: &lt;err&gt;\\n\\n\" + usage())<br/>ExitCode::FAILURE"]
+    ParseErr -->|Yes| UsageFail["eprintln(\"switch: <err>\\n\\n\" + usage())<br/>ExitCode::FAILURE"]
     ParseErr -->|No| Help{"opts.help ?"}
     Help -->|Yes| PrintHelp["print!(usage())<br/>ExitCode::SUCCESS"]
     Help -->|No| PrintCfg{"opts.print_config ?"}
     PrintCfg -->|Yes| Pcfg["println(config::locate(path))<br/>ExitCode::SUCCESS"]
     PrintCfg -->|No| PrintLog{"opts.print_log ?"}
     PrintLog -->|Yes| Plog["println(config::log_path(path))<br/>ExitCode::SUCCESS"]
-    Plog -->|No| SignalCheck{"opts.signal ?"}
+    PrintLog -->|No| SignalCheck{"opts.signal ?"}
     SignalCheck -->|Yes| SendSig["send_signal(name)<br/>println(text) or eprintln(err)"]
     SendSig -->|Ok| SigOk([ExitCode::SUCCESS])
-    SendSig -->|Err| SigErr[ExitCode::FAILURE]
+    SendSig -->|Err| SigErr([ExitCode::FAILURE])
     SigOk -->|No| InitCheck{"opts.init ?"}
     InitCheck -->|Yes| DoInit["config::load()<br/>eprintln created/warnings<br/>println path<br/>ExitCode::SUCCESS"]
     InitCheck -->|No| Load["config::load()"]
@@ -129,7 +130,7 @@ flowchart TD
     LoadErr -->|Yes| LoadFail["eprintln(\"switch: {err}\")<br/>ExitCode::FAILURE"]
     LoadErr -->|No| Journal["Journal::open(resolve(dir, log_file))"]
     Journal --> JErr{"Err?"}
-    JErr -->|Yes| JFail["eprintln(... журна ...)<br/>ExitCode::FAILURE"]
+    JErr -->|Yes| JFail["eprintln(... журнал ...)<br/>ExitCode::FAILURE"]
     JErr -->|No| Run["run(loaded, journal, opts)"]
     Run --> Result{"Err?"}
     Result -->|Yes| Fail("journal.line(...) ExitCode::FAILURE")
@@ -137,8 +138,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [main.rs:126-220](file://crates/app/src/main.rs#L126-L220)
-- [main.rs:220-250](file://crates/app/src/main.rs#L220-L250)
+- [main.rs:167-245](file://crates/app/src/main.rs#L167-L245)
 
 ## Detailed Component Analysis
 
@@ -146,21 +146,21 @@ flowchart TD
 
 The chain runs in this exact order, and each successful branch exits immediately:
 
-1. **stdio probe** — if any argument equals exactly `--stdio-probe`, call `switch_win::console::probe()`, print `stdio: <line>`, write `.sandbox/probe-last.txt`, and return `SUCCESS`. This exists because a Windows GUI-subsystem process has invalid stdio, and `prepare_stdio()` must run first.
-2. **parse** — `parse_args(std::env::args().skip(1))`. On error, print `switch: <err>` followed by `usage()` to stderr and return `FAILURE`.
-3. **help** — if `opts.help`, `print!(usage())` and return `SUCCESS`.
-4. **print-config** — if `opts.print_config`, `println!("{}", config::locate(opts.config.as_deref()))` and exit. No config load happens.
+1. **stdio probe** — if any argument equals exactly `--stdio-probe`, call `switch_win::console::probe()`, print `stdio: <line>`, write `.sandbox/probe-last.txt`, and return `ExitCode::SUCCESS`. This exists because a Windows GUI-subsystem process has invalid stdio, and `prepare_stdio()` must run first.
+2. **parse** — `parse_args(std::env::args().skip(1))`. On error, print `switch: <err>` followed by `usage()` to stderr and return `ExitCode::FAILURE`.
+3. **help** — if `opts.help`, `print!(usage())` and return `ExitCode::SUCCESS`.
+4. **print-config** — if `opts.print_config`, `println!("{}", config::locate(opts.config.as_deref()).display())` and exit. No config load happens.
 5. **print-log** — if `opts.print_log`, `println!("{}", config::log_path(opts.config.as_deref()).display())` and exit. No config load or file creation.
 6. **signal** — if `opts.signal.is_some()`, call `send_signal(name)` and return immediately (success prints text, failure prints `switch: <err>`). Nothing else runs.
 7. **init** — if `opts.init`, `config::load(opts.config.as_deref())` prints diagnostics to stderr (`конфиг создан значениями по умолчанию` or `конфиг уже был`, plus warnings), then `println!("{}", loaded.path.display())` to stdout and exits.
-8. **load** — normal `config::load`.
-9. **journal** — `Journal::open(resolve(&loaded.dir, &loaded.config.log_file), true)`.
+8. **load** — normal `config::load()`.
+9. **journal** — `Journal::open(resolve(&loaded.dir, &loaded.config.log_file), true)` when `log_file` is non-empty, otherwise `Journal::console_only(true)`.
 10. **run** — full listener/injector lifecycle.
 
-Because of this chain, in short-circuit modes (help, print-config, print-log, signal, init) the flags `--send`, `--selftest`, `--set-hotkey`, `--set-double-hotkey`, `--spy-keys`, `--consume`, `--count`, `--gap-ms`, `--hold-ms`, `--linger-ms`, `--settle-ms` are never observed at runtime even though they are still parsed.
+Because of this chain, in short-circuit modes (help, print-config, print-log, signal, init) the flags `--send`, `--selftest`, `--set-hotkey`, `--set-double-hotkey`, `--spy-keys`, `--consume`, `--count`, `--gap-ms`, `--hold-ms`, `--linger-ms`, `--settle-ms`, and `--pause` are never observed at runtime even though they are still parsed.
 
 **Section sources**
-- [main.rs:126-220](file://crates/app/src/main.rs#L126-L220)
+- [main.rs:167-245](file://crates/app/src/main.rs#L167-L245)
 
 ### Flag Reference
 
@@ -174,15 +174,15 @@ Because of this chain, in short-circuit modes (help, print-config, print-log, si
 Example: `switch --config C:\my\settings.json`
 
 **Section sources**
-- [main.rs:45-46](file://crates/app/src/main.rs#L45-L46)
-- [main.rs:128-134](file://crates/app/src/main.rs#L128-L134)
+- [main.rs:113-114](file://crates/app/src/main.rs#L113-L114)
+- [main.rs:182-186](file://crates/app/src/main.rs#L182-L186)
 
 #### `--send <spec>`
 
 - **Type**: `String` (value required).
 - **Default**: `None`.
 - **Behavior**: does **not** listen for input and does not need rules/actions. It calls `Spec::parse(spec_raw)` then `start_injector(journal, spec, opts, false)`. Because `exit_when_done = false`, the injector thread runs but the main process continues normally — meaning a running listener must already exist to receive the injected event.
-- **Interaction**: mutually exclusive with `--set-hotkey`, `--set-double-hotkey`; excluded by the spy check; excluded by the signal check. Ignored in short-circuit modes.
+- **Interaction**: mutually exclusive with `--set-hotkey`, `--set-double-hotkey`, `--signal`, and `--pause`; excluded by the spy check and the signal check. Ignored in short-circuit modes.
 - **Timing knobs**: consumes `--count`, `--gap-ms`, `--hold-ms`, `--linger-ms` inside `start_injector` (see below).
 
 Example: `switch --send "ctrl+shift"`
@@ -190,10 +190,8 @@ Example: `switch --send "ctrl+shift"`
 Common pitfall: passing `--send` while no listener is running produces no visible effect other than a thread spawning.
 
 **Section sources**
-- [main.rs:46-46](file://crates/app/src/main.rs#L45-L46)
-- [main.rs:340-352](file://crates/app/src/main.rs#L340-L352)
-- [main.rs:380-390](file://crates/app/src/main.rs#L380-L390)
-- [main.rs:1200-1235](file://crates/app/src/main.rs#L1200-L1235)
+- [main.rs:115-116](file://crates/app/src/main.rs#L115-L116)
+- [main.rs:1513-1545](file://crates/app/src/main.rs#L1513-L1545)
 
 #### `--selftest [spec]`
 
@@ -204,16 +202,15 @@ Common pitfall: passing `--send` while no listener is running produces no visibl
   - Otherwise it parses `Spec::parse(spec_raw)`.
   - Calls `start_injector(Arc::clone(journal), spec, opts, true)` — note `exit_when_done = true`.
 - **Exit behavior**: the injector sleeps `--linger-ms` (default 700 ms) after all sends then calls `std::process::exit(0)`.
-- **Interaction**: mutually exclusive with `--set-hotkey`, `--set-double-hotkey`; excluded by spy/signal checks. Requires at least one rule unless an explicit spec is given.
+- **Interaction**: mutually exclusive with `--set-hotkey`, `--set-double-hotkey`, `--signal`, `--pause`; excluded by spy/signal checks. Requires at least one rule unless an explicit spec is given.
 
 Examples:
 - `switch --selftest ""` — use the combo recorded in config.
 - `switch --selftest "rctrl" --count 2` — send twice with the default gap.
 
 **Section sources**
-- [main.rs:47-47](file://crates/app/src/main.rs#L47-L47)
-- [main.rs:552-570](file://crates/app/src/main.rs#L552-L570)
-- [main.rs:1200-1235](file://crates/app/src/main.rs#L1200-L1235)
+- [main.rs:117-118](file://crates/app/src/main.rs#L117-L118)
+- [main.rs:1513-1545](file://crates/app/src/main.rs#L1513-L1545)
 
 #### `--set-hotkey` / `--set-double-hotkey`
 
@@ -228,8 +225,7 @@ Examples:
 - `switch --set-double-hotkey`
 
 **Section sources**
-- [main.rs:48-49](file://crates/app/src/main.rs#L48-L49)
-- [main.rs:300-310](file://crates/app/src/main.rs#L300-L310)
+- [main.rs:119-120](file://crates/app/src/main.rs#L119-L120)
 - [main.rs:895-1000](file://crates/app/src/main.rs#L895-L1000)
 
 #### `--spy-keys [--spy-ms <ms>]`
@@ -239,29 +235,28 @@ Examples:
 - **Behavior**: in `run()`, any `opts.spy` causes an immediate `return spy_keys(journal, opts)`. A backend and handler are created; every keyevent is cloned into an `mpsc` channel and always returns `Control::Pass`. A loop polls with `recv_timeout`, printing `+{at_ms}  {key}  вниз/вверх  синт.` and counting total events. The timeout logic:
   - If `limit == 0` (`--spy-ms` absent), uses a 3600-second artificial wait (functionally "until Ctrl+C").
   - Else computes `left = limit - elapsed` and breaks when `left <= 0`, sleeping `min(200, left)` milliseconds between iterations.
-- **Interaction**: mutually exclusive with `--send`, `--selftest`, `--set-hotkey`, `--set-double-hotkey`, `--consume`; `--spy-ms` requires `--spy-keys`.
+- **Interaction**: mutually exclusive with `--send`, `--selftest`, `--set-hotkey`, `--set-double-hotkey`, `--consume`, `--signal`, and `--pause`; `--spy-ms` requires `--spy-keys`.
 
 Examples:
 - `switch --spy-keys`
 - `switch --spy-keys --spy-ms 10000`
 
 **Section sources**
-- [main.rs:50-53](file://crates/app/src/main.rs#L50-L53)
-- [main.rs:310-318](file://crates/app/src/main.rs#L310-L318)
-- [main.rs:1030-1140](file://crates/app/src/main.rs#L1030-L1140)
+- [main.rs:121-124](file://crates/app/src/main.rs#L121-L124)
+- [main.rs:1450-1505](file://crates/app/src/main.rs#L1450-L1505)
 
 #### `--consume`
 
 - **Type**: boolean flag.
 - **Default**: `false`.
-- **Behavior**: inside `run()` (only the normal listener path), if `opts.consume && rules.iter().any(|rule| !rule.consume)`, it logs `consume: включён ключом --consume, конфиг не меняем` and sets every rule's `consume = true` in memory only. The file is never touched. For a single-shot rule this flag hides nothing — its decision arrives on release, and the journal prints `consume=нет (решение на отпускании)` for it.
-- **Interaction**: mutually exclusive with spy. Useful when `consume_hotkey: false` in config but you want to test interception without editing the file.
+- **Behavior**: inside `run()` (only the normal listener path), if `opts.consume && rules.iter().any(|rule| !rule.consume)`, it logs `consume: включён ключом --consume, конфиг не меняем` and sets every rule's `consume = true` in memory only. The file is never touched.
+- **Interaction**: mutually exclusive with spy, `--send`, `--selftest`, `--signal`, and `--pause`. Useful when `consume_hotkey: false` in config but you want to test interception without editing the file.
 
 Example: `switch --consume`
 
 **Section sources**
-- [main.rs:54-54](file://crates/app/src/main.rs#L54-L54)
-- [main.rs:370-378](file://crates/app/src/main.rs#L370-L378)
+- [main.rs:125-126](file://crates/app/src/main.rs#L125-L126)
+- [main.rs:345-356](file://crates/app/src/main.rs#L345-L356)
 
 #### `--count N`
 
@@ -273,125 +268,157 @@ Example: `switch --consume`
 Example: `switch --send "ctrl+shift" --count 2`
 
 **Section sources**
-- [main.rs:55-55](file://crates/app/src/main.rs#L55-L55)
-- [main.rs:1200-1235](file://crates/app/src/main.rs#L1200-L1235)
+- [main.rs:127-127](file://crates/app/src/main.rs#L127-L127)
+- [main.rs:1513-1545](file://crates/app/src/main.rs#L1513-L1545)
 
 #### `--gap-ms`
 
-- **Type**: `u64`, derived from a string.
+- **Type**: `u64`, derived from a string. Normalized key is `gapms`.
 - **Default**: `120`.
 - **Behavior**: stored in `opts.gap_ms`, used as the inter-send sleep in `start_injector`.
 
 Example: `switch --send "ctrl+shift" --gap-ms 200`
 
 **Section sources**
-- [main.rs:56-56](file://crates/app/src/main.rs#L56-L56)
-- [main.rs:1200-1235](file://crates/app/src/main.rs#L1200-L1235)
+- [main.rs:128-128](file://crates/app/src/main.rs#L128-L128)
+- [main.rs:1700-1703](file://crates/app/src/main.rs#L1700-L1703)
+- [main.rs:1513-1545](file://crates/app/src/main.rs#L1513-L1545)
 
 #### `--hold-ms`
 
-- **Type**: `u64`, derived from a string.
+- **Type**: `u64`, derived from a string. Normalized key is `holdms`.
 - **Default**: `40`.
 - **Behavior**: passed to `tap()` and used inside `run_recode()` (copy/paste hold), plus forwarded to the worker thread as `worker_hold` for synthetic `Ctrl+C`/`Ctrl+V`.
 
 Example: `switch --hold-ms 100`
 
 **Section sources**
-- [main.rs:57-57](file://crates/app/src/main.rs#L57-L57)
+- [main.rs:129-129](file://crates/app/src/main.rs#L129-L129)
+- [main.rs:1701-1702](file://crates/app/src/main.rs#L1701-L1702)
 - [main.rs:650-670](file://crates/app/src/main.rs#L650-L670)
-- [main.rs:1200-1235](file://crates/app/src/main.rs#L1200-L1235)
 
 #### `--linger-ms`
 
-- **Type**: `u64`, derived from a string.
+- **Type**: `u64`, derived from a string. Normalized key is `lingerms`.
 - **Default**: `700`.
 - **Behavior**: stored in `opts.linger_ms`; after all sends in `start_injector`, if `exit_when_done` (i.e., `--selftest`), sleeps this duration then calls `std::process::exit(0)`.
 
 Example: `switch --selftest "rctrl" --linger-ms 1200`
 
 **Section sources**
-- [main.rs:58-58](file://crates/app/src/main.rs#L58-L58)
-- [main.rs:1200-1235](file://crates/app/src/main.rs#L1200-L1235)
+- [main.rs:130-130](file://crates/app/src/main.rs#L130-L130)
+- [main.rs:1704-1704](file://crates/app/src/main.rs#L1704-L1704)
+- [main.rs:1513-1545](file://crates/app/src/main.rs#L1513-L1545)
 
 #### `--settle-ms`
 
-- **Type**: `u64`, derived from a string.
+- **Type**: `u64`, derived from a string. Normalized key is `settlems`.
 - **Default**: `150`.
 - **Behavior**: passed into `run_recode()` and then to `recode_selection` as the interval before restoring the buffer snapshot — gives slow apps time to read the clipboard.
 
 Example: `switch --settle-ms 400`
 
 **Section sources**
-- [main.rs:59-61](file://crates/app/src/main.rs#L59-L61)
+- [main.rs:131-133](file://crates/app/src/main.rs#L131-L133)
+- [main.rs:1703-1703](file://crates/app/src/main.rs#L1703-L1703)
 - [main.rs:820-850](file://crates/app/src/main.rs#L820-L850)
 
-#### `--signal reload|takeover`
+#### `--signal reload|takeover|pause|resume`
 
 - **Type**: `String` (value required).
 - **Default**: `None`.
-- **Behavior**: if present, the very next step in `main()` is the signal branch. `send_signal()` lowercases the name and maps `"reload"` → `Signal::Reload`, `"takeover"` → `Signal::Takeover`; anything else returns `Err("--signal: ждали reload или takeover, получено {other:?}")`. On success it prints `сигнал {name} отправлен слушателю (pid {})`, where the pid is the running listener's process id: `ipc::post` resolves the owner of the found message window via `GetWindowThreadProcessId` and returns that pid, not the CLI's own. On `--cfg(not(windows))`, `send_signal` returns `Err("сигналы работающему слушателю пока умеет отправлять только Windows")`.
-- **Interaction**: mutually exclusive with every other action flag (`--send`, `--selftest`, `--record`, `--spy`, `--consume`, `--init`).
+- **Behavior**: if present, the very next step in `main()` is the signal branch. `send_signal()` lowercases the name and maps `"reload"` → `Signal::Reload`, `"takeover"` → `Signal::Takeover`; anything else returns `Err("--signal: ждали reload или takeover, получено {other:?}")`. On success it prints `сигнал {name} отправлен слушателю (pid {})`.
+
+The `pid {}` value comes from `switch_win::ipc::post(signal)`, which resolves the target window by class `QEX.Switch.listener` and reads the **listener process id** via `GetWindowThreadProcessId(hwnd, &mut listener_pid)`. That number is therefore the pid of the *running listener*, not of the process that typed the flag. This is deliberate: `post()` also carries the caller's own pid in the message's `lParam` (via `std::process::id()`) so that the listener can record `ipc: пришёл сигнал {signal:?} от pid N` in the journal, producing two distinct ids in one exchange — the outgoing `pid {}` and the incoming `от pid N`.
+
+On `--cfg(not(windows))`, `send_signal` returns `Err("сигналы работающему слушателю пока умеет отправлять только Windows")`; this is **not** a panic — it is a plain `Result::Err` string that `main()` surfaces as `switch:` on stderr and `FAILURE` as the exit code.
+
+Note: the `usage()` block documents only `reload` and `takeover` explicitly in the top-level examples, but `--signal pause` and `--signal resume` are fully recognized by parsing and handled by the listener's `Signal::Pause` / `Signal::Resume` variants (window classes `QEX.Switch.pause` and `QEX.Switch.resume`), which the mute/resume machinery in the listener applies to `Engine::set_muted`. `--pause` itself is a separate flag described below.
+
+- **Interaction**: mutually exclusive with every other action flag (`--send`, `--selftest`, `--record`, `--spy`, `--consume`, `--init`, `--pause`).
 
 Examples:
 - Windows: `switch --signal reload`
 - Linux/macOS: same flag, but returns an error string (never fails with an exception; printed to stderr and exits `FAILURE`).
 
-Common pitfall: expecting `--signal` to work on non-Windows platforms.
+Common pitfalls:
+- Expecting `--signal` to work on non-Windows platforms. It is a no-op and emits the above error text instead.
+- Assuming `pid {}` is the current process. It is the listener's pid. A mismatch against `std::process::id()` is expected and correct by design, because the sender and listener are different processes.
 
 **Section sources**
-- [main.rs:52-52](file://crates/app/src/main.rs#L52-L52)
-- [main.rs:220-250](file://crates/app/src/main.rs#L220-L250)
-- [main.rs:270-295](file://crates/app/src/main.rs#L270-L295)
+- [main.rs:122-123](file://crates/app/src/main.rs#L122-L123)
+- [main.rs:273-295](file://crates/app/src/main.rs#L273-L295)
+- [main.rs:1709-1710](file://crates/app/src/main.rs#L1709-L1710)
+- [ipc.rs:61-63](file://crates/win/src/ipc.rs#L61-L63)
+- [ipc.rs:70-82](file://crates/win/src/ipc.rs#L70-L82)
+- [ipc.rs:350-370](file://crates/win/src/ipc.rs#L350-L370)
+
+#### `--pause <pid>`
+
+- **Type**: `u32` (value required). Normalized key is `pause`.
+- **Default**: `None`.
+- **Behavior**: internally applied to a listener instance. When set, `set_muted(engine, journal, on, pid)` stores the pid into `MUTED_PID` and, if muting, starts `spawn_watchdog`, which polls `OpenProcess(pid)` once per second (`WATCHDOG_STEP_MS = 1000`) and clears the mute when the target process disappears. The window class `QEX.Switch.pause` and the `Signal::Pause` message carry this pid in `lParam`. The flag is deliberately restricted to a listener: if combined with `--send`, `--selftest`, `--record`, `--spy`, or `--signal`, `parse_args` rejects it with `--pause работает только у слушателя`. It is also silently stripped from the argument list rebuilt by `restart_self()` before restarting, and replaced with the fresh `muted` pid so the new copy is born muted correctly.
+- **Interaction**: mutually exclusive with all non-listener modes; always paired with a pid.
+
+Example: `switch --pause 1234`
+
+**Section sources**
+- [main.rs:36-42](file://crates/app/src/main.rs#L36-L42)
+- [main.rs:135-138](file://crates/app/src/main.rs#L135-L138)
+- [main.rs:278-305](file://crates/app/src/main.rs#L278-L305)
+- [main.rs:306-340](file://crates/app/src/main.rs#L306-L340)
+- [main.rs:452-480](file://crates/app/src/main.rs#L452-L480)
+- [main.rs:560-590](file://crates/app/src/main.rs#L560-L590)
+- [main.rs:1711-1712](file://crates/app/src/main.rs#L1711-L1712)
 
 #### `--print-config`
 
 - **Type**: boolean flag.
 - **Default**: `false`.
-- **Behavior**: prints only `config::locate(opts.config.as_deref()).display()` to stdout and returns `SUCCESS`. No config parsing, no journal opening, no listener.
+- **Behavior**: prints only `config::locate(opts.config.as_deref()).display()` to stdout and returns `SuccessCode::SUCCESS`. No config parsing, no journal opening, no listener.
 
 Example: `switch --print-config`
 
 **Section sources**
-- [main.rs:62-62](file://crates/app/src/main.rs#L62-L62)
-- [main.rs:134-139](file://crates/app/src/main.rs#L134-L139)
+- [main.rs:134-134](file://crates/app/src/main.rs#L134-L134)
+- [main.rs:183-186](file://crates/app/src/main.rs#L183-L186)
 
 #### `--print-log`
 
 - **Type**: boolean flag.
 - **Default**: `false`.
-- **Behavior**: prints only `config::log_path(opts.config.as_deref()).display()` to stdout and returns `SUCCESS`. Does not create the log file; documented as being useful for shells such as `switch.bat` to show a human where to read it.
+- **Behavior**: prints only `config::log_path(opts.config.as_deref()).display()` to stdout and returns `SuccessCode::SUCCESS`. Does not create the log file; documented as being useful for shells such as `switch.bat` to show a human where to read it.
 
 Example: `switch --print-log`
 
 **Section sources**
-- [main.rs:63-63](file://crates/app/src/main.rs#L63-L63)
-- [main.rs:140-148](file://crates/app/src/main.rs#L140-L148)
+- [main.rs:135-135](file://crates/app/src/main.rs#L135-L135)
+- [main.rs:187-193](file://crates/app/src/main.rs#L187-L193)
 
 #### `--init`
 
 - **Type**: boolean flag.
 - **Default**: `false`.
-- **Behavior**: calls `config::load(opts.config.as_deref())`, which creates a default file if missing. All diagnostics (created vs already existed, all `loaded.warnings`) go to stderr, while `println!("{}", loaded.path.display())` goes to stdout so scripts can capture it unambiguously. Returns `SUCCESS` afterwards.
+- **Behavior**: calls `config::load(opts.config.as_deref())`, which creates a default file if missing. All diagnostics (created vs already existed, all `loaded.warnings`) go to stderr, while `println!("{}", loaded.path.display())` goes to stdout so scripts can capture it unambiguously. Returns `ExitCode::SUCCESS` afterwards.
 - **Interaction**: mutually exclusive with `--send`, `--selftest`, and any hotkey recording flag.
 
 Example: `switch --init`
 
 **Section sources**
-- [main.rs:64-64](file://crates/app/src/main.rs#L64-L64)
-- [main.rs:150-175](file://crates/app/src/main.rs#L150-L175)
+- [main.rs:136-136](file://crates/app/src/main.rs#L136-L136)
+- [main.rs:194-210](file://crates/app/src/main.rs#L194-L210)
 
 #### `--help` / `-h`
 
 - **Type**: boolean flag (also `-h`).
 - **Default**: `false`.
-- **Behavior**: in `main()`, `print!(usage())` and return `SUCCESS`. Note that help is handled **after** parsing succeeds; the usage block is returned by the `usage()` function.
+- **Behavior**: in `main()`, `print!(usage())` and return `ExitCode::SUCCESS`. Note that help is handled **after** parsing succeeds; the usage block is returned by the `usage()` function.
 
 Example: `switch --help`
 
 **Section sources**
-- [main.rs:65-65](file://crates/app/src/main.rs#L65-L65)
-- [main.rs:136-139](file://crates/app/src/main.rs#L136-L139)
-- [main.rs:1260-1435](file://crates/app/src/main.rs#L1260-L1435)
+- [main.rs:137-137](file://crates/app/src/main.rs#L137-L137)
+- [main.rs:1720-1850](file://crates/app/src/main.rs#L1720-L1850)
 
 ### Argument Parsing (`parse_args`)
 
@@ -413,10 +440,10 @@ Validation (post-loop, in order):
 | Spy conflicts | `opts.spy` + (`send` / `selftest` / `record` / `consume`) | `--spy-keys не совмещается с --send, --selftest, записью хоткея и --consume` |
 | Spy-ms standalone | `opts.spy_ms > 0 && !opts.spy` | `--spy-ms работает только вместе с --spy-keys` |
 | Signal conflicts | `opts.signal` + any other action flag | `--signal не совмещается ни с одним другим действием` |
+| Pause-only-for-listener | `opts.pause.is_some()` + (`send` / `selftest` / `record` / `spy` / `signal`) | `--pause работает только у слушателя` |
 
 **Section sources**
-- [main.rs:1180-1260](file://crates/app/src/main.rs#L1180-L1260)
-- [main.rs:1160-1180](file://crates/app/src/main.rs#L1160-L1180)
+- [main.rs:1680-1750](file://crates/app/src/main.rs#L1680-L1750)
 
 ### Failure Path for Invalid Arguments
 
@@ -431,8 +458,8 @@ switch: <err>
 All of this goes to **stderr**, and the process exits with `ExitCode::FAILURE`. The user gets the specific message plus the full usage block, making unknown flags discoverable.
 
 **Section sources**
-- [main.rs:128-136](file://crates/app/src/main.rs#L128-L136)
-- [main.rs:1180-1260](file://crates/app/src/main.rs#L1180-L1260)
+- [main.rs:178-184](file://crates/app/src/main.rs#L178-L184)
+- [main.rs:1680-1750](file://crates/app/src/main.rs#L1680-L1750)
 
 ### Injection Timing Engine (`start_injector` and `tap`)
 
@@ -459,26 +486,26 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [main.rs:1200-1235](file://crates/app/src/main.rs#L1200-L1235)
-- [main.rs:1237-1260](file://crates/app/src/main.rs#L1237-L1260)
+- [main.rs:1513-1545](file://crates/app/src/main.rs#L1513-L1545)
+- [main.rs:1547-1565](file://crates/app/src/main.rs#L1547-L1565)
 
 `tap(backend, keys, hold_ms)` presses keys down in declaration order, sleeps `hold_ms`, then releases them in reverse order. Keys are concretized so modifier sides become concrete (`Side::Any` modifiers resolve to `Left`).
 
 **Section sources**
-- [main.rs:1200-1260](file://crates/app/src/main.rs#L1200-L1260)
+- [main.rs:1513-1565](file://crates/app/src/main.rs#L1513-L1565)
 
 ### `usage()` Text
 
 `usage()` returns a multi-line static string containing:
 
-- Program description (`switch — переключатель раскладки, этап 1 (горячие клавиши)`).
-- `Использование:` section listing the canonical forms of every flag combination.
-- Notes on flag naming insensitivity, recording workflow, tray menu, intercept-check procedure with `--spy-keys`, second-instance restriction, console gate, clipboard pipeline steps 1.1–1.5, selection restoration, `--settle-ms` rationale, config format and fields, and journal/config location.
+- Program description (`qexSwitcher — переключатель раскладки по горячим клавишам (аналог Punto Switcher)`).
+- `Использование:` section listing the canonical forms of every flag combination, including `--gap-ms 120`, `--hold-ms 40`, `--linger-ms 700`, and `--settle-ms 150` with their actual defaults from `Options::default()`, plus `--signal reload`, `--signal takeover`, `--signal pause`, and `--signal resume`.
+- Notes on flag naming insensitivity, recording workflow, tray menu, intercept-check procedure with `--spy-keys`, second-instance restriction, console gate, clipboard pipeline steps 1.1–1.5, selection restoration, `--settle-ms` rationale, config format and fields (including `log_file`, `log_max_bytes`, `caps_switches_layout`, `caps_hold_ms`, and `recode_switches_layout`), and journal/config location.
 
 The help branch prints it verbatim via `print!(usage())`. The error branch embeds it under `switch: <err>\n\n`.
 
 **Section sources**
-- [main.rs:1260-1435](file://crates/app/src/main.rs#L1260-L1435)
+- [main.rs:1720-1850](file://crates/app/src/main.rs#L1720-L1850)
 
 ## Dependency Analysis
 
@@ -517,20 +544,17 @@ graph LR
 ```
 
 **Diagram sources**
-- [main.rs:1-40](file://crates/app/src/main.rs#L1-L40)
-- [record.rs:20-40](file://crates/app/src/record.rs#L20-L40)
+- [main.rs:1-90](file://crates/app/src/main.rs#L1-L90)
 
 Coupling summary:
 
 - `main.rs` owns the entire control plane: parsing, early-exit orchestration, and dispatch into recorder/spy/injector/listener.
-- `record.rs` is isolated to interactive recording state machines.
 - Platform code is gated behind `#[cfg(windows)]` and `#[cfg(not(windows))]`, notably `send_signal`, `notify_reload`, `restart_self`, `make_backend`, `make_injector`, `make_clipboard`, and `wait_hotkey_release`.
 - No circular dependency: `app` → `core` → `win` only through the Windows feature gate.
 
 **Section sources**
-- [main.rs:1-40](file://crates/app/src/main.rs#L1-L40)
-- [main.rs:270-295](file://crates/app/src/main.rs#L270-L295)
-- [main.rs:950-1010](file://crates/app/src/main.rs#L950-L1010)
+- [main.rs:1-90](file://crates/app/src/main.rs#L1-L90)
+- [main.rs:273-295](file://crates/app/src/main.rs#L273-L295)
 
 ## Performance Considerations
 
@@ -540,8 +564,7 @@ Coupling summary:
 - **Settle window**: `--settle-ms` prevents a race where the destination app reads the clipboard before the injected paste completes. Larger values are safer for heavy editors; smaller values make the tool feel snappier.
 - **Self-test linger**: `--linger-ms` buffers the exit after the last send so observers (and consoles) get a chance to flush output.
 - **Spy polling granularity**: the spy loop caps its `recv_timeout` at 200 ms, which bounds reactivity against CPU idle. When `--spy-ms` is unset, the artificial 3600 s timeout keeps the loop alive indefinitely.
-
-[No sources needed since this section provides general guidance]
+- **Pause watchdog cost**: the mute-watchdog polls `OpenProcess` once per second (`WATCHDOG_STEP_MS = 1000`), which is negligible load but guarantees the pause is cleared promptly if the settings window is killed.
 
 ## Troubleshooting Guide
 
@@ -550,17 +573,17 @@ Coupling summary:
 | Symptom | Cause | Resolution |
 |---|---|---|
 | `switch: незнакомый аргумент "--foo"` (plus usage) | Unknown flag passed. Note the token is printed verbatim. | Confirm spelling and that dashes do not matter for parsing. |
-| `switch: --signal требует значение` | Missing the required value for `--signal`. | Add a name: `reload` or `takeover`. |
+| `switch: --signal требует значение` | Missing the required value for `--signal`. | Add a name: `reload`, `takeover`, `pause`, or `resume`. |
 | `switch: <name> требует значение` | A flag that expects a value received none. | Supply the required value (all flags except booleans require one). |
 | `switch: несовместимые комбинации...` | Conflicting flags combined. | Remove the conflicting flag; see the mutual-exclusion table above. |
+| `switch: --pause работает только у слушателя` | `--pause` combined with a non-listener mode. | Run only a listener with `--pause`; it cannot combine with `--send`, `--selftest`, `--set-hotkey`, `--spy-keys`, or `--signal`. |
 | `switch: сигналы работающему слушателю пока умеет отправлять только Windows` | `--signal` run on Linux/macOS. | Restart the listener on the target platform instead; or accept that in-process reload must be manual. |
 | `второй экземпляр не запускаем: ...` | Another listener already holds the instance mutex. | Close the existing listener or run a mode that deliberately shares (`--send`, `--spy-keys`, `--set-hotkey`). |
 | `нет ни одного правила: задайте hotkey или double_hotkey в конфиге` | Listener started with no rules. | Set `hotkey`/`double_hotkey` first using `--set-hotkey`/`--set-double-hotkey`. |
 | `самопроверка молчала бы и выглядела как сломанный хоткей` | `ignore_injected` blocking its own injection. | This is expected; `--selftest` forces `ignore_injected` off automatically. |
 | No output from `--send` | No listener is running to receive the injected event. | Start `switch.exe` (the listener) separately, or use `--selftest`. |
 | `перекодировка не удалась: буфер обмена на этой платформе ещё не подключён` | Non-Windows target. | Run on Windows, where clipboard APIs are wired. |
-| `симуляция Ctrl+C/Ctrl+V на этой платформе недоступна` | Non-Windows target for the recode pipeline. | Same as above. |
-| `поток наблюдателя завершился паникой` | Spy-thread panic inside `listen()`. | Re-run; inspect the surrounding journal lines. |
+| `сигнал reload отправлен слушателю (pid 1234)`, but `std::process::id()` prints something else | `pid {}` is intentionally the **listener's** pid, reported by `ipc::post`, which derives it via `GetWindowThreadProcessId`. The two processes differ by design. | This is correct behaviour. Match the `pid {}` in `--signal` output against the corresponding `ipc: пришёл сигнал ... от pid N` line in the journal rather than against your own process id. |
 
 ### Verification Checklist
 
@@ -569,14 +592,14 @@ Coupling summary:
 3. Use `switch --help` to confirm every accepted flag form.
 4. For intercept verification, start a listener, then run `switch --spy-keys` (optionally `--spy-ms 5000`) and compare whether keys appear; absence proves hiding works.
 5. For functional verification, use `switch --selftest "" --count 3 --gap-ms 100 --hold-ms 60 --linger-ms 500`.
+6. To confirm an in-place reload, run `switch --signal reload` and look for both `сигнал reload отправлен слушателю (pid …)` on stdout and the matching `ipc: пришёл сигнал Reload от pid …` line in the journal of the receiving listener.
 
 **Section sources**
-- [main.rs:128-136](file://crates/app/src/main.rs#L128-L136)
-- [main.rs:270-295](file://crates/app/src/main.rs#L270-L295)
-- [main.rs:340-352](file://crates/app/src/main.rs#L340-L352)
-- [main.rs:360-378](file://crates/app/src/main.rs#L360-L378)
-- [main.rs:1030-1140](file://crates/app/src/main.rs#L1030-L1140)
-- [main.rs:1200-1235](file://crates/app/src/main.rs#L1200-L1235)
+- [main.rs:178-184](file://crates/app/src/main.rs#L178-L184)
+- [main.rs:273-295](file://crates/app/src/main.rs#L273-L295)
+- [main.rs:345-356](file://crates/app/src/main.rs#L345-L356)
+- [main.rs:1450-1505](file://crates/app/src/main.rs#L1450-L1505)
+- [main.rs:1513-1545](file://crates/app/src/main.rs#L1513-L1545)
 
 ## Conclusion
 
@@ -584,8 +607,6 @@ The `switch` CLI is a small, deliberate control surface built around `Options`, 
 
 - **Explicit short-circuits**: every single-purpose mode (help, print-config, print-log, signal, init) returns early, preventing accidental overlap with the heavy listener/injection path.
 - **Normalized flag names**: `flag_key()` makes dashes, casing, and underscores interchangeable, reducing friction for users while preserving the original token in error messages.
-- **Separation of injection and listening**: `--send` talks to an existing listener and needs no rules; `--selftest` becomes its own listener and temporarily disables `ignore_injected`; `--set-hotkey` and `--set-double-hotkey` record to disk and notify the running listener to reload.
+- **Separation of injection and listening**: `--send` talks to an existing listener and needs no rules; `--selftest` becomes its own listener and temporarily disables `ignore_injected`; `--set-hotkey` and `--set-double-hotkey` record to disk and notify the running listener to reload; `--signal` dispatches to an external listener without owning either role.
 
-Flag interactions are enforced in two places: `parse_args()` validation blocks prevent contradictory combinations at parse time, and the `main()` early-return chain prevents meaningless combinations at runtime. Platform differences are concentrated in `#[cfg(windows)]` / `#[cfg(not(windows))]` guards, most visibly around `--signal` and the clipboard/recoding pipeline.
-
-[No sources needed since this section summarizes without analyzing specific files]
+Flag interactions are enforced in two places: `parse_args()` validation blocks prevent contradictory combinations at parse time, and the `main()` early-return chain prevents meaningless combinations at runtime. Platform differences are concentrated in `#[cfg(windows)]` / `#[cfg(not(windows))]` guards, most visibly around `--signal` and the clipboard/recoding pipeline. The addition of `--signal pause` / `--signal resume` and the internal `--pause <pid>` flag lets the settings window temporarily suspend recode processing so that `Ctrl+C`/`Ctrl+V`/arrow combinations used for recording and selection do not leak into the editor under focus.

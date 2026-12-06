@@ -70,6 +70,7 @@ graph TB
 - **`rows()` iterator** — joins all three tables for traversal.
 - **`table()` lazy cache** — builds an in-memory bidirectional `HashMap<char, char>` once per process lifetime using `OnceLock`.
 - **`recode(text)`** — character-by-character replacement into a new `String`.
+- **`recode_smart(text)`** — same table, but when the text mixes Cyrillic and Latin it rewrites only the Latin side and leaves Cyrillic words alone; with a single alphabet in the text it is exactly `recode`.
 - **`skipped()`** — enumerates pairs where neither side is Cyrillic; these are ambiguous mappings excluded by design and asserted by tests.
 - **`is_cyrillic(c)`** — predicate used throughout to decide whether a pair is safe to index.
 
@@ -187,9 +188,10 @@ The `skipped()` helper exists for documentation and testing rather than as a run
 ### Interaction with the clipboard pipeline
 `recode.rs` has **no direct dependency on the Win32 clipboard**. It is consumed purely through the cross-platform trait pipeline defined in `crates/core/src/clipboard.rs`:
 
-1. `clipboard::recode_selection` performs the full cycle: peek buffer → snapshot → trigger copy → wait for change → call `recode(&copied)` → if nothing changed return `NothingToRecode` → write transformed text → paste → re-select → settle → restore snapshot.
-2. `recode_selection` imports `crate::recode::recode` directly, calls it exactly once on the copied selection, and compares the result byte-for-byte with the original. If identical, it abandons the operation early.
-3. When different, it replaces the clipboard text with the transformed string, simulates `Ctrl+V`, reselects the inserted range, waits the configured settle duration, and restores the snapshot taken at step 1.
+1. `clipboard::recode_selection(clipboard, keys, settle, word_fallback, smart)` performs the full cycle: peek buffer → snapshot → trigger copy → wait for change → (optionally expand the selection word by word) → call `recode`/`recode_smart` on the copied text → if nothing changed return `NothingToRecode` → write transformed text → paste → settle → restore snapshot.
+2. Direction is chosen once per call. With `smart` off, the pipeline imports `crate::recode::recode` and calls it on whatever was copied. With `smart` on, it calls `recode_smart`, which detects a mixed-script selection and repairs only the Latin runs — plain `recode` would turn an already-correct "моя" into "bdf" and make the text worse.
+3. With `smart` on there is also an expansion loop: if the first copy came back without whitespace, `keys.select_word()` (the right-hand `RCtrl+RShift+Left` chord) is tapped and the clipboard is polled again, up to `MAX_EXPAND` = 10 times. The loop stops on the first space, on a copy that did not grow (the caret is at the start of the line), or on a copy containing a newline — the last case returns `Outcome::CrossedLine` and pastes nothing, because inserting would push a line break where the person had none. When a tap brings no new copy at all, the text collected from the previous tap is still used, so the word that was captured first gets recoded instead of losing the whole trigger.
+4. When the recoded text differs, the pipeline replaces the clipboard content with it, simulates `Ctrl+V`, waits the configured settle duration, and restores the snapshot taken at step 1. The selection itself is not re-created after the paste: the next hotkey press re-expands what the person has typed with the same chord.
 
 The module never writes to, locks, or owns clipboard memory — that remains the responsibility of the platform-layer `Clipboard` implementation. This keeps the mapping logic testable with a fake implementation that records calls.
 
@@ -201,40 +203,46 @@ sequenceDiagram
     participant Map as "recode table/cache"
     participant HK as "Hotkeys"
 
-    Client->>Pipe: recode_selection(clipboard, hotkeys, settle, word_fallback)
+    Client->>Pipe: recode_selection(clipboard, hotkeys, settle, word_fallback, smart)
     Pipe->>CB: peek()
     Pipe->>CB: snapshot()
     Pipe->>HK: copy()
     HK-->>Pipe: Ok
     Pipe->>CB: wait_change(before)
     CB-->>Pipe: Peek{text}
-    Pipe->>Map: recode(&copied)
+    loop smart mode: no space, text grows, taps below MAX_EXPAND
+        Pipe->>HK: select_word()
+        Pipe->>CB: wait_change(text)
+        CB-->>Pipe: Peek{text}
+    end
+    Pipe->>Map: recode(&copied) или recode_smart(&copied)
     Map-->>Pipe: recoded String
-    alt nothing changed
+    alt taps reached another line (copy contains a newline)
+        Pipe-->>Client: CrossedLine(text)
+    else nothing changed
         Pipe-->>Client: NothingToRecode
     else changed
         Pipe->>CB: set_text(recoded)
         Pipe->>HK: paste()
-        Pipe->>HK: select_back(caret_steps(&recoded))
         Pipe->>CB: restore()
         Pipe-->>Client: Done{from, to}
     end
 ```
 
 **Diagram sources**
-- [clipboard.rs:237-296](file://crates/core/src/clipboard.rs#L237-L296)
+- [clipboard.rs:207-336](file://crates/core/src/clipboard.rs#L207-L336)
 - [recode.rs:113-145](file://crates/core/src/recode.rs#L113-L145)
 
 **Section sources**
 - [clipboard.rs:1-18](file://crates/core/src/clipboard.rs#L1-L18)
-- [clipboard.rs:237-296](file://crates/core/src/clipboard.rs#L237-L296)
+- [clipboard.rs:207-336](file://crates/core/src/clipboard.rs#L207-L336)
 
 ### Single-shot translate-and-paste action path
 Within this repository snapshot the translate-and-paste sequence is centralized in `clipboard::recode_selection`, which performs the complete single-shot flow of copying, transforming via `recode`, pasting, and restoring. Other action machinery in `action.rs` handles program spawning and environment forwarding for generic actions, but there is no distinct `translate_and_paste` action handler in the analyzed files; the mapping layer itself remains agnostic and offers only `recode` and `skipped`. Any future single-shot translate-and-paste entry point should follow the same discipline: call `recode`, compare results, write transformed text, simulate paste, and never touch clipboard internals directly from `recode.rs`.
 
 **Section sources**
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
-- [clipboard.rs:237-296](file://crates/core/src/clipboard.rs#L237-L296)
+- [clipboard.rs:207-336](file://crates/core/src/clipboard.rs#L207-L336)
 
 ### Worked examples
 The module’s own tests cover representative behavior and serve as the authoritative reference for outcomes. The following summarize them conceptually.

@@ -292,24 +292,19 @@ flowchart TD
     Start(["Engine::on_key"]) --> InjectedCheck{"ignore_injected and event.injected?"}
     InjectedCheck -->|Yes| ReturnEmpty["Return empty Outcome"]
     InjectedCheck -->|No| StaleCheck{"Gap larger than STALE_GAP_MS?"}
-    StaleCheck -->|Yes| ResetState["Reset armed, episode and held state"]
+    StaleCheck -->|Yes| ResetState["Reset armed and held state"]
     StaleCheck -->|No| EnabledCheck{"enabled?"}
     EnabledCheck -->|No| CleanAndReturn["Reset and return empty Outcome"]
     EnabledCheck -->|Yes| DownCheck{"event.down?"}
     DownCheck -->|No| HandleUp["Clear held key and return consume if hidden"]
-    HandleUp --> EpisodeEnd{"Nothing held anymore?"}
-    EpisodeEnd -->|Yes| FireEpisode["Single rules fire with a<br/>whole unspoiled episode"]
-    FireEpisode --> End(["Return Outcome"])
-    EpisodeEnd -->|No| End
     DownCheck -->|Yes| AutoRepeat{"Already holding same key?"}
     AutoRepeat -->|Yes| ReturnConsume["Return previous consume value"]
     AutoRepeat -->|No| PushHeld["Push held key"]
-    PushHeld --> UpdateEpisode["Update single-rule episodes:<br/>stray key disqualifies,<br/>gathered group marks complete"]
-    UpdateEpisode --> InvalidateRules["Invalidate double rules not accepting stray key"]
-    InvalidateRules --> MatchRules["Evaluate armed double rules"]
-    MatchRules --> Complete{"Double rule completes now?"}
+    PushHeld --> InvalidateRules["Invalidate double rules not accepting stray key"]
+    InvalidateRules --> MatchRules["Evaluate completed and armed rules"]
+    MatchRules --> Complete{"Rule completes now?"}
     Complete -->|No| ArmDouble["Arm double state for next window"]
-    ArmDouble --> End
+    ArmDouble --> End(["Return partial Outcome"])
     Complete -->|Yes| DecideConsumed{"rule.consume?"}
     DecideConsumed --> SetHidden["Mark held key hidden"]
     SetHidden --> AddFire["Add Fire record"]
@@ -501,12 +496,13 @@ For beginners, the working mental model is simple: a keypress becomes a `KeyEven
 | Text remapping by VK tables | Implemented | `recode` using letter, digit, and OEM rows |
 | Ambiguous-punctuation skip list | Implemented | `skipped()` returns documented pairs |
 | Journal logging | Implemented | `Journal` with timestamped append and optional console mirror |
-| Tray toggle/takeover/quit | Planned in architecture | Declared tray module dependency and signal handling pattern |
-| Single-instance guard | Referenced by workspace documentation | Mutex-related Windows features included in Cargo workspace |
-| IPC signaling | Referenced by workspace structure | Signal branch and module present in `win` and `app` crates |
+| Tray toggle/takeover/quit | Implemented | `tray.rs`: left click pauses recoding, right-click menu with two hotkey items, three check items (layout by Caps, layout on recode, smart replacement) and "Выход"; quitting posts `WM_QUIT` to the tray thread |
+| Single-instance guard | Implemented | `instance.rs` mutex `Local\QEX.Switch.listener`; `acquire_listener()` waits for the owner, then terminates it (measured: 51 ms polite, 2 015 ms forced) |
+| IPC signaling | Implemented | `ipc.rs` message-only window `QEX.Switch.listener` and `RegisterWindowMessageW` signals `Reload`/`Takeover`/`Pause`/`Resume`, sender pid in `lParam`, `ipc::owner()` resolves the current holder |
 | Arbitrary action spawning | Implemented | `Action`, `ResolvedAction`, `describe`, and `run` |
 | Configuration via JSON | Implemented | `Config`, `locate`, `load`, relative path resolution |
 | Layout-invariant behavior | Implemented | Virtual-Key tables do not check active layout |
+| Smart replacement of mixed text | Implemented | `smart_replace` (default on) plus tray checkbox; `recode_smart` repairs only Latin runs next to Cyrillic, `recode_selection` expands the selection word by word (right `RCtrl+RShift+Left`, up to `MAX_EXPAND` = 10) and refuses to paste across a newline |
 
 ### High-Level Event Path Diagram
 

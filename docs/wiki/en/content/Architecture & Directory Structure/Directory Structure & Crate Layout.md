@@ -443,11 +443,11 @@ graph LR
 
 Common build/launch issues and their causes, drawn from the actual configuration:
 
-1. **"Binary switch.exe not found"** — `switch.bat` cannot locate `app\switch.exe`, `target\release\switch.exe`, or `target\debug\switch.exe`. Resolve by running `cargo build --workspace --release` (or `--profile dev` implicitly via `cargo build`). The script then queries `--print-config` and `--print-log` to avoid hardcoding paths.
+1. **"Binary switch.exe not found"** — `switch.bat` cannot locate `app\switch.exe`, `target\release\switch.exe`, or `target\debug\switch.exe`. Resolve by running `cargo build --release` (or plain `cargo build` for the debug profile). Building the whole workspace with one `--workspace` invocation is not a fix: it unifies the `windows` crate features and produces a `switch.exe` that dies in the loader with `0xC0000139`. The script then queries `--print-config` and `--print-log` to avoid hardcoding paths.
 
 2. **"Program did not return config path"** — `--print-config` returned nothing. This usually means the built binary could not initialize stdio; confirm the binary actually ran (check if a new process appears) and that `prepare_stdio()` succeeded.
 
-3. **Hotkey not reaching applications** — the `consume` flag controls whether the event is hidden from apps; in practice only the double rule hides presses, while a single rule fires on release and never hides its strokes. Use `--consume` to force hiding even when the config says otherwise, or inspect the journal path from `--print-log`.
+3. **Hotkey not reaching applications** — the `consume` flag controls whether the event is hidden from apps. Use `--consume` to force hiding even when the config says otherwise, or inspect the journal path from `--print-log`.
 
 4. **Stub debug action not logging** — pass `--log <path>` to `stub.exe`; it opens the file with `create(true)`/`append(true)`/`truncate(false)`. If the path is invalid, errors are printed to stderr.
 

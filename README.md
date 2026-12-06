@@ -95,11 +95,11 @@
 
 ## Документация (Repo Wiki)
 
-Кроме этого README, проект документирован выгрузкой Qoder Repo Wiki — 35 страниц в двух локалях:
+Кроме этого README, проект документирован выгрузкой Qoder Repo Wiki — 39 страниц в двух локалях:
 `docs/wiki/en/content` (оригинал) и `docs/wiki/ru/content` (русский перевод). Дерево файлов
 зеркальное: путь страницы совпадает, отличается только каталог локали. Начать стоит с
-[Project Overview](docs/wiki/en/content/Project%20Overview.md) /
-[обзора на русском](docs/wiki/ru/content/Project%20Overview.md), далее —
+[Project Overview](docs/wiki/en/content/Project%20Overview/Project%20Overview.md) /
+[обзора на русском](docs/wiki/ru/content/Project%20Overview/Project%20Overview.md), далее —
 [Getting Started & Developer Setup](docs/wiki/en/content/Getting%20Started%20%26%20Developer%20Setup.md) /
 [сборка и первый прогон](docs/wiki/ru/content/Getting%20Started%20%26%20Developer%20Setup.md) и
 [Operations, Debugging & Known Limitations](docs/wiki/en/content/Operations%2C%20Debugging%20%26%20Known%20Limitations.md) /
@@ -109,13 +109,13 @@
 
 | Раздел | Страниц | О чём | Ссылки |
 | --- | ---: | --- | --- |
-| Project Overview | 1 | постановка задачи и модель «событие → `KeyEvent` → `Engine` → `Fire`» | [EN](docs/wiki/en/content/Project%20Overview.md) · [RU](docs/wiki/ru/content/Project%20Overview.md) |
+| Project Overview | 2 | постановка задачи и модель «событие → `KeyEvent` → `Engine` → `Fire`», отдельно — конвейер сборки сайта и документации | [EN](docs/wiki/en/content/Project%20Overview/Project%20Overview.md) · [RU](docs/wiki/ru/content/Project%20Overview/Project%20Overview.md) |
 | Getting Started & Developer Setup | 1 | сборка, запуск, первый прогон | [EN](docs/wiki/en/content/Getting%20Started%20%26%20Developer%20Setup.md) · [RU](docs/wiki/ru/content/Getting%20Started%20%26%20Developer%20Setup.md) |
 | Operations, Debugging & Known Limitations | 1 | журнал, отладка, известные ограничения | [EN](docs/wiki/en/content/Operations%2C%20Debugging%20%26%20Known%20Limitations.md) · [RU](docs/wiki/ru/content/Operations%2C%20Debugging%20%26%20Known%20Limitations.md) |
 | Architecture & Directory Structure | 5 | слои, структура workspace, абстракция `InputBackend`, состав Windows-слоя, приложение и рекордер | [EN](docs/wiki/en/content/Architecture%20%26%20Directory%20Structure/Architecture%20%26%20Directory%20Structure.md) · [RU](docs/wiki/ru/content/Architecture%20%26%20Directory%20Structure/Architecture%20%26%20Directory%20Structure.md) |
 | Core Engine Reference | 9 | конфиг, спецификация клавиш и её разбор, движок правил, таблицы перекодировки, журнал, запуск действия, публичный API ядра | [EN](docs/wiki/en/content/Core%20Engine%20Reference/Core%20Engine%20Reference.md) · [RU](docs/wiki/ru/content/Core%20Engine%20Reference/Core%20Engine%20Reference.md) |
 | Windows Backend Reference | 12 | хук и инъекции, буфер обмена и полный снимок, фокус и окна, консоль и стандартные потоки, мьютекс экземпляра и IPC | [EN](docs/wiki/en/content/Windows%20Backend%20Reference/Windows%20Backend%20Reference.md) · [RU](docs/wiki/ru/content/Windows%20Backend%20Reference/Windows%20Backend%20Reference.md) |
-| Application Binary & Tooling | 6 | `switch.exe`, интерактивная запись хоткея, трей, `switch.bat`, `stub.exe`, справочник ключей CLI | [EN](docs/wiki/en/content/Application%20Binary%20%26%20Tooling/Application%20Binary%20%26%20Tooling.md) · [RU](docs/wiki/ru/content/Application%20Binary%20%26%20Tooling/Application%20Binary%20%26%20Tooling.md) |
+| Application Binary & Tooling | 9 | `switch.exe`, интерактивная запись хоткея, трей, `switch.bat`, `stub.exe`, справочник ключей CLI, окно настройки на Tauri, MSI-установщик и версии в ресурсах exe | [EN](docs/wiki/en/content/Application%20Binary%20%26%20Tooling/Application%20Binary%20%26%20Tooling.md) · [RU](docs/wiki/ru/content/Application%20Binary%20%26%20Tooling/Application%20Binary%20%26%20Tooling.md) |
 
 Страницы читаются и на GitHub, и в редакторе: обычный Markdown со схемами mermaid, а ссылки вида
 `file://…` внутри них указывают на файлы репозитория. В переводе структура страницы совпадает с

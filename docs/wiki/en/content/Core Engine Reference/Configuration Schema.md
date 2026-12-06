@@ -104,17 +104,22 @@ Because `program` is accepted as a plain string rather than a `PathBuf`, the res
 | `hotkey` | `String` | `"ctrl+shift"` | Primary key combination. Empty string disables it. A comma-separated modifier + key spec such as `lctrl+lshift` or just `shift`. |
 | `double_hotkey` | `String` | `"shift"` | Secondary combo: two presses of the same physical key within `double_press_window_ms`. Empty string disables it. |
 | `double_press_window_ms` | `u64` | `350` | Time window (milliseconds) between two presses of the same key to count as a double press. A value of `0` together with a non-empty `double_hotkey` emits a warning. |
-| `consume_hotkey` | `bool` | `true` | When `true`, the matched keystroke is hidden from applications: the hook injects its own keystroke and suppresses the original press/release pairs. This works for the double rule only: a single rule decides on release, when the keys have already reached applications and cannot be retroactively hidden. Defaults to `true` because the hotkey belongs to Switch. Set to `false` (or override via CLI) only for debugging to verify that the event reaches applications. |
+| `consume_hotkey` | `bool` | `true` | When `true`, the matched keystroke is hidden from applications: the hook injects its own keystroke and suppresses the original press/release pairs. Defaults to `true` because the hotkey belongs to Switch. Set to `false` (or override via CLI) only for debugging to verify that the event reaches applications. |
 | `ignore_injected` | `bool` | `true` | When `true`, synthetic events whose `injected` flag is set are discarded before any rule evaluation, preventing the program's own `SendInput`/hooked injections from re-triggering rules. |
 | `log_file` | `String` | `"switch.log"` | Path of the log file. If relative, it is interpreted relative to the directory containing the config file. |
 | `action` | `Action` | spawns `stub.exe --log stub.log` | Command executed on a normal (single) rule match. |
 | `double_action` | `Option<Action>` | `Some(Action { program: "stub.exe", args: ["--log", "stub.log"], env: {} })` | Command executed on a double press. `None` means reuse `action`; `Some` lets you redirect the double press elsewhere. |
+| `log_max_bytes` | `u64` | `1048576` (`journal::DEFAULT_MAX_BYTES`) | Size cap of one journal file in bytes. When exceeded, the current file moves to `<name>.1` and logging restarts from an empty file, so at most two journal files exist. `0` disables the cap — used for long debugging runs and measurements. |
+| `caps_switches_layout` | `bool` | `false` | Tray checkbox "Change layout with Caps": a short Caps Lock tap switches the keyboard layout, a long press keeps the normal Caps Lock behaviour. Off by default, because a person expects the key to do what is printed on it; it is turned on only deliberately. |
+| `caps_hold_ms` | `u64` | `400` (`DEFAULT_CAPS_HOLD_MS`) | Boundary between "tapped" and "held" for the rule above. Shorter than this is a layout switch, longer is an ordinary Caps Lock toggle. |
+| `recode_switches_layout` | `bool` | `true` | Tray checkbox "Change layout while recoding". When off, the recode pipeline changes only the characters in the clipboard instead of emulating the system layout switcher. On by default, matching Punto Switcher. |
+| `smart_replace` | `bool` | `true` | Tray checkbox "Smart replacement". When on, the recode pipeline (a) expands the selection word by word with the right-hand `RCtrl+RShift+Left` tap until a space or the start of the line appears, instead of taking a single word, and (b) rewrites only Latin runs that sit next to Cyrillic, so a correctly typed "моя" stays "моя" while "k.,jdm" becomes "любовь". When off the pipeline makes one pass over the selection or the last word, i.e. classic Punto Switcher behaviour. |
 
 Note that `hotkey` and `double_hotkey` are stored as *raw strings*; validation happens at deserialization time and again in `validate()`, which detects shared keys between the two rules.
 
 **Section sources**
-- [config.rs:27-52](file://crates/core/src/config.rs#L27-L52)
-- [config.rs:54-75](file://crates/core/src/config.rs#L54-L75)
+- [config.rs:40-94](file://crates/core/src/config.rs#L40-L94)
+- [config.rs:96-124](file://crates/core/src/config.rs#L96-L124)
 
 ### The `LoadedConfig` Struct
 
@@ -258,7 +263,7 @@ The relationship is therefore: `config.json` → `log_file` → `log_path()` →
 
 ### Complete `config.json` Examples
 
-All eight top-level keys are illustrated below. The defaults are printed when `--init` requests creation.
+All thirteen top-level keys are illustrated below. The defaults are printed when `--init` requests creation.
 
 ```json
 {
@@ -280,7 +285,12 @@ All eight top-level keys are illustrated below. The defaults are printed when `-
     "program": "stub.exe",
     "args": ["--log", "stub_double.log"],
     "env": {}
-  }
+  },
+  "log_max_bytes": 1048576,
+  "caps_switches_layout": false,
+  "caps_hold_ms": 400,
+  "recode_switches_layout": true,
+  "smart_replace": true
 }
 ```
 
@@ -431,7 +441,7 @@ Common problems surfaced by the configuration system and how to address them:
 | `hotkey:` / `double_hotkey:` error wrapping `SpecError` | Malformed modifier/key spec | Check for extra characters or wrong separators; the inner `SpecError` identifies the position. |
 | Conflicting double press behaviour | Shared keys between `hotkey` and `double_hotkey` | Change `double_hotkey` to a key not present in `hotkey`. |
 | Double press never fires | `double_press_window_ms == 0` or too small | Raise it above `0`; the default is `350`. |
-| Application does not see the keystroke | `consume_hotkey: true` on the double rule (a single rule never hides presses) | Temporarily set to `false` (or use the CLI `--consume` override) to confirm the hook intercepts it. |
+| Application does not see the keystroke | `consume_hotkey: true` | Temporarily set to `false` (or use the CLI `--consume` override) to confirm the hook intercepts it. |
 | Keystrokes trigger rules recursively | `ignore_injected: false` | Re-enable it so synthetic events from the hook are discarded. |
 | Log file not written | `log_file` points somewhere unwritable or `Journal::open` failed | Check permissions; `journal.file_failed()` indicates the handle is absent. |
 | `--print-config` or `--print-log` returns nothing | `config.json` not found in any expected location | Run `--init` first, which creates a default at the app-directory path. |

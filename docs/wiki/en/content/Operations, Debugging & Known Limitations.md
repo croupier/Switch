@@ -195,10 +195,10 @@ flowchart TD
     KeepState --> SetLast
     SetLast --> Enabled{"enabled?"}
     Enabled -->|No| ClearAndReturn["reset() + empty Outcome"]
-    Enabled -->|Up event| HandleUp["Handle release<br/>consume if hidden;<br/>single rules fire once<br/>nothing is held"]
+    Enabled -->|Up event| HandleUp["Handle release<br/>consume if hidden"]
     Enabled -->|Down event| PushHeld["Push held key"]
-    PushHeld --> EvaluateRules["Update single-rule episodes<br/>Evaluate double rules"]
-    EvaluateRules --> DecideConsume{"rule.consume?<br/>(double rule only)"}
+    PushHeld --> EvaluateRules["Evaluate rules / double press"]
+    EvaluateRules --> DecideConsume{"rule.consume?"}
     DecideConsume -->|Yes| MarkHidden["Mark held key hidden"]
     DecideConsume -->|No| FireOnly["Push fire only"]
     MarkHidden --> FireOnly
@@ -240,7 +240,6 @@ classDiagram
     class Engine {
         -Vec~Rule~ rules
         -Vec~Option~armed~ armed
-        -Vec~Episode~ episode
         -Vec~Held~ held
         -bool ignore_injected
         -Option~u64~ last_event_ms
@@ -340,14 +339,18 @@ Diagnostic steps:
 - [journal.rs:30-54](file://crates/core/src/journal.rs#L30-L54)
 - [main.rs:136-145](file://crates/app/src/main.rs#L136-L145)
 
-### Stale Listeners Require Manual Restart
+### A New Instance Displaces the Running One
 
-A previous listener continues holding hook subscriptions even after you start a new instance unintentionally. Two listeners cause every trigger to fire twice. The batch file mitigates this by terminating any existing `switch.exe` before relaunching, but outside the menu you may leave stale processes behind.
+A second `switch.exe` cannot share the hook: the listener name `Local\QEX.Switch.listener` is an inter-process mutex, and `acquire_listener()` treats a held name as "someone is already listening" and displaces them. It sends the `Takeover` signal through the message-only window of the same name, then polls the mutex every 50 ms for up to 2 s (40 attempts) while the old instance journals "ipc: вытеснение — выхожу" and exits on its own. If the owner is still there after the polite window, and the window still belongs to that same pid (`ipc::owner()` is re-checked so we never kill an unrelated process that grabbed the name meanwhile), `process::terminate(pid)` ends it, and the poll runs for another second.
+
+`switch.bat` additionally runs `taskkill /IM switch.exe /F` before launching, so through the menu the displacement path is rarely needed; it exists for a double click on the exe, for a second terminal, and for the settings window restarting the listener.
+
+The cost of the forced path is a ghost tray icon: `TerminateProcess` does not run `Shell_NotifyIconW(NIM_DELETE)`, so Windows keeps the old icon until the notification area is repainted.
 
 Diagnostic steps:
 
-1. Confirm only one listener is active by checking task manager for `switch.exe`.
-2. Use the menu item that kills and relaunches, or manually terminate the stale process.
+1. Confirm only one listener is active: `Get-Process switch` (or the journal line `takeover: pid {pid} вышел штатно, слушаю я` / `takeover: pid {pid} снят, имя свободно`).
+2. To hand the name over without launching anything, use `switch.exe --signal takeover` — the running instance removes its tray icon and exits.
 3. After replacement, re-run `--selftest` to verify the fresh instance owns the hook.
 
 **Section sources**
@@ -355,7 +358,7 @@ Diagnostic steps:
 
 ### Duplicate Triggers from Two Listeners
 
-Duplicate triggers are almost always caused by two running instances. Each instance installs its own hook and each receives every keystroke, so two listeners mean two executions of the same action. `switch.bat` avoids this by `taskkill`-ing previous instances before launching.
+Duplicate triggers mean two running instances, which since the takeover signal should only happen if an older build (without `acquire_listener`) is started next to a new one, or if two different mutex names are in play. Each instance installs its own hook and each receives every keystroke, so two listeners mean two executions of the same action. `switch.bat` avoids this by `taskkill`-ing previous instances before launching, and a current build displaces the owner of the listener name on its own.
 
 Operational recommendation: always launch through `switch.bat` unless you manage the process lifecycle yourself, and always verify a single PID is alive after relaunch.
 
@@ -389,13 +392,11 @@ Diagnosis:
 - [engine.rs:90-110](file://crates/core/src/engine.rs#L90-L110)
 - [config.rs:40-65](file://crates/core/src/config.rs#L40-L65)
 
-### `consume_hotkey` Hiding Both Down and Up Events (Double Rule Only)
+### `consume_hotkey` Hiding Both Down and Up Events
 
-When a double rule matches on a press and `rule.consume` is true, the engine marks the corresponding held key as hidden and sets `consume` on the `Outcome`. That flag propagates upward so both the original press and its matching release are suppressed. The documentation notes that hiding the release without hiding the press would leave applications believing a modifier is still depressed, producing inconsistent state.
+When a rule matches and `rule.consume` is true, the engine marks the corresponding held key as hidden and sets `consume` on the `Outcome`. That flag propagates upward so both the original press and its matching release are suppressed. The documentation notes that hiding the release without hiding the press would leave applications believing a modifier is still depressed, producing inconsistent state.
 
-A single-shot rule never hides presses at all: its decision arrives on release, when the keys have already reached applications and cannot be retroactively hidden. The listener and the journal honestly print `consume=нет (решение на отпускании)` for it.
-
-Operational consequence: enabling `consume_hotkey` makes the double rule's keystrokes transparent to target applications, including Punto. A single hotkey's keystrokes always reach applications, which is also handy for debugging interception behavior.
+Operational consequence: enabling `consume_hotkey` makes the hotkey completely transparent to target applications, including Punto. Disabling it reveals the physical keystrokes to applications, which is useful only for debugging interception behavior.
 
 **Section sources**
 - [engine.rs:150-190](file://crates/core/src/engine.rs#L150-L190)
