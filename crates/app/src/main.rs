@@ -19,7 +19,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 // Флаг перезапуска (сигнал Reload) — windows-овский, как и весь трей с приёмником сигналов.
 #[cfg(windows)]
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -57,17 +57,6 @@ static MUTED_PID: AtomicU32 = AtomicU32::new(0);
 #[cfg(windows)]
 static WATCHDOG: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> =
     std::sync::Mutex::new(None);
-
-/// Состояние Caps Lock, снятое в момент реального нажатия «вниз»: 0 — замера не было, 1 — выключен,
-/// 2 — включён.
-///
-/// Знать его больше негде. Короткое нажатие Caps мы прячем только на отпускании, а нажатие «вниз»
-/// уходит приложениям, и Windows успевает перевернуть toggle. Чтобы вернуть регистр в прежнее
-/// состояние, нужно сравнивать «до» и «после» — а «после» это и есть тот момент, когда мы уже всё
-/// решили. Процедура хука вызывается ДО того, как система обработает событие, поэтому замер
-/// снимается здесь, в потоке хука, а читается рабочим потоком.
-#[cfg(windows)]
-static CAPS_LATCH_AT_DOWN: AtomicU8 = AtomicU8::new(0);
 
 struct Options {
     config: Option<PathBuf>,
@@ -511,7 +500,7 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     // там, где программа исправно слушает. Выше специально пропущены режимы, которые рассчитаны
     // на соседство: --set-hotkey, --spy-keys и --send.
     //
-    // Переменная с подчёркиванием в начале — не «мусжок»: Guard должен жить до конца run(), а
+    // Переменная с подчёркиванием в начале — не «мусор»: Guard должен жить до конца run(), а
     // освободить имя раньше времени значит разрешить ещё один запуск.
     let _single_instance = switch_win::instance::acquire(switch_win::instance::LISTENER)
         .map_err(|reason| format!("второй экземпляр не запускаем: {reason}"))?;
@@ -669,23 +658,6 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     // Обработчик вызывается из потока хука, поэтому движок и отправка событий в рабочий поток
     // спрятаны за `Arc<Mutex<..>>`. Возвращаемое `Control` говорит хуку, что делать с нажатием.
     let handler: EventHandler = Arc::new(std::sync::Mutex::new(move |ev: KeyEvent| -> Control {
-        // Состояние Caps Lock ДО реакции системы на нажатие: рабочий поток по нему решает, гасить
-        // ли toggle после переключения. Снимается именно здесь, потому что позже «до» уже не
-        // восстановить (см. [`CAPS_LATCH_AT_DOWN`]).
-        //
-        // Синтетику не замеряем: собственный тап по Caps из `switch_by_caps_tap` — это и есть
-        // гашение, и оно не должно притворяться новым жестом человека.
-        if ev.down && !ev.injected && ev.key == switch_core::engine::CAPS_KEY {
-            #[cfg(windows)]
-            CAPS_LATCH_AT_DOWN.store(
-                if switch_win::layout::caps_lock_latched() {
-                    2
-                } else {
-                    1
-                },
-                Ordering::SeqCst,
-            );
-        }
         let mut guard = match engine.lock() {
             Ok(guard) => guard,
             // Если замок «отравлен» паникой другого потока, правильнее пустить клавишу дальше,
@@ -696,12 +668,19 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         // Освобождаем замок до запуска действия: `deliver` работает в своём потоке и тоже
         // пишет в журнал.
         drop(guard);
+        // Долгое нажатие Caps: движок спрятал нажатие, поэтому Windows toggle не включила, и включать
+        // его должен рабочий поток. Отдельно от `fires`, потому что ниже есть досрочный `return`
+        // (гейт консоли), а у этого хода с гейтом ничего не связано: Caps в консоли не убивает
+        // процесс, в отличие от нашего синтетического Ctrl+C.
+        if out.caps == Some(switch_core::engine::CapsPress::Hold) {
+            let _ = tx.send(Task::LatchCaps);
+        }
         for fire in out.fires {
             if fire.kind == RuleKind::CapsLayout {
                 // Переключение по Caps идёт мимо гейта консоли: гейт поставлен из-за нашего
                 // синтетического Ctrl+C, который в консоли убивает процесс, а раскладку менять
                 // нечем — клавиши в окно мы при этом не несём.
-                let _ = tx.send(Task::Caps(fire, caps_needs_restore()));
+                let _ = tx.send(Task::Caps(fire));
                 continue;
             }
             // Гейт шага 0. Срабатывание случилось, но фокус может быть у консоли, где Ctrl+C
@@ -759,7 +738,8 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
                     worker_settle,
                     worker_switch_layout,
                 ),
-                Task::Caps(fire, restore) => deliver_caps(&worker_journal, fire, restore),
+                Task::Caps(fire) => deliver_caps(&worker_journal, fire),
+                Task::LatchCaps => deliver_latch(&worker_journal),
                 Task::Skipped(reason) => {
                     worker_journal.line(&format!("gate: пропуск срабатывания — {reason}"));
                     println!("пропуск: {reason} — действие не запускаем, клавиши ушли в окно");
@@ -773,15 +753,17 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
 }
 
 /// Что рабочий поток должен сделать со срабатыванием: перекодировать, переключить раскладку по
-/// Caps или объяснить отказ.
+/// Caps, включить Caps Lock после долгого нажатия или объяснить отказ.
 ///
 /// Причина уезжает из потока хука вместе с задачей намеренно: журнал пишет в файл и зеркалит в
 /// консоль, а низкоуровневый хук обязан возвращаться быстро, иначе Windows снимает его по таймауту.
 enum Task {
     Deliver(Fire),
-    /// Короткий тап по Caps Lock: переключить раскладку. Второй флаг — нужно ли вернуть Caps Lock
-    /// в прежнее состояние (решение принимает поток хука, потому что он помнит момент ДО нажатия).
-    Caps(Fire, bool),
+    /// Короткий тап по Caps Lock: переключить раскладку системной комбинацией.
+    Caps(Fire),
+    /// Долгое нажатие Caps Lock: включить toggle самим. Хук спрятал нажатие, поэтому система его не
+    /// перевернула, и без нас Caps Lock так и останется выключенным.
+    LatchCaps,
     Skipped(String),
 }
 
@@ -877,26 +859,36 @@ fn deliver(
     }
 }
 
-/// Короткий тап по Caps Lock: переключить раскладку системной комбинацией и, если просит поток
-/// хука, вернуть Caps Lock в прежнее состояние.
+/// Короткий тап по Caps Lock: переключить раскладку системной комбинацией.
 ///
 /// Ни перекодировки, ни внешнего действия здесь нет принципиально: человек просил сменить язык, а
 /// не трогать выделение. Поэтому срабатывание идёт отдельной задачей, а не через [`deliver`].
-fn deliver_caps(journal: &Journal, fire: Fire, restore_latch: bool) {
+fn deliver_caps(journal: &Journal, fire: Fire) {
     journal.line(&format!(
         "fired: rule={} spec={}",
         fire.kind.as_str(),
         fire.spec
     ));
     #[cfg(windows)]
-    let note = switch_win::layout::switch_by_caps_tap(restore_latch);
+    let note = switch_win::layout::switch_by_caps_tap();
     #[cfg(not(windows))]
-    let note = {
-        let _ = restore_latch;
-        String::from("на этой платформе переключение по Caps ещё не подключено")
-    };
+    let note = String::from("на этой платформе переключение по Caps ещё не подключено");
     journal.line(&format!("caps: {note}"));
     println!("раскладка по Caps: {note}");
+}
+
+/// Долгое нажатие Caps: включить Caps Lock синтетическим тапом.
+///
+/// Тап нужен именно от нас, потому что нажатие человек реально делал, но хук его спрятал — иначе
+/// гашение включившегося регистра превращалось бы в гонку с устаревшим чтением состояния (см.
+/// `switch_win::layout::latch_caps`).
+fn deliver_latch(journal: &Journal) {
+    #[cfg(windows)]
+    let note = switch_win::layout::latch_caps();
+    #[cfg(not(windows))]
+    let note = String::from("на этой платформе включение Caps Lock ещё не подключено");
+    journal.line(&format!("caps: {note}"));
+    println!("Caps Lock: {note}");
 }
 
 /// Сменить раскладку после удачной перекодировки — тем же переключателем, который настроен в
@@ -907,23 +899,6 @@ fn switch_recode_layout(journal: &Journal) {
     #[cfg(not(windows))]
     let note = String::from("на этой платформе переключение раскладки ещё не подключено");
     journal.line(&format!("layout: {note}"));
-}
-
-/// Нужен ли обратный тап Caps после короткого переключения: сравнивает состояние toggle, снятое в
-/// момент реального нажатия «вниз», с текущим.
-///
-/// Замера не было (`0`) — не гасим ничего: молча отправлять синтетику хуже, чем оставить регистр
-/// как есть. Состояние после замера обнуляем, чтобы следующий тап не наследовал старый замер.
-fn caps_needs_restore() -> bool {
-    #[cfg(windows)]
-    {
-        let before = CAPS_LATCH_AT_DOWN.swap(0, Ordering::SeqCst);
-        before != 0 && (before == 2) != switch_win::layout::caps_lock_latched()
-    }
-    #[cfg(not(windows))]
-    {
-        false
-    }
 }
 
 /// Страховка чистых рук перед синтетическим Ctrl+C: дождаться отпускания клавиш срабатывания и

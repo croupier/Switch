@@ -22,8 +22,8 @@ use std::time::Duration;
 
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, GetKeyboardLayout, GetKeyboardLayoutList, INPUT, INPUT_0, INPUT_KEYBOARD,
-    KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC,
+    GetKeyboardLayout, GetKeyboardLayoutList, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS,
+    KEYBDINPUT, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC,
     MapVirtualKeyW, SendInput, VIRTUAL_KEY,
 };
 use windows::core::PCWSTR;
@@ -185,51 +185,45 @@ pub fn switch_layout() -> String {
     switch_layout_with(&toggle_chord())
 }
 
-/// Реакция на короткий тап по Caps Lock: переключить раскладку системной комбинацией и убрать
-/// побочный эффект самого тапа — перевернувшийся Caps Lock.
+/// Реакция на короткий тап по Caps Lock: переключить раскладку системной комбинацией.
 ///
-/// Побочный эффект принципиален: нажатие «вниз» мы не прячем (иначе приложение осталось бы с
-/// незакрытым модификатором), а Windows включает toggle именно по нему. Поэтому хук говорит, нужно
-/// ли гашение (`restore_latch` он решает по замеру состояния Caps до и после реального нажатия), и
-/// только тогда мы отправляем синтетический тап по Caps.
+/// Гасить включившийся toggle больше нечем и незачем: нажатие «вниз» прячет хук
+/// (`CapsPress::Switch` в `crates/core/src/engine.rs`), а Windows переворачивает toggle именно по
+/// нажатию. Прежняя схема «отдать нажатие, потом отменить» измерялась в живую и не работала:
+/// журнал 2026-12-06 (22:16–22:18) на каждом тапе печатал «гасим toggle: был включён, стало
+/// включён», то есть решение строилось на устаревшем чтении состояния (см. [`latch_caps`]).
 ///
-/// Строка возвращается всегда и обязательно с состоянием Caps до и после гашения: какой из двух
-/// миров у нас на самом деле (toggle переворачивается по нажатию или по отпусканию) живьём не
-/// известно, и журнал должен позволять это прочитать, а не верить комментарию.
-///
-/// Отдельный случай — переключателем в Windows назначена сама Caps (`Toggle\Hotkey = 4`). Тогда
-/// тап уже переключил раскладку силами системы, и второй раз переключаться нельзя: отменили бы
-/// ровно то переключение, которого человек и добивался.
-pub fn switch_by_caps_tap(restore_latch: bool) -> String {
+/// Отдельный случай — переключателем в Windows назначена сама Caps (`Toggle\Hotkey = 4`). Штатное
+/// переключение происходит по нажатию, которое мы как раз спрятали, поэтому тапаем Caps сами:
+/// система сменит раскладку и включит toggle — ровно как без нас.
+pub fn switch_by_caps_tap() -> String {
     let toggle = toggle_chord();
     if toggle.chord.as_slice() == [VK_CAPITAL] {
         return format!(
-            "{}: переключателем назначена сама Caps — раскладку сменила система, гасить нечего",
-            toggle.note
+            "{}: переключателем назначена сама Caps — жмём её синтетически ({})",
+            toggle.note,
+            tap_caps()
         );
     }
-    let mut line = switch_layout_with(&toggle);
-    let now = caps_lock_latched();
-    if restore_latch {
-        let words = ["выключен", "включён"];
-        press_chord(&[VK_CAPITAL]);
-        let after = caps_lock_latched();
-        line.push_str(&format!(
-            "; гасим toggle: был {before}, стало {after}",
-            before = words[now as usize],
-            after = words[after as usize]
-        ));
-    } else {
-        line.push_str(&format!(
-            "; трогать toggle не нужно, Caps Lock сейчас {}",
-            if now {
-                "включён"
-            } else {
-                "выключен"
-            }
-        ));
-    }
-    line
+    switch_layout_with(&toggle)
+}
+
+/// Включить Caps Lock по долгому нажатию: человек Caps нажимал, но нажатие спрятал хук, поэтому
+/// система toggle не перевернула. Делаем это сами — тем же тапом, что и в случае `Hotkey = 4`.
+///
+/// Состояние переключателя после тапа НЕ читаем и в журнал не пишем: `GetKeyState(VK_CAPITAL)`
+/// отвечает состоянием очереди ВЫЗЫВАЮЩЕГО потока, а наш рабочий поток клавишных сообщений не
+/// разбирает, поэтому значение приходит с запаздыванием на один-два события. Замерено зондом
+/// (`SendInput` принимает тап, флаг KEYEVENTF_EXTENDEDKEY на результат не влияет): печатать такую
+/// пару «был/стал» — значит уверять человека в том, чего мы не знаем.
+pub fn latch_caps() -> String {
+    format!("долгое нажатие Caps: включаем toggle сами ({})", tap_caps())
+}
+
+/// Один тап по Caps: вниз и вверх. Возвращает, сколько из двух событий принял `SendInput`.
+fn tap_caps() -> String {
+    let sent = press_chord(&[VK_CAPITAL]);
+    format!("SendInput принял {sent} из 2")
 }
 
 /// То же, что [`switch_layout`], но с уже известной комбинацией: тап по Caps читает реестр один раз
@@ -258,17 +252,6 @@ fn switch_layout_with(toggle: &Toggle) -> String {
     )
 }
 
-/// Включён ли сейчас Caps Lock (состояние toggle, а не нажатие).
-///
-/// Нужно для живой проверки одного решения: короткое нажатие Caps мы прячем на отпускании, и если бы
-/// Windows включала toggle уже по нажатию, раскладка менялась бы вместе с залипшим регистром. Строка
-/// журнала «Caps до/после» показывает это без отдельного эксперимента.
-pub fn caps_lock_latched() -> bool {
-    // GetKeyState для виртуального кода возвращает младший бит — состояние toggle, старший — факт
-    // нажатия. Читаем из потока рабочего потока: он только наблюдатель, вводу не мешает.
-    unsafe { (GetKeyState(VK_CAPITAL as i32) & 1) != 0 }
-}
-
 /// Человекочитаемое имя комбинации для журнала («Alt+Shift»).
 fn describe(chord: &[u16]) -> String {
     chord
@@ -286,24 +269,23 @@ fn describe(chord: &[u16]) -> String {
 }
 
 /// Нажать набор клавиш вместе и отпустить в обратном порядке — ровно как делает рука.
-fn press_chord(keys: &[u16]) {
-    send(keys, true);
+/// Возвращает число событий, принятых `SendInput` (обе пачки вместе): по нему видно, что инъекция
+/// вообще состоялась.
+fn press_chord(keys: &[u16]) -> u32 {
+    let down = send(keys, true);
     sleep(Duration::from_millis(20));
     let mut reversed: Vec<u16> = keys.to_vec();
     reversed.reverse();
-    send(&reversed, false);
+    let up = send(&reversed, false);
+    down + up
 }
 
 /// Одно SendInput со всеми клавишами вниз (или вверх). Функция приватна и вызывается только из
 /// `press_chord`, поэтому живую систему из тестов достать нельзя.
-fn send(keys: &[u16], down: bool) {
+fn send(keys: &[u16], down: bool) -> u32 {
     let mut inputs = Vec::with_capacity(keys.len());
     for vk in keys {
         let mut flags = KEYBD_EVENT_FLAGS(0);
-        // Капс — расширенная клавиша (скан-код E0), остальные наши модификаторы — обычные.
-        if *vk == VK_CAPITAL {
-            flags |= KEYEVENTF_EXTENDEDKEY;
-        }
         if !down {
             flags |= KEYEVENTF_KEYUP;
         }
@@ -324,9 +306,10 @@ fn send(keys: &[u16], down: bool) {
             },
         });
     }
-    unsafe {
-        SendInput(&inputs, size_of::<INPUT>() as i32);
-    }
+    // KEYEVENTF_EXTENDEDKEY для Caps не ставим: у неё скан-код 3A без префикса E0, то есть она НЕ
+    // расширенная. Замерено зондом 2026-12-06: тап переворачивает toggle и с этим флагом, и без него,
+    // так что прежняя строка «Капс — расширенная клавиша» была просто неверным утверждением.
+    unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) }
 }
 
 #[cfg(test)]
