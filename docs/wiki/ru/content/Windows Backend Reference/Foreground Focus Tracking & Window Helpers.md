@@ -1,7 +1,7 @@
 # Отслеживание фокуса и вспомогательные оконные функции
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [focus.rs](file://crates/win/src/focus.rs)
 - [window.rs](file://crates/win/src/window.rs)
 - [vk.rs](file://crates/win/src/vk.rs)

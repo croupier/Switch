@@ -1,7 +1,7 @@
 # Реестр форматов и их классификация
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [clipboard.rs](file://crates/win/src/clipboard.rs)
 - [clipboard.rs (тесты)](file://crates/win/src/clipboard.rs)
 </cite>

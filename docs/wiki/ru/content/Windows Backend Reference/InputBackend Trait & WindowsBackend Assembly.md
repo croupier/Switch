@@ -1,7 +1,7 @@
 # Трейт InputBackend и сборка WindowsBackend
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [crates/win/src/lib.rs](file://crates/win/src/lib.rs)
 - [crates/core/src/input.rs](file://crates/core/src/input.rs)
 - [crates/core/src/lib.rs](file://crates/core/src/lib.rs)

@@ -1,7 +1,7 @@
 # Конвейер снимка, сканирования и отложенной OLE-отрисовки
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [clipboard.rs](file://crates/win/src/clipboard.rs)
 - [clipboard.rs](file://crates/core/src/clipboard.rs)
 - [Cargo.toml](file://crates/win/Cargo.toml)

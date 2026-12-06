@@ -1,7 +1,7 @@
 # Работа с буфером обмена и конвейер полного снимка
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [clipboard.rs](file://crates/win/src/clipboard.rs)
 - [window.rs](file://crates/win/src/window.rs)
 - [lib.rs (win)](file://crates/win/src/lib.rs)

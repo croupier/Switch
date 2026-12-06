@@ -1,7 +1,7 @@
 # Структура каталогов и разбивка на крейты
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [Cargo.toml](file://Cargo.toml)
 - [switch.bat](file://switch.bat)
 - [.gitignore](file://.gitignore)
@@ -45,6 +45,8 @@ Workspace разделён на четыре крейта:
 | `switch-win` | Реализация `InputBackend` на Win32: hook/inject/clipboard/console/instance/ipc/focus/window/vk. |
 | `switch-app` | Разбор CLI для `switch.exe`, рекордер, трей. |
 | `stub` | Отладочное действие `stub.exe`. |
+
+Пятым членом workspace идёт окно настройки `switch-ui` (`crates/ui`) — отдельный короткий процесс на Tauri. Оно перечислено в `members`, но исключено из `default-members` и собирается своей командой `cargo build --release -p switch-ui`; почему так — в разделе про корневой манифест.
 
 **Источники раздела**
 - [Cargo.toml:1-42](file://Cargo.toml#L1-L42)
@@ -104,7 +106,8 @@ graph TB
 Корневой манифест задаёт форму workspace:
 
 - `resolver = "3"` — включает резолвер Cargo v3, который нужен `thiserror` 2.x и `windows` 0.62.
-- `members` перечисляет четыре крейта в порядке зависимостей: `crates/core`, `crates/win`, `crates/app`, `crates/stub`.
+- `members` перечисляет крейты в порядке зависимостей: `crates/core`, `crates/win`, `crates/app`, `crates/stub` и окно настройки `crates/ui` (`switch-ui.exe`).
+- `default-members` намеренно меньше списка `members`: в нём нет `crates/ui`. Окно собирается отдельной командой `cargo build --release -p switch-ui`, потому что Cargo объединяет features крейта `windows` между всеми пакетами одного запуска: вместе с Tauri к набору добавляется `Win32_UI_Controls`, в импортах `switch.exe` появляется `TaskDialogIndirect` из comctl32 версии 6, а её в системе нет без манифеста Common-Controls — слушатель умирает в загрузчике с `0xC0000139`, не успев написать в журнал ни строки.
 - `[workspace.package]` задаёт `version = "0.1.0"` и `edition = "2024"`, дети наследуют их через `version.workspace = true` / `edition.workspace = true`.
 - `[workspace.dependencies]` централизует общие зависимости: `serde` (version "1", `derive`), `serde_json` (version "1", `preserve_order`), `thiserror` ("2"), `chrono` ("0.4", default-features off, фичи `std` + `clock`), плюс целиком зависимость `windows`.
 
@@ -443,11 +446,11 @@ graph LR
 
 Частые проблемы сборки и запуска с причинами — всё взято из реальной конфигурации:
 
-1. **"Бинарник switch.exe не найден"** — `switch.bat` не обнаружил ни `app\switch.exe`, ни `target\release\switch.exe`, ни `target\debug\switch.exe`. Решается сборкой `cargo build --workspace --release` (или `--profile dev` неявно через `cargo build`). После этого скрипт опрашивает `--print-config` и `--print-log`, чтобы не хардкодить пути.
+1. **"Бинарник switch.exe не найден"** — `switch.bat` не обнаружил ни `app\switch.exe`, ни `target\release\switch.exe`, ни `target\debug\switch.exe`. Решается штатной сборкой `cargo build --release` (или просто `cargo build` для профиля dev); окно настройки собирается отдельно — `cargo build --release -p switch-ui`. Сборка всего workspace одной командой `--workspace --release` — не решение: она объединяет features крейта `windows`, и получившийся `switch.exe` умирает в загрузчике с кодом `0xC0000139`. После этого скрипт опрашивает `--print-config` и `--print-log`, чтобы не хардкодить пути.
 
 2. **"Программа не вернула путь к конфигу"** — `--print-config` ничего не напечатал. Обычно собранный бинарник не смог подготовить stdio; убедитесь, что процесс реально стартовал (появляется ли новый процесс) и что `prepare_stdio()` отработал.
 
-3. **Хоткеи не доходят до приложений** — флаг `consume` решает, скрывать ли событие от приложений; на практике скрытие работает только у двойного правила, а одиночное срабатывает на отпускании и нажатия не прячет. Используйте `--consume`, чтобы скрывать принудительно вопреки конфигу, или посмотрите путь журнала из `--print-log`.
+3. **Хоткеи не доходят до приложений** — флаг `consume` решает, скрывать ли событие от приложений. Используйте `--consume`, чтобы скрывать принудительно вопреки конфигу, или посмотрите путь журнала из `--print-log`.
 
 4. **Отладочное действие заглушки не пишет журнал** — передайте `stub.exe` аргумент `--log <path>`; файл открывается с `create(true)`/`append(true)`/`truncate(false)`. Если путь некорректный, ошибки печатаются в stderr.
 

@@ -1,7 +1,7 @@
 # Журнал и логирование
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [journal.rs](file://crates/core/src/journal.rs)
 - [config.rs](file://crates/core/src/config.rs)
 - [engine.rs](file://crates/core/src/engine.rs)
@@ -39,7 +39,7 @@ graph TB
     subgraph "switch_core"
         journal_rs["crates/core/src/journal.rs<br/>Journal struct + line/stamp"]
         config_rs["crates/core/src/config.rs<br/>LoadedConfig.log_path"]
-        engine_rs["crates/core/src/engine.rs<br/>rule match callbacks"]
+        engine_rs["crates/core/src/engine.rs<br/>RuleKind, HotkeySpec, Engine::on_key"]
         action_rs["crates/core/src/action.rs<br/>spawn error reporting"]
     end
 
@@ -49,8 +49,9 @@ graph TB
     main_rs -->|constructs| journal_rs
     main_rs -->|resolves path from| config_rs
     main_rs -->|lifecycle writes| journal_rs
-    engine_rs -->|rule match writes| journal_rs
-    action_rs -->|spawn failure writes| journal_rs
+    main_rs -->|deliver() logs every fired rule| journal_rs
+    engine_rs -->|per-fire Outcome produces| main_rs
+    action_rs -->|spawn failure reports| journal_rs
     journal_rs --> fs_file
     journal_rs --> stderr
 ```
@@ -58,12 +59,12 @@ graph TB
 **Источники диаграммы**
 - [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
 - [config.rs:100-170](file://crates/core/src/config.rs#L100-L170)
-- [main.rs:38-39](file://crates/app/src/main.rs#L38-L39)
 - [main.rs:188-195](file://crates/app/src/main.rs#L188-L195)
+- [main.rs:598-645](file://crates/app/src/main.rs#L598-L645)
 
 **Источники раздела**
 - [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
-- [main.rs:38-39](file://crates/app/src/main.rs#L38-L39)
+- [main.rs:188-195](file://crates/app/src/main.rs#L188-L195)
 
 ## Основные компоненты
 
@@ -115,7 +116,8 @@ sequenceDiagram
     participant J as "Journal::open"
     participant FS as "файловая система ОС"
     participant Hook as "бэкенд ввода / поток хука"
-    participant Engine as "engine.rs::on_key"
+    participant Eng as "engine.rs::on_key -> Outcome{fired}"
+    participant Del as "main.rs::deliver()"
     participant Act as "action.rs::run"
 
     CLI->>Cfg: load(explicit)
@@ -125,23 +127,23 @@ sequenceDiagram
     FS-->>J: Option<File> (Some or None)
     J-->>CLI: Ok(Journal)
     CLI->>Hook: start_backend(journal)
-    Hook->>Engine: on_key(event)
-    Engine->>J: line(format!("..."))
-    J->>FS: write_all + flush
-    J->>Hook: eprint! (mirror)
-    Engine->>Act: run(action, fire, resolved)
-    Act->>J: line(format!("recode error: {err}"))
+    Hook->>Eng: on_key(event)
+    Eng-->>CLI: Outcome { fired: Fire{kind, spec, keys, consume} }
+    CLI->>Del: deliver(journal, actions, fire, hold_ms, settle_ms)
+    Del->>J: line("fired: rule=... spec=... keys=...")
+    Del->>Act: action::run(prepared, fire, resolved)
+    Act-->>Del: Ok(status) / Err(err)
+    Del->>J: line("recode: ..." / "recode error: ..." / "action: ...")
 ```
 
 **Источники диаграммы**
 - [journal.rs:22-53](file://crates/core/src/journal.rs#L22-L53)
 - [main.rs:188-195](file://crates/app/src/main.rs#L188-L195)
-- [main.rs:326-340](file://crates/app/src/main.rs#L326-L340)
-- [main.rs:618-635](file://crates/app/src/main.rs#L618-L635)
+- [main.rs:598-645](file://crates/app/src/main.rs#L598-L645)
 
 **Источники раздела**
 - [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
-- [main.rs:180-200](file://crates/app/src/main.rs#L180-L200)
+- [main.rs:188-195](file://crates/app/src/main.rs#L188-L195)
 
 ## Подробный анализ компонентов
 
@@ -216,26 +218,28 @@ flowchart TD
 Записи жизненного цикла есть и вокруг обработки перезапуска: процесс печатает командную строку, использованную для дочернего процесса, сообщает об ошибках перезапуска и фиксирует, когда сигнал на перезагрузку отправили или отклонили. Кроме того, `start_injector` и `deliver` пишут строки о старте хука и о совпадениях правил, а `notify_reload` логирует итоги доставки сигнала.
 
 **Источники раздела**
-- [main.rs:180-200](file://crates/app/src/main.rs#L180-L200)
-- [main.rs:325-465](file://crates/app/src/main.rs#L325-L465)
-- [main.rs:588-635](file://crates/app/src/main.rs#L588-L635)
-- [main.rs:1008-1090](file://crates/app/src/main.rs#L1008-L1090)
+- [main.rs:188-205](file://crates/app/src/main.rs#L188-L205)
+- [main.rs:324-465](file://crates/app/src/main.rs#L324-L465)
+- [main.rs:598-645](file://crates/app/src/main.rs#L598-L645)
 
-### Точка интеграции 3 — записи о совпадениях правил (`engine.rs` через `main.rs`)
+### Точка интеграции 3 — записи о совпадениях правил (`deliver()` в `main.rs`)
 
-Хотя сам `engine.rs` не содержит обращений к журналу, цикл сопоставления правил в `main.rs` получает объекты `Fire` из `Outcome`, который возвращает `engine::on_key`. Каждое срабатывание вызывает `deliver(...)`, и тот в итоге пишет строку о совпавшем правиле, об итоге переназначения или ошибке, о статусе вызванного действия и об отпускании клавиш хоткея. Здесь и выполняется требование «каждое совпадение правила»: `line()` вызывают один раз на совпавшее правило, с видом правила, спецификацией, списком клавиш и отметкой времени.
+Сам движок правил в журнал не обращается. Вместо этого `engine.rs::on_key` возвращает `Outcome` с объектами `Fire`, чьи поля включают `kind`, `spec`, `keys` и `consume`. Вызывающий код в `main.rs` превращает каждый `Fire` в вызов `deliver(...)`, и именно в `deliver` `line()` вызывается ровно один раз на совпавшее правило. Первая запись в журнал выдаёт `fired: rule={kind} spec={spec} keys={...}`, дальше — ожидание отпускания клавиш хоткея, сообщение об итоге перекодировки или ошибке и сообщение о статусе действия.
+
+Поле `consume` разрешает сам движок правил — решения принимаются на отпускании клавиш, когда удерживаемые клавиши можно наконец спрятать задним числом, — и переносится в тот `Fire`, который доходит до `deliver`. Значит, одно совпавшее правило даёт ровно одну строку `fired:`, в колонке `keys=` перечислены все участвовавшие физические клавиши, а вокруг перекодировки и действия стоят свои отметки времени. Цикла «срабатывание на каждое завершение» нет: журнал отражает по одной эмиссии на правило, которое действительно сработало.
 
 **Источники раздела**
-- [main.rs:588-635](file://crates/app/src/main.rs#L588-L635)
-- [engine.rs:1-120](file://crates/core/src/engine.rs#L1-L120)
+- [main.rs:598-645](file://crates/app/src/main.rs#L598-L645)
+- [engine.rs:30-70](file://crates/core/src/engine.rs#L30-L70)
+- [engine.rs:265-282](file://crates/core/src/engine.rs#L265-L282)
 
 ### Точка интеграции 4 — сообщения об ошибках запуска процесса (`action.rs`)
 
-`action.rs` определяет `ActionError` с вариантом `EmptyProgram` и вариантом `Spawn { path, source }`, который оборачивает исходный `std::io::Error`. Вспомогательная функция `run` собирает `Command`, ставит `Stdio::null()` для stdin/stdout/stderr (и `CREATE_NO_WINDOW` на Windows) и вызывает `.spawn()`. Сбой запуска превращается в `ActionError::Spawn`. Выше по цепочке эту ошибку ловят и сообщают через журнал — например, путь `delive r` пишет строку с префиксом `action error:`. Заметьте, что журнал в `action.rs` **не** импортируется: ошибка всплывает к вызывающему коду, который владеет `Journal` и решает, что писать.
+`action.rs` определяет `ActionError` с вариантом `EmptyProgram` и вариантом `Spawn { path, source }`, который оборачивает исходный `std::io::Error`. Вспомогательная функция `run` собирает `Command`, ставит `Stdio::null()` для stdin/stdout/stderr (и `CREATE_NO_WINDOW` на Windows) и вызывает `.spawn()`. Сбой запуска превращается в `ActionError::Spawn`. Выше по цепочке эту ошибку ловят и сообщают через журнал — например, путь `deliver` пишет строку с префиксом `action error:`. Заметьте, что журнал в `action.rs` **не** импортируется: ошибка всплывает к вызывающему коду, который владеет `Journal` и решает, что писать.
 
 **Источники раздела**
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
-- [main.rs:618-635](file://crates/app/src/main.rs#L618-L635)
+- [main.rs:618-645](file://crates/app/src/main.rs#L618-L645)
 
 ### Вывод `--print-log`
 
@@ -251,18 +255,18 @@ flowchart TD
 
 ```
 2026-12-06 12:03:45.127  start: config=C:\Switch\config.json
-2026-12-06 12:03:45.128  rule hotkey: ctrl+shift count=1 consume=нет (решение на отпускании)
+2026-12-06 12:03:45.128  fired: rule=hotkey spec=ctrl+shift keys=LCtrl+RShift
 2026-12-06 12:03:45.129  action: stub.exe --log stub.log
 2026-12-06 12:03:46.310  recode: OK
 2026-12-06 12:03:47.005  keys: клавиши хоткея отпущены
 2026-12-06 12:03:47.412  action: pid=8421
 ```
 
-В режиме зеркала (`--spy-keys`, `--selftest`) ровно те же строки уходят ещё и в `stderr` вперемешку с собственным выводом приложения в консоль.
+Каждая строка `fired:` соответствует ровно одному совпавшему правилу, а решение о `consume=true` принимается на отпускании клавиш и переносится в соответствующую запись журнала. В режиме зеркала (`--spy-keys`, `--selftest`) ровно те же строки уходят ещё и в `stderr` вперемешку с собственным выводом приложения в консоль.
 
 **Источники раздела**
 - [journal.rs:38-53](file://crates/core/src/journal.rs#L38-L53)
-- [main.rs:326-340](file://crates/app/src/main.rs#L326-L340)
+- [main.rs:598-645](file://crates/app/src/main.rs#L598-L645)
 
 ## Анализ зависимостей
 
@@ -334,7 +338,7 @@ classDiagram
 
 **Источники раздела**
 - [journal.rs:22-53](file://crates/core/src/journal.rs#L22-L53)
-- [main.rs:325-465](file://crates/app/src/main.rs#L325-L465)
+- [main.rs:324-465](file://crates/app/src/main.rs#L324-L465)
 
 ## Руководство по устранению неполадок
 
@@ -345,13 +349,15 @@ classDiagram
 - **В выводе `--spy-keys` нет части нажатий** — наблюдатель использует `recv_timeout` с ритмом 200 мс и выходит, когда монотонный дедлайн истёк или канал отключился. Если `--spy-ms` не задан, он ждёт до 3600 с (практически вечно) и требует Ctrl+C. При проверке сценарного поведения задавайте `--spy-ms`.
 - **Дубли или перемешанные строки в консоли** — зеркало пишет в `stderr`, поэтому строки мешаются с любым другим выводом программы туда. Перенаправление одного `stdout` их не поймает; перенаправляйте `stderr` явно.
 - **После правки `config.json` правила устарели** — правка конфигурации на месте не применяется к работающему слушателю. Используйте механизм перезагрузки (`--signal reload`): он пишет об успехе или ошибке и перезапускает процесс; для скриптов безопаснее `--init`, который всегда сообщает, создан ли файл.
+- **Меньше строк в журнале, чем ожидалось, при сложных клавишных сериях** — `deliver` пишет ровно одну строку `fired:` на совпавшее правило, а не на каждое завершение. Когда несколько хоткеев пересекаются внутри окна нажатия, движок правил сводит их в один `Fire`, чей список `keys=` несёт все участвовавшие физические клавиши; убедитесь, что считаете строки `fired:`, а не ждёте по строке на каждое отпускание клавиши.
 
 **Источники раздела**
 - [journal.rs:34-53](file://crates/core/src/journal.rs#L34-L53)
-- [main.rs:326-340](file://crates/app/src/main.rs#L326-L340)
+- [main.rs:598-645](file://crates/app/src/main.rs#L598-L645)
+- [main.rs:324-465](file://crates/app/src/main.rs#L324-L465)
 - [main.rs:1008-1090](file://crates/app/src/main.rs#L1008-L1090)
-- [main.rs:180-200](file://crates/app/src/main.rs#L180-L200)
+- [main.rs:188-205](file://crates/app/src/main.rs#L188-L205)
 
 ## Заключение
 
-`Journal` — компактный fail-open логгер с добавлением в конец файла, который даёт ровно то, что нужно остальному Switch: потокобезопасный журнал событий с отметками времени, опциональным зеркалом и единственным удерживаемым файловым дескриптором. Его решения — `Mutex<Option<File>>` для внутренних изменений, fail-open через `.ok()` в `open`, немедленный `flush()` на каждую строку и зеркальный вывод вне блокировки — вместе делают его устойчивым к проблемам ввода-вывода, безопасным для разделения между потоками и достаточно дешёвым, чтобы звать его из пути колбэка хука. Точки взаимодействия охватывают разрешение конфигурации (`log_path`), запуск CLI (создание, `--print-log`, записи жизненного цикла), сопоставление правил движком (запись на каждое срабатывание) и сбои запуска действий (ошибка логируется у вызывающего кода). Эксплуатационные нюансы столь же осмысленны: внешняя ротация обязательна, большие файлы замедляют добавление, а потоки спорят лишь о крохотной критической секции, из-за которой путь хука практически не ждёт.
+`Journal` — компактный fail-open логгер с добавлением в конец файла, который даёт ровно то, что нужно остальному Switch: потокобезопасный журнал событий с отметками времени, опциональным зеркалом и единственным удерживаемым файловым дескриптором. Его решения — `Mutex<Option<File>>` для внутренних изменений, fail-open через `.ok()` в `open`, немедленный `flush()` на каждую строку и зеркальный вывод вне блокировки — вместе делают его устойчивым к проблемам ввода-вывода, безопасным для разделения между потоками и достаточно дешёвым, чтобы звать его из пути колбэка хука. Точки взаимодействия охватывают разрешение конфигурации (`log_path`), запуск CLI (создание, `--print-log`, записи жизненного цикла), сопоставление правил движком через `deliver()` (одна строка `fired:` на совпавшее правило, причём решения consume приходят с отпускания клавиш) и сбои запуска действий (ошибка логируется у вызывающего кода). Эксплуатационные нюансы столь же осмысленны: внешняя ротация обязательна, большие файлы замедляют добавление, а потоки спорят лишь о крохотной критической секции, из-за которой путь хука практически не ждёт.

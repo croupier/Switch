@@ -222,7 +222,7 @@ The loop waits per-event with a timeout derived from elapsed milliseconds. Each 
 After `record::record` returns, `record_and_save` parses the string back through `Spec::parse`, validates the field being edited, warns about redundant or risky patterns, prompts once for confirmation, saves only the affected field through `config::set_hotkey`, logs the exact value written, notifies the running listener so it restarts, and reloads the configuration again so the console shows the same warnings the listener will encounter.
 
 **Section sources**
-- [crates/app/src/main.rs:1-30](file://crrates/app/src/main.rs#L1-L30)
+- [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
 - [crates/app/src/main.rs:1306-1450](file://crates/app/src/main.rs#L1306-L1450)
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/core/src/record.rs:46-100](file://crates/core/src/record.rs#L46-L100)

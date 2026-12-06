@@ -1,7 +1,7 @@
 # Жизненный цикл окна-владельца
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [window.rs](file://crates/win/src/window.rs)
 - [clipboard.rs](file://crates/win/src/clipboard.rs)
 - [Cargo.toml](file://crates/win/Cargo.toml)

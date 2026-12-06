@@ -2,7 +2,7 @@
 
 <cite>
 **Referenced Files in This Document**   
-- [crates/stub/src/main.rs](file://crrates/stub/src/main.rs)
+- [crates/stub/src/main.rs](file://crates/stub/src/main.rs)
 - [crates/stub/Cargo.toml](file://crates/stub/Cargo.toml)
 - [crates/stub/build.rs](file://crates/stub/build.rs)
 - [assets/version-info-build.rs](file://assets/version-info-build.rs)

@@ -37,7 +37,7 @@ Both behaviors are gated behind `#[cfg(windows)]`, because macOS and Linux use c
 
 At its heart, `spawn(journal, engine)` creates a dedicated thread that owns a message-only window whose message pump (`GetMessageW` loop) lets the `tray-icon` crate's window procedure run. A `thread_local` slot stores the `TrayIcon` handle so the global `set_event_handler` callbacks can update it — crucially because `TrayIcon` is built on `Rc` and therefore is not `Send`, so it cannot live behind a `Mutex`. The handler flips the `Arc<Mutex<Engine>>` enabled flag while the hook thread sits blocked in `backend.listen(handler)`, and the whole thing participates in the restart flow via `quit()` / `shutdown()`, which `restart_self()` calls before spawning the new process so a dead icon does not linger above the fresh instance.
 
-Every visible outcome of tray interaction — successful toggle, failed recorder spawn, poisoned engine mutex, already-open recorder — now fires a balloon confirmation targeting the existing icon. The implementation captures the icon's `(hWnd, uID)` pair in static atomics (`TRAY_HWND`, `TRAY_UID`) so Win32 `Shell_NotifyIconW(NIM_MODIFY, NIF_INFO)` can target the existing icon without a public API from `tray-icon` 0.28.
+Every visible outcome of tray interaction — successful toggle, a failed settings-window spawn, and a poisoned engine mutex — now fires a balloon confirmation targeting the existing icon; an already-open settings window is raised instead of explained. The implementation captures the icon's `(hWnd, uID)` pair in static atomics (`TRAY_HWND`, `TRAY_UID`) so Win32 `Shell_NotifyIconW(NIM_MODIFY, NIF_INFO)` can target the existing icon without a public API from `tray-icon` 0.28.
 
 A companion asset pipeline lives in `tools/make-tray-icons.py`. It draws two 32×32 states (green arrow "encoding works", yellow slash-over arrow "paused") using Pillow at 4× supersampling then downscaling with LANCZOS, writes exactly `32*32*4` bytes RGBA to `crates/app/assets/tray-on.rgba` and `crates/app/assets/tray-off.rgba` (consumed by `include_bytes!`), and emits `.sandbox/tray-*.png` previews.
 
@@ -55,13 +55,14 @@ graph TB
     subgraph "App Layer (crates/app)"
         MAIN["main.rs<br/>spawn + IPC handler + restart"]
         TRAY["tray.rs<br/>spawn / quit / toggle / menu / balloons"]
-        RECORD["record.rs<br/>--set-hotkey recorder"]
+        WINDOW["switch-ui.exe<br/>settings window spawned by the tray"]
         ASSETS["assets/*.rgba<br/>embedded RGBA PNG data"]
     end
 
     subgraph "Core (crates/core)"
         ENGINE["engine.rs<br/>Engine::set_enabled / is_enabled"]
         JOURNAL["journal.rs<br/>Journal::line"]
+        REC["record.rs<br/>--set-hotkey recording (core)"]
     end
 
     subgraph "Win (crates/win)"
@@ -75,7 +76,8 @@ graph TB
     end
 
     MAIN --> TRAY
-    MAIN --> RECORD
+    TRAY --> WINDOW
+    MAIN --> REC
     TRAY --> ENGINE
     TRAY --> JOURNAL
     MAIN --> ENGINE
@@ -164,7 +166,7 @@ Because `Engine::set_enabled(on)` zeroes the internal state when turned off (so 
 
 ### Context Menu Entries
 
-`MenuEvent::set_event_handler` handles three identifiers:
+`MenuEvent::set_event_handler` is process-wide, so the tray thread dispatches all six identifiers itself:
 
 | ID | Title | Effect |
 | --- | --- | --- |
@@ -415,10 +417,11 @@ Every visible tray-side decision that can surprise the user now emits a balloon 
 | `toggle()` success | Engine mutex acquired and flipped | `false` (info) | "Перекодировка включена" / "Перекодировка на паузе" | Confirms the new state; shown even when icon redraw is invisible |
 | `toggle()` poisoned engine | `engine.lock()` returns `Err` | `true` (warning) | "Состояние не изменилось" | User's left-click was ignored; explains why |
 | `toggle()` missing slot | `TRAY` slot is `None` | none | — | Logged "иконка недоступна"; no balloon since the icon itself is gone |
-| `spawn_record()` already open | `RECORD` slot holds a live `Child` | `true` (warning) | "Окно записи уже открыто" | Tells user to press the combo in the existing window or close it |
-| `spawn_record()` own path resolution fails | `current_exe()` error | `true` (warning) | "Окно записи не открыто" | Error forwarded verbatim |
-| `spawn_record()` spawn succeeds | `Command::new("cmd.exe")...spawn()` `Ok` | `false` (info) | "Окно записи открыто" | Instructs user what to press; child PID logged to journal |
-| `spawn_record()` spawn fails | `cmd.exe` failed to start | `true` (warning) | "Окно записи не открыто" | Original `Error` propagated into balloon body |
+| `open_settings()` already open | `RECORD` slot holds a live `Child` (`try_wait()` → `Ok(None)`) | none | — | No balloon: an already visible window gets focus instead. Raises it by title and grants it the foreground right, logging "tray: окно настройки уже открыто (вкладка {tab}, pid {pid}) — поднимаю его: …" |
+| `open_settings()` child state unknowable | `try_wait()` returns `Err` | none | — | Slot is cleared so the menu is not blocked forever; logged "tray error: состояние окна настройки не узнать: …" |
+| `open_settings()` own path resolution fails | `current_exe()` error | `true` (warning) | "Окно настройки не открыто" | Error forwarded verbatim into the balloon body |
+| `open_settings()` spawn succeeds | `Command::new(switch-ui.exe) --tab … --config …` `Ok` | `false` (info) | "Окно настройки открыто" | Instructs the person to press «Записать», then the combination and «Сохранить»; child PID and config path logged |
+| `open_settings()` spawn fails | `switch-ui.exe` failed to start | `true` (warning) | "Окно настройки не открыто" | Original `Error` propagated into balloon body |
 
 ### Windows 11 Folded-Tray Visibility
 
@@ -515,8 +518,8 @@ The root `Cargo.toml` declares the `windows` crate with the `Win32_UI_Shell` fea
 | Reload signal applied to wrong instance | IPC window lookup | `send_signal` targets the first matching window via `switch_win::ipc::post`; ensure only one listener holds the instance mutex |
 | Quit leaves icon | `get_message` loop didn't receive `WM_QUIT` | `quit()` posts via `PostThreadMessageW` using the recorded `THREAD_ID`; verify `THREAD_ID` was non-zero (it is reset to 0 at loop exit) |
 | Left-click toggle does nothing despite correct state | Balloon shows "Состояние не изменилось" with a warning bubble | Engine mutex is poisoned by a panicked thread; restart `switch.exe` to clear it |
-| Hotkey assignment balloon says "Окно записи уже открыто" | Prior recorder is still alive | Press the requested combo in the existing window, or terminate it and retry the menu item |
-| `--set-hotkey` / `--set-double-hotkey` balloon says "cmd.exe не стартовал: ..." | Spawn failed — typically a malformed argument list or missing executable path | Inspect the journal line before the balloon for the raw OS error; confirm the current working directory has read access |
+| Hotkey menu item appears to do nothing | A settings window is already open | `open_settings` deliberately sends no balloon there — it raises the live window by title and hands it the foreground right. Look for "tray: окно настройки уже открыто (вкладка …, pid …) — поднимаю его: окно найдено …, право на передний план выдано …"; if either flag is `false`, Windows kept the window behind the others |
+| Balloon says "Окно настройки не открыто: ..." | `switch-ui.exe` is missing next to `switch.exe`, or `spawn()` failed | Build it with `cargo build --release -p switch-ui` and place it beside the listener; the raw OS error is in the journal line right before the balloon. `--set-hotkey` in a console still works without the window |
 
 **Section sources**
 - [tray.rs:105-135](file://crates/app/src/tray.rs#L105-L135)
@@ -534,7 +537,7 @@ The Windows system tray is a purpose-built, minimal UI for pausing/resuming and 
 - Using a `thread_local! { static TRAY }` slot to avoid making `TrayIcon` `Send`.
 - Integrating tightly with the restart flow: `tray::quit()` is called before `restart_self()` spawns the child, and `PostThreadMessageW` unblocks the tray thread so it can release the hook via `stop_listen()`.
 - Embedding pre-generated 32×32 RGBA icons (`include_bytes!("../assets/tray-*.rgba")`) produced by `tools/make-tray-icons.py`, which uses Pillow, 4× supersampling, LANCZOS downscaling, and forces fully opaque alpha so Windows' one-byte-per-pixel AND-mask does not tear the image.
-- Exposing a balloon confirmation channel backed by `Shell_NotifyIconW(NIM_MODIFY, NIF_INFO)`, targeting a captured `(hWnd, uID)` pair stored in `TRAY_HWND` / `TRAY_UID`, so every significant user-visible outcome — successful toggle, poisoned-engine ignore, already-open recorder, and failed hotkey-recorder spawn — is surfaced to the user as either an `NIIF_INFO` or `NIIF_WARNING` bubble. This compensates for the fact that Windows 11 frequently hides tray icons in the overflow collection.
+- Exposing a balloon confirmation channel backed by `Shell_NotifyIconW(NIM_MODIFY, NIF_INFO)`, targeting a captured `(hWnd, uID)` pair stored in `TRAY_HWND` / `TRAY_UID`, so every significant user-visible outcome — successful toggle, a failed settings-window spawn, and a poisoned-engine ignore — is surfaced to the user as either an `NIIF_INFO` or `NIIF_WARNING` bubble, while an already-open settings window is raised instead of announced. This compensates for the fact that Windows 11 frequently hides tray icons in the overflow collection.
 
 Regenerating artwork requires running the Python script and rebuilding `switch-app`; otherwise the embedded bytes stay stale. Changes to balloon wording or flags need only a rebuild of `switch-app` (no asset regeneration).
 

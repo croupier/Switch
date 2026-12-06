@@ -85,7 +85,7 @@ The root comment in `lib.rs` states the contract directly: the kernel contains e
 
 | Symbol | Source | Responsibility |
 |---|---|---|
-| `Engine` | `engine.rs` | Maintains armed slots, held keys, enabled flag, and timestamp ordering; returns `Outcome` per event. |
+| `Engine` | `engine.rs` | Maintains armed slots, per-rule episodes, held keys, enabled and muted flags, and timestamp ordering; returns `Outcome` per event. |
 | `Rule` | `engine.rs` | One matchable combination: kind, spec, press count, window, consume flag. |
 | `RuleKind` | `engine.rs` | `Hotkey` or `DoubleHotkey`. |
 | `Fire` | `engine.rs` | Immutable description of one matched rule, emitted without references to internal state. |
@@ -253,20 +253,20 @@ flowchart TD
     Start([Engine::on_key]) --> CheckInjected{"ignore_injected<br/>and injected?"}
     CheckInjected -->|Yes| ReturnEmpty["Return default Outcome"]
     CheckInjected -->|No| Stale{"Gap between<br/>previous event<br/>exceeds STALE_GAP_MS?"}
-    Stale -->|Yes| Reset["Clear held and armed state"]
+    Stale -->|Yes| Reset["Clear held, armed and episode state"]
     Stale -->|No| UpdateTime["Save last_event_ms"]
     Reset --> UpdatedTime["Update last_event_ms"]
     UpdatedTime --> Enabled{"Enabled?"}
     Enabled -->|No| ClearAndReturn["Reset and return default Outcome"]
     Enabled -->|Yes| IsRelease{"ev.down == false?"}
-    IsRelease -->|Yes| ReleaseLogic["Erase matching held entry<br/>consume only if previously hidden"]
+    IsRelease -->|Yes| ReleaseLogic["Erase matching held entry<br/>consume only if previously hidden;<br/>once hands are empty (toggles excluded),<br/>single rules with an intact episode emit Fire"]
     IsRelease -->|No| IsAutoRepeat{"Same key already held?"}
     IsAutoRepeat -->|Yes| PropagateConsume["Propagate existing hidden flag"]
     IsAutoRepeat -->|No| PushHeld["Push Held{key:false}"]
-    PushHeld --> ArmClear["Discard armed slot<br/>if rule rejects extra key"]
-    ArmClear --> TryRules{"Any rule completes?"}
-    TryRules -->|Single| Fire["Add Fire"]
-    TryRules -->|Double window ok| Fire
+    PushHeld --> EpisodeUp["Update the single-rule episode:<br/>a key outside the group sets foreign,<br/>the full group sets complete"]
+    EpisodeUp --> ArmClear["Discard armed slot<br/>if rule rejects extra key"]
+    ArmClear --> TryRules{"Any double rule completes?"}
+    TryRules -->|Double window ok| Fire["Add Fire"]
     TryRules -->|Double needs first tap| Arm["Record Armed at_ms + pressed"]
     TryRules -->|No match| Finish["Keep armed slots"]
     Fire --> SetHidden{"rule.consume?"}
@@ -281,13 +281,15 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [engine.rs:90-204](file://crates/core/src/engine.rs#L90-L204)
+- [engine.rs:108-150](file://crates/core/src/engine.rs#L108-L150)
+- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
 
-The state machine enforces three main constraints before producing `Fire`:
+The state machine enforces four main constraints before producing `Fire`:
 
 1. Synthetic events can be rejected entirely through `ignore_injected`.
-2. Events separated by more than `STALE_GAP_MS = 3_000` clear any partially held or armed state.
+2. Events separated by more than `STALE_GAP_MS = 3_000` clear any partially held, armed or episode state.
 3. An unexpected key between the two halves of a double-tap clears only the affected armed slot.
+4. A single-key rule waits until the hands are empty: the episode only fires on the release that leaves `held` with no non-toggle key, and a key outside the group disqualifies the whole episode until everything is released.
 
 **Section sources**
 - [engine.rs:23-90](file://crates/core/src/engine.rs#L23-L90)
@@ -422,16 +424,16 @@ Clipboard recoding runs before the external action. It waits for physical modifi
 `STALE_GAP_MS` protects against UI scenarios where the hook cannot observe all inputs, such as UAC elevation dialogs or fullscreen security prompts. The relevant logic is:
 
 1. Before updating internal state, compare `ev.at_ms` to `last_event_ms`.
-2. If the difference exceeds 3 seconds, call `reset()`, which clears `held` and fills `armed` with `None`.
+2. If the difference exceeds 3 seconds, call `reset()`, which clears `held`, fills `armed` with `None`, returns every `episode` to its default and forgets the open Caps press.
 3. Then store the current timestamp regardless of enabled/disabled state.
-4. If disabled, reset again immediately and return an empty outcome.
+4. If disabled or muted, reset again immediately and return an empty outcome.
 
 Test evidence shows that a physically held control key is cleared when the next observed event arrives after the threshold, so a later correct combo requires a fresh physical press after resume rather than resurrecting the earlier one.
 
 **Section sources**
-- [engine.rs:53-54](file://crates/core/src/engine.rs#L53-L54)
-- [engine.rs:97-114](file://crates/core/src/engine.rs#L97-L114)
-- [engine.rs:478-494](file://crates/core/src/engine.rs#L478-L494)
+- [engine.rs:105-110](file://crates/core/src/engine.rs#L105-L110)
+- [engine.rs:268-285](file://crates/core/src/engine.rs#L268-L285)
+- [engine.rs:531-536](file://crates/core/src/engine.rs#L531-L536)
 
 ### Armed-Slot Tracking in `Armed`
 
@@ -458,16 +460,18 @@ The first tap of a double-hotkey never fires and is never marked consumed, becau
 
 Held keys are tracked separately from rules. `Engine::held` remembers each press together with whether its output was requested to be hidden. Three behaviors depend on this:
 
-1. **Initial press.** If the completed rule requests `consume`, the corresponding `Held.hidden` bit becomes true.
+1. **Initial press.** Only a completed double rule (and the Caps tap policy) can request hiding, so the matching `Held.hidden` bit becomes true there. A single-key rule hides nothing: its decision is taken on release, after the presses already reached the applications — the `single_rule_hides_nothing` test pins this as a contract rather than an accident.
 2. **Auto-repeat.** A subsequent press of the same held key reports no `Fire` but preserves the previous `consume` decision.
 3. **Release.** A release matches a held key; if hidden, `Outcome.consume` is true so the application does not see an unmatched key-up. Once removed from `held`, further releases are transparent.
 
 Two tests verify that releasing a hidden modifier does not silently leave an inconsistent modifier state, and that a second physical completion after release is treated as a new eligible closure.
 
 **Section sources**
-- [engine.rs:63-69](file://crates/core/src/engine.rs#L63-L69)
-- [engine.rs:116-137](file://crates/core/src/engine.rs#L116-L137)
-- [engine.rs:505-531](file://crates/core/src/engine.rs#L505-L531)
+- [engine.rs:42-51](file://crates/core/src/engine.rs#L42-L51)
+- [engine.rs:142-150](file://crates/core/src/engine.rs#L142-L150)
+- [engine.rs:288-300](file://crates/core/src/engine.rs#L288-L300)
+- [engine.rs:447-464](file://crates/core/src/engine.rs#L447-L464)
+- [engine.rs:756-772](file://crates/core/src/engine.rs#L756-L772)
 
 ### How `ignore_injected` Breaks Synthetic Loops
 

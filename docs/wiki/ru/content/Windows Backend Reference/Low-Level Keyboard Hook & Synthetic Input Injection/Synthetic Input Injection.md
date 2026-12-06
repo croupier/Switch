@@ -1,7 +1,7 @@
 # Инъекция синтетического ввода
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [inject.rs](file://crates/win/src/inject.rs)
 - [vk.rs](file://crates/win/src/vk.rs)
 - [lib.rs](file://crates/win/src/lib.rs)

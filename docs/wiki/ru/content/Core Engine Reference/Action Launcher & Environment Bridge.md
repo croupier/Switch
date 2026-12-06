@@ -1,7 +1,7 @@
 # Запуск действий и мост к окружению
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [action.rs](file://crates/core/src/action.rs)
 - [lib.rs](file://crates/core/src/lib.rs)
 - [config.rs](file://crates/core/src/config.rs)

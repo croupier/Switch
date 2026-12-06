@@ -1,7 +1,7 @@
 # Интерактивный рекордер хоткеев
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [record.rs](file://crates/app/src/record.rs)
 - [main.rs](file://crates/app/src/main.rs)
 - [config.rs](file://crates/core/src/config.rs)

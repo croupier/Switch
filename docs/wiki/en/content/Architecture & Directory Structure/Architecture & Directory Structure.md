@@ -351,7 +351,7 @@ A known limitation worth noting: `main.rs` is monolithic, bundling CLI parsing, 
 
 **Section sources**
 - [crates/app/src/main.rs:1-200](file://crates/app/src/main.rs#L1-L200)
-- [crates/app/src/record.rs:1-200](file://crrates/app/src/record.rs#L1-L200)
+- [crates/core/src/record.rs:1-200](file://crates/core/src/record.rs#L1-L200)
 
 ### Verification Stub
 `stub.exe` parses `--log`, `--popup`, `--note`, and `--help`, prints a combined line containing `QEX_RULE`, `QEX_SPEC`, `QEX_KEYS`, `QEX_AT_MS`, and any note text, appends it to the requested log file, and on Windows optionally shows a `MessageBoxW`. It is the smallest possible consumer of the action contract and proves that rule matching reached the launch path.
