@@ -1,0 +1,416 @@
+# Operations, Debugging & Known Limitations
+
+<cite>
+**Referenced Files in This Document**
+- [main.rs](file://crates/app/src/main.rs)
+- [switch.bat](file://switch.bat)
+- [engine.rs](file://crates/core/src/engine.rs)
+- [journal.rs](file://crates/core/src/journal.rs)
+- [input.rs](file://crates/core/src/input.rs)
+- [recode.rs](file://crates/core/src/recode.rs)
+- [config.rs](file://crates/core/src/config.rs)
+- [lib.rs](file://crates/core/src/lib.rs)
+- [Cargo.toml](file://Cargo.toml)
+</cite>
+
+## Table of Contents
+1. [Introduction](#introduction)
+2. [Project Structure](#project-structure)
+3. [Core Components](#core-components)
+4. [Architecture Overview](#architecture-overview)
+5. [Detailed Component Analysis](#detailed-component-analysis)
+6. [Dependency Analysis](#dependency-analysis)
+7. [Performance Considerations](#performance-considerations)
+8. [Troubleshooting Guide](#troubleshooting-guide)
+9. [Conclusion](#conclusion)
+
+## Introduction
+
+This chapter is an operations-oriented guide for running, diagnosing, and maintaining QEX Switch — a Windows keyboard hook and text recoder that mimics Punto Switcher behavior. It focuses on:
+
+- Using the built-in diagnostics flags (`--spy-keys`, `--spy-ms`, `--selftest`) to observe raw input and verify behavior.
+- Reading and interpreting the append-only timestamped journal (`switch.log`) for post-mortem analysis.
+- Correlating log timestamps with timing-related configuration (`STALE_GAP_MS`, `--gap-ms`, `--hold-ms`, `--linger-ms`, `--settle-ms`).
+- Troubleshooting frequent failure modes (blocked hooks, stale listeners, duplicate triggers, clipboard corruption, ignored/injected events).
+- Understanding unit testability of pure components (`Engine`, `recode::skipped()` coverage).
+- Compiling and prioritizing known limitations and suggesting mitigation strategies.
+
+The goal is to help operators, maintainers, and contributors reason about problems without needing to trace through every crate first.
+
+## Project Structure
+
+QEX Switch is organized as a Cargo workspace with four crates:
+
+| Crate | Role | Key Responsibility |
+| --- | --- | --- |
+| `switch-app` (`crates/app`) | Binary entry point | Argument parsing, lifecycle, signal handling, `--spy-keys`, `--selftest`, tray integration |
+| `switch-core` (`crates/core`) | Platform-independent engine | Rules engine, hotkey specification, text recoding table, clipboard protocol, config, journal, input abstraction |
+| `switch-win` (`crates/win`) | Windows platform layer | Clipboard access, focus/window helpers, low-level hook installation, virtual key codes, instance management |
+| `stub` (`crates/stub`) | Test harness | Placeholder action used by default config and self-test |
+
+```mermaid
+graph TB
+    subgraph "Workspace"
+        App["app (binary)<br/>main.rs"]
+        Core["core (library)<br/>engine, recode, config,<br/>journal, input"]
+        Win["win (platform)<br/>hook, clipboard, inject"]
+        Stub["stub<br/>mock action"]
+    end
+    App --> Core
+    App --> Win
+    Core --> Stub
+    Win --> Core
+```
+
+**Diagram sources**
+- [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
+- [Cargo.toml:1-10](file://Cargo.toml#L1-L10)
+
+The binary resolves its config and log paths from `--print-config` and `--print-log`, which lets `switch.bat` drive the user-facing menu without hardcoding file locations.
+
+**Section sources**
+- [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
+- [switch.bat:1-40](file://switch.bat#L1-L40)
+- [Cargo.toml:1-10](file://Cargo.toml#L1-L10)
+
+## Core Components
+
+The operations-relevant core surface lives mostly in `switch-core`, exposed through `lib.rs`. The most important pieces for diagnostics are:
+
+- `Engine`: maps a stream of `KeyEvent` objects into `Fire` notifications and `consume` decisions. Time flows in via `KeyEvent.at_ms`, which means testing does not require real hardware or OS event loops.
+- `Journal`: opens an append-only file and writes lines prefixed with a local timestamp; optionally mirrors lines to stderr.
+- `Config`: reads `config.json`, locates it in application-relative directories, and provides defaults (`hotkey`, `double_hotkey`, `consume_hotkey`, `ignore_injected`, `log_file`).
+- `recode`: the keyboard-to-text substitution table and the `skipped()` function that enumerates ambiguous symbol pairs that must never be swapped.
+- `InputBackend` / `KeyEvent`: the single cross-platform interface for listening, injecting keystrokes, and reporting monotonic millisecond timestamps.
+
+Key public types surfaced by `lib.rs` include `Engine`, `Rule`, `RuleKind`, `Spec`, `PhysicalKey`, `KeyEvent`, `Control`, and `BackendError`.
+
+**Section sources**
+- [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
+- [engine.rs:1-90](file://crates/core/src/engine.rs#L1-L90)
+- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
+- [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
+
+## Architecture Overview
+
+At runtime, `main` parses arguments, loads config, opens the journal, and either enters spy/selftest mode or runs the full listener. The engine consumes `KeyEvent`s produced by the platform backend and decides whether a rule fires and whether the event should be hidden from applications.
+
+```mermaid
+sequenceDiagram
+    participant User as "Operator"
+    participant Main as "app main"
+    participant Config as "config.load"
+    participant Journal as "Journal.open"
+    participant Backend as "InputBackend (switch-win)"
+    participant Engine as "Engine.on_key"
+    participant Action as "Action executor"
+
+    User->>Main: run with args / --spy-keys / --selftest
+    Main->>Config: load(config path)
+    Config-->>Main: LoadedConfig
+    Main->>Journal: open(log path, mirror=false)
+    Journal-->>Main: Journal handle
+    Main->>Backend: listen(on_event)
+    Backend-->>Main: KeyEvent stream
+    Main->>Engine: on_key(KeyEvent)
+    Engine-->>Main: Outcome(fires, consume)
+    alt fires present
+        Main->>Action: execute resolved action
+        Action-->>Main: Result
+    end
+```
+
+**Diagram sources**
+- [main.rs:120-200](file://crates/app/src/main.rs#L120-L200)
+- [engine.rs:90-120](file://crates/core/src/engine.rs#L90-L120)
+- [journal.rs:30-54](file://crates/core/src/journal.rs#L30-L54)
+
+## Detailed Component Analysis
+
+### Spy Keys Mode and Timing Flags
+
+`--spy-keys` launches a no-op listener whose only job is to report what actually reaches applications, without hiding anything. It is the primary tool for confirming whether low-level hooks intercept or let events pass. `--spy-ms <N>` restricts the observation window to N milliseconds; passing 0 runs indefinitely until interrupted. If `--spy-ms` is provided without `--spy-keys`, argument parsing rejects it explicitly.
+
+Default timing values come from `Options::default()`:
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--gap-ms` | 120 | Gap between modifier/state transitions |
+| `--hold-ms` | 40 | Hold duration semantics |
+| `--linger-ms` | 700 | Linger tolerance window |
+| `--settle-ms` | 150 | Wait between Ctrl+V and returning the buffer snapshot |
+
+The distinction matters for operations because `--settle-ms` controls how long the code waits after `Ctrl+V` before capturing the clipboard — applications read the clipboard asynchronously, so capturing too early returns stale content.
+
+**Section sources**
+- [main.rs:52-100](file://crates/app/src/main.rs#L52-L100)
+- [main.rs:1267-1295](file://crates/app/src/main.rs#L1267-L1295)
+- [main.rs:350-360](file://crates/app/src/main.rs#L350-L360)
+- [main.rs:1002-1070](file://crates/app/src/main.rs#L1002-L1070)
+
+### Self-Test Verification
+
+`--selftest` sends a combination back into the system and immediately verifies whether the listener heard it. It is useful for confirming that hook installation succeeded and that injected events reach the listener. By default it uses `rctrl` and repeats twice, but callers can supply any spec string and a count. When invoked from `switch.bat`, users can accept the configured hotkey and default repeat count.
+
+An important operational detail: when running `--selftest`, `ignore_injected` is forcibly disabled, otherwise the listener would ignore its own `SendInput`-generated events and the test would appear broken.
+
+**Section sources**
+- [main.rs:422-460](file://crates/app/src/main.rs#L422-L460)
+- [main.rs:1255-1255](file://crates/app/src/main.rs#L1255-L1255)
+- [switch.bat:100-118](file://switch.bat#L100-L118)
+
+### Journal Format and Post-Mortem Inspection
+
+The journal is opened in append mode and never truncated during normal operation. Each line begins with a local timestamp formatted as `%Y-%m-%d %H:%M:%S%.3f`, followed by a space and the message body. The file path is derived from `config.json`'s `log_file` field if present; otherwise the default `switch.log` name applies. Relative log paths are resolved against the config directory.
+
+To obtain the log location without starting the listener, use `--print-log`. To obtain the config location without starting the listener, use `--print-config`. Both print exactly one line suitable for shell consumption, which is why `switch.bat` calls them unquoted and captures stdout.
+
+Expected log lines include spy observations (`spy: ...`), total event counts observed within the timed window, reload/takeover signals, and initialization notes. Because the file is append-only, historical data accumulates across restarts; rotate or archive manually when troubleshooting extended periods.
+
+**Section sources**
+- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
+- [config.rs:130-190](file://crates/core/src/config.rs#L130-L190)
+- [main.rs:130-145](file://crates/app/src/main.rs#L130-L145)
+- [main.rs:1262-1262](file://crates/app/src/main.rs#L1262-L1262)
+- [switch.bat:35-45](file://switch.bat#L35-L45)
+
+### Stale Gap and Timing Correlation
+
+`STALE_GAP_MS = 3_000` is a deliberate constant: if the elapsed time since the last processed event exceeds 3 seconds, the engine assumes its internal state is stale — typically because a UAC prompt or another protected dialog blocked the hook, so subsequent events are not trustworthy. In that case `on_key` resets the armed rules and held-key tracking before continuing.
+
+For operations, this means:
+
+- If you see sudden silent gaps in behavior after switching away to a sensitive screen, expect the engine to reset its state automatically rather than leak old state forward.
+- `--gap-ms`, `--hold-ms`, `--linger-ms`, and `--settle-ms` operate at different layers than `STALE_GAP_MS`. They shape how long modifiers are tolerated and how long the clipboard capture waits; they do not override the 3-second staleness gate, which guards against a fundamentally broken input session.
+- When diagnosing timing failures, always compare log timestamps (local clock, millisecond precision) with the expected inter-event windows your scenario produces. If consecutive events in your scenario exceed 3 seconds apart, the engine will intentionally discard accumulated state.
+
+```mermaid
+flowchart TD
+    Start(["on_key(event)"]) --> CheckInjected{"ignore_injected<br/>and injected?"}
+    CheckInjected -->|Yes| ReturnEmpty["Return empty Outcome"]
+    CheckInjected -->|No| CheckStale{"Last event gap<br/>> STALE_GAP_MS?"}
+    CheckStale -->|Yes| Reset["Reset armed + held"]
+    CheckStale -->|No| KeepState["Keep current state"]
+    Reset --> SetLast["Set last_event_ms = event.at_ms"]
+    KeepState --> SetLast
+    SetLast --> Enabled{"enabled?"}
+    Enabled -->|No| ClearAndReturn["reset() + empty Outcome"]
+    Enabled -->|Up event| HandleUp["Handle release<br/>consume if hidden"]
+    Enabled -->|Down event| PushHeld["Push held key"]
+    PushHeld --> EvaluateRules["Evaluate rules / double press"]
+    EvaluateRules --> DecideConsume{"rule.consume?"}
+    DecideConsume -->|Yes| MarkHidden["Mark held key hidden"]
+    DecideConsume -->|No| FireOnly["Push fire only"]
+    MarkHidden --> FireOnly
+    FireOnly --> Finish(["Return Outcome"])
+```
+
+**Diagram sources**
+- [engine.rs:90-190](file://crates/core/src/engine.rs#L90-L190)
+
+**Section sources**
+- [engine.rs:90-190](file://crates/core/src/engine.rs#L90-L190)
+- [journal.rs:1-20](file://crates/core/src/journal.rs#L1-L20)
+
+### Clipboard Swaps During Recode
+
+Recode selection works by backing up the selected text, translating characters according to the fixed physical-key table, and restoring it. Two hazards matter for operators:
+
+1. `CF_UNICODETEXT` swaps must be atomic with respect to readers. Applications may begin reading the clipboard after `Ctrl+V` but before the swap completes, producing corrupted output. That is precisely why `--settle-ms` exists: the code deliberately pauses before returning the snapshot so applications that race can observe consistent content.
+2. Ambiguous punctuation pairs cannot be safely swapped. The `skipped()` function enumerates them and documents them as intentional no-ops rather than lost keys.
+
+If you observe corrupted clipboard content during heavy use, reduce contention first, then inspect the clipboard-related error variants reported by `BackendError::Clipboard`.
+
+**Section sources**
+- [recode.rs:1-60](file://crates/core/src/recode.rs#L1-L60)
+- [recode.rs:200-240](file://crates/core/src/recode.rs#L200-L240)
+- [input.rs:35-59](file://crates/core/src/input.rs#L35-L59)
+
+### Unit Testability of Pure Components
+
+Two components are specifically designed to be deterministic and free of OS dependencies:
+
+- `Engine`: receives `KeyEvent` structs populated with monotonic timestamps. Because there is no live hook or thread involved, tests can construct arbitrary sequences — including double presses that arrive late enough to trigger `STALE_GAP_MS` — and assert on the resulting `Outcome.fires` and `consume` flag. The struct also exposes `rules()`, `is_enabled()`, `set_enabled()`, and `on_key()`, giving complete control over activation state and rule exposure.
+- `recode::skipped()`: returns the explicit list of `(vk, en_char, ru_char)` triples that are deliberately excluded from swapping. It has dedicated tests asserting that each ambiguous pair remains unchanged under `recode()`. Together, these two cover the highest-risk surfaces: accidental triggering and accidental loss of punctuation keys.
+
+Future work documented in the source is a virtual-input driver behind `InputBackend::inject` so that self-test scenarios become fully deterministic without relying on real system input delivery. Until then, `--selftest` exercises the real injection path and therefore depends on hook availability and `ignore_injected` being disabled for the test instance.
+
+```mermaid
+classDiagram
+    class Engine {
+        -Vec~Rule~ rules
+        -Vec~Option~armed~ armed
+        -Vec~Held~ held
+        -bool ignore_injected
+        -Option~u64~ last_event_ms
+        -bool enabled
+        +new(rules, ignore_injected) Engine
+        +rules() &[Rule]
+        +is_enabled() bool
+        +set_enabled(on) void
+        +on_key(ev) Outcome
+    }
+    class Rule {
+        +RuleKind kind
+        +Spec spec
+        +u8 press_count
+        +u64 window_ms
+        +bool consume
+    }
+    class Outcome {
+        +Vec~Fire~ fires
+        +bool consume
+    }
+    class Fire {
+        +RuleKind kind
+        +String spec
+        +Vec~PhysicalKey~ keys
+        +u64 at_ms
+    }
+    class KeyEvent {
+        +PhysicalKey key
+        +bool down
+        +bool injected
+        +u64 at_ms
+    }
+    Engine --> Rule : "matches against"
+    Engine --> Outcome : "returns"
+    Engine --> KeyEvent : "consumes"
+    Outcome --> Fire : "contains"
+```
+
+**Diagram sources**
+- [engine.rs:20-100](file://crates/core/src/engine.rs#L20-L100)
+- [input.rs:8-26](file://crates/core/src/input.rs#L8-L26)
+
+**Section sources**
+- [engine.rs:1-100](file://crates/core/src/engine.rs#L1-L100)
+- [recode.rs:200-240](file://crates/core/src/recode.rs#L200-L240)
+- [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
+
+## Dependency Analysis
+
+The binary depends on `switch-core` and `switch-win`; the core library depends on `serde_json`, `chrono`, `thiserror`, and the host's Unicode grapheme iteration. `switch-win` pins the `windows` crate to version `0.62` with a large feature set required for clipboard, COM, GDI, console attachment, and threading primitives.
+
+```mermaid
+graph LR
+    App["switch-app"] --> Core["switch-core"]
+    App --> Win["switch-win"]
+    Win --> Core
+    Core --> Serde["serde_json"]
+    Core --> Chrono["chrono"]
+    Core --> ThisError["thiserror"]
+    Win --> Windows["windows 0.62"]
+```
+
+**Diagram sources**
+- [Cargo.toml:1-42](file://Cargo.toml#L1-L42)
+- [Cargo.toml:1-10](file://Cargo.toml#L1-L10)
+
+**Section sources**
+- [Cargo.toml:1-42](file://Cargo.toml#L1-L42)
+
+## Performance Considerations
+
+Several design choices directly affect operation stability:
+
+- Append-only journal I/O is serialized by a `Mutex<Option<File>>` per write, with an explicit flush on every line. This keeps logs durable but introduces synchronous filesystem writes on the event path. For very high keyboard traffic, expect occasional micro-pauses around flush.
+- `stale_gap` resets are cheap vector resizes and retain passes over small `held` lists; the dominant cost is per-event evaluation of all rules against pressed-key sets.
+- The recoding table is built once per process using `OnceLock<HashMap>`, so lookup cost is O(1) per character after lazy initialization.
+- `--spy-ms` limits wall-clock observation time; without it, the observer runs until interrupted, keeping a growing in-memory event counter. Use `--spy-ms` when profiling short bursts rather than leaving observers attached overnight.
+- The `windows` crate enables a broad feature set, increasing compiled size and compile time. This is intentional but visible to operators building locally.
+
+[No sources needed since this section provides general guidance]
+
+## Troubleshooting Guide
+
+### Hook Installation Blocked by Security Restrictions
+
+Low-level hooks cannot be installed inside protected dialogs such as UAC prompts. When this happens, the hook is effectively dead while those screens are visible. The engine detects this indirectly through `STALE_GAP_MS`: if the gap between events grows beyond 3 seconds, accumulated armed/double-press state is discarded.
+
+Diagnostic steps:
+
+1. Run `--selftest "rctrl" --count 2` to confirm the listener hears synthetic input. If it reports nothing, the hook was likely never installed or was torn down.
+2. Enable verbose observation temporarily: run `--spy-keys` in a separate window and type the same combination. If spy sees keys while the listener does not, the hook is filtering events before the application surface.
+3. Inspect the journal for initialization warnings and reload messages. A missing or unreadable journal file causes `Journal::open` to fail and abort startup before the hook is ever reached.
+
+**Section sources**
+- [engine.rs:90-120](file://crates/core/src/engine.rs#L90-L120)
+- [journal.rs:30-54](file://crates/core/src/journal.rs#L30-L54)
+- [main.rs:136-145](file://crates/app/src/main.rs#L136-L145)
+
+### Stale Listeners Require Manual Restart
+
+A previous listener continues holding hook subscriptions even after you start a new instance unintentionally. Two listeners cause every trigger to fire twice. The batch file mitigates this by terminating any existing `switch.exe` before relaunching, but outside the menu you may leave stale processes behind.
+
+Diagnostic steps:
+
+1. Confirm only one listener is active by checking task manager for `switch.exe`.
+2. Use the menu item that kills and relaunches, or manually terminate the stale process.
+3. After replacement, re-run `--selftest` to verify the fresh instance owns the hook.
+
+**Section sources**
+- [switch.bat:85-95](file://switch.bat#L85-L95)
+
+### Duplicate Triggers from Two Listeners
+
+Duplicate triggers are almost always caused by two running instances. Each instance installs its own hook and each receives every keystroke, so two listeners mean two executions of the same action. `switch.bat` avoids this by `taskkill`-ing previous instances before launching.
+
+Operational recommendation: always launch through `switch.bat` unless you manage the process lifecycle yourself, and always verify a single PID is alive after relaunch.
+
+**Section sources**
+- [switch.bat:85-95](file://switch.bat#L85-L95)
+
+### Clipboard Corruption During CF_UNICODETEXT Swaps
+
+Corruption usually means a reader beat the writer. Mitigation steps:
+
+1. Increase `--settle-ms` in the config to give applications more time to establish a reader context before the swap finishes.
+2. Avoid invoking heavy actions that perform their own clipboard reads concurrently with the recode path.
+3. Watch for `BackendError::Clipboard` errors from the action execution path — these surface as terminal errors and should appear alongside the crash dump.
+4. Verify no other recoder (including Punto itself) is simultaneously reading the same clipboard region.
+
+**Section sources**
+- [input.rs:35-59](file://crates/core/src/input.rs#L35-L59)
+- [main.rs:74-78](file://crates/app/src/main.rs#L74-L78)
+
+### `ignore_injected` Preventing Intended Triggers
+
+When `ignore_injected` is enabled — the default — any keystroke synthesized by `SendInput` is dropped by the engine before rule evaluation. This protects against infinite recursion where the recode action re-sends keys it just consumed. However, it also means `--selftest` would silently see nothing if left enabled, which is why the code forcibly disables it for self-test invocations and warns accordingly.
+
+Diagnosis:
+
+- If `--selftest` reports no reception, verify `ignore_injected` in `config.json` and note that the CLI overrides it only for the self-test instance.
+- If genuine actions are not firing after `Ctrl+V`, consider whether your workflow depends on synthetic keystrokes arriving at the same listener.
+
+**Section sources**
+- [main.rs:422-433](file://crates/app/src/main.rs#L422-L433)
+- [engine.rs:90-110](file://crates/core/src/engine.rs#L90-L110)
+- [config.rs:40-65](file://crates/core/src/config.rs#L40-L65)
+
+### `consume_hotkey` Hiding Both Down and Up Events
+
+When a rule matches and `rule.consume` is true, the engine marks the corresponding held key as hidden and sets `consume` on the `Outcome`. That flag propagates upward so both the original press and its matching release are suppressed. The documentation notes that hiding the release without hiding the press would leave applications believing a modifier is still depressed, producing inconsistent state.
+
+Operational consequence: enabling `consume_hotkey` makes the hotkey completely transparent to target applications, including Punto. Disabling it reveals the physical keystrokes to applications, which is useful only for debugging interception behavior.
+
+**Section sources**
+- [engine.rs:150-190](file://crates/core/src/engine.rs#L150-L190)
+- [config.rs:40-65](file://crates/core/src/config.rs#L40-L65)
+- [main.rs:59-66](file://crates/app/src/main.rs#L59-L66)
+
+## Conclusion
+
+QEX Switch’s operations surface is intentionally compact: `--spy-keys` shows what reaches applications, `--spy-ms` bounds the observation window, `--selftest` verifies that injection and listening cooperate, and `switch.log` provides a chronological record of everything worth knowing afterward. Timing constants like `STALE_GAP_MS` exist specifically to prevent stale states from leaking past protected dialogs, and the `--gap-ms` / `--hold-ms` / `--linger-ms` / `--settle-ms` family shapes the timing envelopes around modifier handling and clipboard capture.
+
+Known limitations fall into four categories worth remembering during future work:
+
+1. **Compiled size**: the extensive `windows` crate feature set inflates artifacts.
+2. **Tuple-driven tables**: positional `Row` tuples keep literal definitions terse but make edits brittle.
+3. **Central conductor complexity**: `main.rs` orchestrates argument parsing, lifecycle, signals, and mode dispatch, making it the single riskiest file to extend.
+4. **Concurrency invariants**: `ignore_injected` and `consume_hotkey` interact non-trivially; changing either changes whether releases are mirrored and whether the loop can recurse.
+5. **Pinned pre-release dependency**: the `windows` crate is pinned to `0.62`, which carries upgrade and compatibility risk.
+
+Recommended next steps are incremental and safe: add a virtual-input `InputBackend` implementation to replace the OS-dependent injection path for deterministic testing; migrate `Row` entries from positional tuples to named structures to eliminate silent index misalignments; extract mode dispatch and argument routing out of `main.rs` into narrow handlers; and stabilize the `windows` crate pin only after a coordinated audit of clipboard and COM features.
+
+[No sources needed since this section summarizes without analyzing specific files]

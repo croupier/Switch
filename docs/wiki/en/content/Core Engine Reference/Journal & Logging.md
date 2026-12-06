@@ -1,0 +1,357 @@
+# Journal & Logging
+
+<cite>
+**Referenced Files in This Document**
+- [journal.rs](file://crates/core/src/journal.rs)
+- [config.rs](file://crates/core/src/config.rs)
+- [engine.rs](file://crates/core/src/engine.rs)
+- [action.rs](file://crates/core/src/action.rs)
+- [main.rs](file://crates/app/src/main.rs)
+</cite>
+
+## Table of Contents
+1. [Introduction](#introduction)
+2. [Project Structure](#project-structure)
+3. [Core Components](#core-components)
+4. [Architecture Overview](#architecture-overview)
+5. [Detailed Component Analysis](#detailed-component-analysis)
+6. [Dependency Analysis](#dependency-analysis)
+7. [Performance Considerations](#performance-considerations)
+8. [Troubleshooting Guide](#troubleshooting-guide)
+9. [Conclusion](#conclusion)
+
+## Introduction
+
+The `Journal` type is an append-only event log for the Switch application. Its job is deliberately narrow: given a file path, open it for appending and write one timestamped line per event. An optional `mirror` flag additionally duplicates each line to `stderr`, which makes the log visible in a real console when the program is started with `--spy-keys` or `--selftest`. The design emphasizes reliability over completeness — if the log file cannot be created (for example, because the target directory lacks write permissions), startup does **not** abort; instead the journal silently degrades to mirror-only output so that the rest of the application can still run.
+
+This document explains the struct and its methods, the thread-safety model provided by an interior `Mutex<Option<File>>`, how the open handle is retained across runs, how the logger integrates with configuration loading, engine rule matching, lifecycle events, and spawn failures, and finally the operational caveats such as external log rotation and append performance decay on very large files.
+
+## Project Structure
+
+The logging facility lives entirely in a single module under the `core` crate, but it is consumed from four other places: the CLI entry point (`app/src/main.rs`), the keyboard event engine (`core/src/engine.rs`), the action spawner (`core/src/action.rs`), and the configuration loader (`core/src/config.rs`).
+
+```mermaid
+graph TB
+    subgraph "switch_app"
+        main_rs["crates/app/src/main.rs<br/>--print-log, --spy-keys, --selftest"]
+    end
+
+    subgraph "switch_core"
+        journal_rs["crates/core/src/journal.rs<br/>Journal struct + line/stamp"]
+        config_rs["crates/core/src/config.rs<br/>LoadedConfig.log_path"]
+        engine_rs["crates/core/src/engine.rs<br/>rule match callbacks"]
+        action_rs["crates/core/src/action.rs<br/>spawn error reporting"]
+    end
+
+    fs_file[("switch.log<br/>on disk")]
+    stderr[("stderr<br/>console mirror")]
+
+    main_rs -->|constructs| journal_rs
+    main_rs -->|resolves path from| config_rs
+    main_rs -->|lifecycle writes| journal_rs
+    engine_rs -->|rule match writes| journal_rs
+    action_rs -->|spawn failure writes| journal_rs
+    journal_rs --> fs_file
+    journal_rs --> stderr
+```
+
+**Diagram sources**
+- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
+- [config.rs:100-170](file://crates/core/src/config.rs#L100-L170)
+- [main.rs:38-39](file://crates/app/src/main.rs#L38-L39)
+- [main.rs:188-195](file://crates/app/src/main.rs#L188-L195)
+
+**Section sources**
+- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
+- [main.rs:38-39](file://crates/app/src/main.rs#L38-L39)
+
+## Core Components
+
+### The `Journal` Struct
+
+`Journal` holds three pieces of state:
+
+- `path: PathBuf` — the filesystem path that was passed to `open`. It is exposed publicly via `path()` so callers can display it or reuse it elsewhere.
+- `file: Mutex<Option<std::fs::File>>` — the open file handle, wrapped in a `Mutex<Option<…>>`. The `Option` encodes success or failure: `Some(file)` means writes will go to disk, `None` means the file could not be opened. Guarding it behind a `Mutex` is what makes the same `Journal` safely shareable between threads.
+- `mirror: bool` — when `true`, every line written to disk is also emitted to `stderr` via `eprint!`. This is what makes `--spy-keys` and `--selftest` console modes self-explanatory.
+
+### `stamp()` — Timestamp Formatting
+
+The free function `stamp()` produces the human-readable prefix attached to every log line. It calls `chrono::Local::now()` and formats it with the format string `%Y-%m-%d %H:%M:%S%.3f`, producing a fixed-width `YYYY-MM-DD HH:MM:SS.mmm` token such as `2026-12-06 12:03:45.127`. Millisecond precision is sufficient to order high-frequency key events while staying short enough to keep the log readable. `line()` concatenates this stamp with the caller's message and a newline before writing.
+
+### `open(path, mirror)` — Constructor and Fail-Open Behavior
+
+`Journal::open` builds an `OpenOptions` set with `.create(true).append(true)` and opens the path. The crucial detail is the `.ok()` adaptor chained onto `open(&path)`: it converts the resulting `std::io::Result<File>` into an `Option<File>`, so a permission error, invalid path, or missing parent directory becomes `None` rather than bubbling up. The constructor then wraps that option in a `Mutex` and returns `Ok(Self)`. Because `open` always returns `Ok` (it never returns `Err`), callers must check `file_failed()` after construction to detect the degraded mode.
+
+This "fail open" design is intentional: the journal is a diagnostics aid, not a hard dependency. If the log file cannot be written, the user still gets console output (when mirroring is enabled) and the application continues to function.
+
+### `path()` and `file_failed()` Accessors
+
+- `path()` simply returns a reference to the stored path, used by `main.rs` to resolve the log filename against the config directory.
+- `file_failed()` takes ownership of no data and borrows mutably through the mutex just long enough to inspect whether the inner `Option` is `None`. It uses `unwrap_or(true)` so that a poisoned mutex (a panic while holding the lock) is treated conservatively as "file failed". This lets `run()` print a warning ("journal is mirror-only") early, before any serious work begins.
+
+### `line(msg)` — The Write Primitive
+
+`line` is the only way to emit a log line. Its algorithm is:
+
+1. Build the full line string by formatting the current stamp followed by the message and a newline.
+2. Acquire the lock on the inner file option.
+3. If the guard holds `Some(file)`, call `write_all` on the bytes and immediately `flush()`. Both results are discarded with `let _ = ...`, so a write or flush failure is recorded nowhere and no error propagates — the caller is responsible for `file_failed()`.
+4. After releasing the lock, if `mirror` is `true`, `eprint!(line)` outputs the identical text to the standard error stream.
+
+Note that the mirror emission happens **outside** the lock, so failing to write to `stderr` (for example a broken pipe or closed TTY) cannot deadlock the hot path.
+
+**Section sources**
+- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
+
+## Architecture Overview
+
+The journal sits at the bottom of the logging layer: nothing writes to it except through `Journal::line`. Every writer — the CLI bootstrap, the hook callback thread, and the action spawner — holds a shared reference (`Arc<Journal>` in the app, bare references in core code). Shared access is serialized by the interior `Mutex`, giving each write atomicity and ordering without any explicit coordination at the call sites.
+
+```mermaid
+sequenceDiagram
+    participant CLI as "main.rs::run"
+    participant Cfg as "config::load"
+    participant J as "Journal::open"
+    participant FS as "OS Filesystem"
+    participant Hook as "input backend / hook thread"
+    participant Engine as "engine.rs::on_key"
+    participant Act as "action.rs::run"
+
+    CLI->>Cfg: load(explicit)
+    Cfg-->>CLI: LoadedConfig { path, dir, config }
+    CLI->>J: open(resolve(dir, config.log_file), true)
+    J->>FS: OpenOptions::create(true).append(true).open(path)
+    FS-->>J: Option<File> (Some or None)
+    J-->>CLI: Ok(Journal)
+    CLI->>Hook: start_backend(journal)
+    Hook->>Engine: on_key(event)
+    Engine->>J: line(format!("..."))
+    J->>FS: write_all + flush
+    J->>Hook: eprint! (mirror)
+    Engine->>Act: run(action, fire, resolved)
+    Act->>J: line(format!("recode error: {err}"))
+```
+
+**Diagram sources**
+- [journal.rs:22-53](file://crates/core/src/journal.rs#L22-L53)
+- [main.rs:188-195](file://crates/app/src/main.rs#L188-L195)
+- [main.rs:326-340](file://crates/app/src/main.rs#L326-L340)
+- [main.rs:618-635](file://crates/app/src/main.rs#L618-L635)
+
+**Section sources**
+- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
+- [main.rs:180-200](file://crates/app/src/main.rs#L180-L200)
+
+## Detailed Component Analysis
+
+### `Journal` Field-by-Field Semantics
+
+| Field | Type | Purpose | Thread-Safety Implication |
+| --- | --- | --- | --- |
+| `path` | `PathBuf` | Resolved log file path; exposed via `path()` | Immutable after construction; `&Path` return is cheap and safe |
+| `file` | `Mutex<Option<std::fs::File>>` | Optional OS file handle for append-only writes | The only mutable interior; every write locks it, guaranteeing serialized append and flush |
+| `mirror` | `bool` | Whether to duplicate each line to `stderr` | Immutable boolean read; printed outside the lock |
+
+### Constructor Detail: `open(path, mirror)`
+
+The constructor accepts an owned `PathBuf` plus a `mirror: bool`. It constructs `OpenOptions` with create-and-append semantics, opens the file, and normalizes any `io::Error` away using `.ok()`. The resulting `Option<File>` is placed into a fresh `Mutex` and returned inside `Ok(Self)`. Because `mirror` is stored, later `line()` calls know whether to `eprint!`.
+
+**Section sources**
+- [journal.rs:22-32](file://crates/core/src/journal.rs#L22-L32)
+
+### Write Path Detail: `line(msg)`
+
+`line` performs the following steps internally:
+
+1. Format the line: `{stamp()}  {msg}\n`.
+2. Lock `self.file` and inspect the guard.
+3. If `guard.as_mut()` yields `Some(file)`, write all bytes and flush.
+4. On the `None` branch, both operations are skipped — the method remains non-blocking and side-effect-free beyond the successful cases.
+5. Emit to `stderr` if `mirror` is set.
+
+Because the lock is released before the mirror step, a slow or broken `stderr` sink can never hold up the next log write.
+
+```mermaid
+flowchart TD
+    Start([line(msg) called]) --> Format["format('{}  {}\\n', stamp(), msg)"]
+    Format --> Lock{"lock(self.file)"}
+    Lock --> HasFile{"guard.is_some()?"}
+    HasFile -->|No| MirrorCheck{"mirror == true?"}
+    HasFile -->|Yes| Write["file.write_all(line.bytes())"]
+    Write --> Flush["file.flush()"]
+    Flush --> MirrorCheck
+    MirrorCheck -->|No| Done([return])
+    MirrorCheck -->|Yes| Eprint["eprint!(line)"]
+    Eprint --> Done
+```
+
+**Diagram sources**
+- [journal.rs:38-53](file://crates/core/src/journal.rs#L38-L53)
+
+**Section sources**
+- [journal.rs:38-53](file://crates/core/src/journal.rs#L38-L53)
+
+### Integration Point 1 — Configuration Resolution (`config.rs`)
+
+The log destination originates from configuration rather than being hard-coded. `config::log_path(explicit)` locates the config file, reads `log_file` out of the parsed JSON if present, falls back to `Config::default().log_file` (which is `"switch.log"`), and joins relative names against the config directory. This means `--print-log` can report a log location without ever opening the file, and the listener resolves the same name against `loaded.dir` during bootstrap.
+
+**Section sources**
+- [config.rs:100-170](file://crates/core/src/config.rs#L100-L170)
+- [config.rs:1-70](file://crates/core/src/config.rs#L1-L70)
+
+### Integration Point 2 — CLI Bootstrap and Lifecycle (`main.rs`)
+
+`main.rs` is the primary owner of a `Journal` instance. At boot it resolves the log path using `resolve(&loaded.dir, &loaded.config.log_file)` and passes `mirror = true`, so every event is echoed to the console. The constructed `Journal` is wrapped in `Arc` and handed into `run(...)`. Inside `run()` the first writes record:
+
+- The loaded config path, including whether a default config was created.
+- Each config warning.
+- A "mirror only" warning when `file_failed()` is true.
+- The single-instance acquisition result.
+- Each resolved rule (kind, spec, count, window, consume flag).
+- Each prepared action (program path and arguments).
+- The `--selftest` note about `ignore_injected` being temporarily disabled.
+- IPC signals, takeover messages, and reload notifications.
+
+Lifecycle writes also occur around restart handling: the process prints the command line used for the child, reports restart errors, and records when a reload signal was sent or rejected. Finally, `start_injector` and `deliver` write hook-start and rule-match lines, and `notify_reload` logs signal delivery outcomes.
+
+**Section sources**
+- [main.rs:180-200](file://crates/app/src/main.rs#L180-L200)
+- [main.rs:325-465](file://crates/app/src/main.rs#L325-L465)
+- [main.rs:588-635](file://crates/app/src/main.rs#L588-L635)
+- [main.rs:1008-1090](file://crates/app/src/main.rs#L1008-L1090)
+
+### Integration Point 3 — Rule Match Writes (`engine.rs` usage via `main.rs`)
+
+Although `engine.rs` itself contains no journal references, the rule-matching loop in `main.rs` derives `Fire` objects from the `Outcome` produced by `engine::on_key`. Each fire triggers a `deliver(...)` call that ultimately logs the matched rule, the recode outcome or error, the invoked action status, and hook-key-release events. This is where the "every rule match" requirement is realized: `line()` is called once per matched rule, carrying the rule kind, spec, key list, and timestamp.
+
+**Section sources**
+- [main.rs:588-635](file://crates/app/src/main.rs#L588-L635)
+- [engine.rs:1-120](file://crates/core/src/engine.rs#L1-L120)
+
+### Integration Point 4 — Spawn Failure Reporting (`action.rs`)
+
+`action.rs` defines `ActionError`, which carries an `EmptyProgram` variant and a `Spawn { path, source }` variant wrapping the underlying `std::io::Error`. The `run` helper builds a `Command`, attaches `Stdio::null()` for stdin/stdout/stderr (and `CREATE_NO_WINDOW` on Windows), and calls `.spawn()`. A spawn failure maps to `ActionError::Spawn`. Up in the call chain this error is caught and reported through the journal — for example the `delive r` path writes a line prefixed `action error:`. Note that the journal is **not** imported inside `action.rs`; the error bubbles up to the caller, which owns the `Journal` and decides what to log.
+
+**Section sources**
+- [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
+- [main.rs:618-635](file://crates/app/src/main.rs#L618-L635)
+
+### `--print-log` Display
+
+`main.rs` parses a `--print-log` flag into `Options.print_log`. During argument handling, if this flag is set the program prints the result of `config::log_path(opts.config.as_deref()).display()` and exits immediately with `ExitCode::SUCCESS`. Crucially, it does **not** create the log file — the config loader only reads it. This exists specifically so shell wrappers like `switch.bat` can tell the user where the log is located without launching the listener or touching the filesystem.
+
+**Section sources**
+- [main.rs:130-145](file://crates/app/src/main.rs#L130-L145)
+- [config.rs:100-170](file://crates/core/src/config.rs#L100-L170)
+
+### Sample Log Fragments
+
+Representative timestamped entries produced by `line()` follow the pattern `{stamp}  {message}`. Based on the formatting calls throughout `main.rs` and `engine.rs`, fragments look like:
+
+```
+2026-12-06 12:03:45.127  start: config=C:\Switch\config.json
+2026-12-06 12:03:45.128  rule hotkey: ctrl+shift count=1 consume=да
+2026-12-06 12:03:45.129  action: stub.exe --log stub.log
+2026-12-06 12:03:46.310  recode: OK
+2026-12-06 12:03:47.005  keys: клавиши хоткея отпущены
+2026-12-06 12:03:47.412  action: pid=8421
+```
+
+In mirror mode (`--spy-keys`, `--selftest`) the exact same lines are also emitted to `stderr`, interleaved with the application's own console output.
+
+**Section sources**
+- [journal.rs:38-53](file://crates/core/src/journal.rs#L38-L53)
+- [main.rs:326-340](file://crates/app/src/main.rs#L326-L340)
+
+## Dependency Analysis
+
+The journal depends on two standard-library features and one third-party crate: `std::fs::OpenOptions` for creating/opens handles, `std::io::Write` for writing/flushing, `std::sync::Mutex` for concurrency control, and `chrono::Local` for timestamps. It has no knowledge of the engine, config, or action modules — it is a leaf dependency, which keeps the logger testable and replaceable.
+
+```mermaid
+classDiagram
+    class Journal {
+        -PathBuf path
+        -Mutex~Option~File~~ file
+        -bool mirror
+        +open(PathBuf, bool) Result
+        +path() &Path
+        +file_failed() bool
+        +line(str) void
+    }
+
+    class Stamp {
+        <<function>>
+        +stamp() String
+    }
+
+    class Config {
+        +String log_file
+    }
+
+    class LoadedConfig {
+        +PathBuf path
+        +PathBuf dir
+        +Config config
+        +bool created
+        +Vec~String~ warnings
+    }
+
+    class Options {
+        +bool print_log
+        +bool spy
+        +u64 spy_ms
+        +bool selftest
+    }
+
+    Journal --> Stamp : "uses"
+    LoadedConfig --> Config : "contains"
+    Options --> LoadedConfig : "resolves log via"
+```
+
+**Diagram sources**
+- [journal.rs:22-53](file://crates/core/src/journal.rs#L22-L53)
+- [config.rs:30-100](file://crates/core/src/config.rs#L30-L100)
+- [main.rs:60-100](file://crates/app/src/main.rs#L60-L100)
+
+**Section sources**
+- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
+- [config.rs:30-100](file://crates/core/src/config.rs#L30-L100)
+
+## Performance Considerations
+
+Several characteristics follow directly from the implementation.
+
+**Concurrent writers contend on the mutex.** All callers — the input hook thread, the tray thread, the IPC receiver thread, and the main thread — share the same `Journal` (via `Arc` in the app) or borrow it (in tests and pure core logic). Writes are serialized by the interior `Mutex`, so contention is possible under heavy activity, but the critical section is extremely short: a couple of syscalls plus a `flush()`. The hook callback path therefore blocks only briefly; it never waits on anything external.
+
+**Append semantics and retained open handle.** `open` opens the file once with `append(true)` and retains the handle for the lifetime of the process. Reopening per line would incur a syscall and an `fseek` to EOF on every message; retaining the handle lets the OS append buffer internally and reduces I/O overhead. `flush()` after every write trades some throughput for the guarantee that a crash loses at most one line — acceptable for a diagnostic log.
+
+**Mirror emission is uncoupled from the lock.** Because `eprint!` runs after the `Mutex` is released, a slow `stderr` sink cannot stall subsequent log writes. This matters in `--spy-keys`, where keystrokes arrive continuously and the consumer may be a terminal emulator or a redirected file.
+
+**Large log files degrade append performance.** As the file grows, the OS kernel's internal append buffer and the disk subsystem's write amplification increase, and seeking to EOF on fully buffered implementations becomes more expensive. There is no built-in rotation, so a long-running listener with many rule matches accumulates unbounded growth.
+
+**Rotation must be handled externally.** The library intentionally knows nothing about rotating windows or size limits. Operators should rotate the log file through a scheduler or by replacing it between process restarts. Because `open` uses `create(false)` semantics (it never truncates), rotation by renaming and recreating works correctly: the running process continues writing into the old handle until exit, and the new process opens the fresh file.
+
+**Section sources**
+- [journal.rs:22-53](file://crates/core/src/journal.rs#L22-L53)
+- [main.rs:325-465](file://crates/app/src/main.rs#L325-L465)
+
+## Troubleshooting Guide
+
+Common symptoms and their origins:
+
+- **"switch: журнал пишется только в консоль (файл недоступен)"** — `file_failed()` returned `true` during `run()`. The underlying file could not be opened (permission error, missing parent directory, reserved path). Logs still appear in the console when mirroring is enabled, but nothing reaches disk. Verify the resolved path from `--print-log` and the directory's write permissions.
+- **No log file at all after startup** — if `mirror` is `false` (the non-default case) and the file fails to open, `line()` silently skips all work. Only the `--spy-keys`/`--selftest` bootstrap sets `mirror = true`. Check the `Journal::open` call site if the log path looks wrong.
+- **Missing keystrokes in `--spy-keys` output** — the observer uses `recv_timeout` with a 200 ms cadence and breaks when the monotonic deadline elapses or the channel disconnects. If `--spy-ms` is not supplied, it waits up to 3600 s (effectively forever) and requires Ctrl+C. Ensure `--spy-ms` is set when testing scripted behavior.
+- **Duplicate or interleaved console lines** — because mirror writes to `stderr`, they mix with any other program output written there. Redirection of `stdout` alone will not capture them; redirect `stderr` explicitly.
+- **Stale rules after editing `config.json`** — editing the config in place does not apply changes to a running listener. Use the reload mechanism (`--signal reload`) which logs its success or failure and restarts the process; `--init` is safer for scripting since it always reports whether a file was created.
+
+**Section sources**
+- [journal.rs:34-53](file://crates/core/src/journal.rs#L34-L53)
+- [main.rs:326-340](file://crates/app/src/main.rs#L326-L340)
+- [main.rs:1008-1090](file://crates/app/src/main.rs#L1008-L1090)
+- [main.rs:180-200](file://crates/app/src/main.rs#L180-L200)
+
+## Conclusion
+
+The `Journal` type is a compact, fail-open append-only logger that provides exactly what the rest of Switch needs: a timestamped, thread-safe, optionally mirrored event log backed by a single retained file handle. Its design decisions — `Mutex<Option<File>>` for interior mutation, `.ok()`-based fail-open in `open`, immediate `flush()` per line, and mirroring done outside the lock — collectively make it robust against I/O problems, safe to share across threads, and inexpensive enough to call from the hook callback path. Interaction points span configuration resolution (`log_path`), CLI bootstrap (construction, `--print-log`, lifecycle logging), engine-driven rule matching (per-fire logs), and action spawn failures (error logging at the caller). Operational caveats are equally deliberate: external rotation is required, large files degrade append performance, and concurrent writers contend only on a tiny critical section that the hook path never meaningfully blocks on.
