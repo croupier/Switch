@@ -58,6 +58,15 @@ static MUTED_PID: AtomicU32 = AtomicU32::new(0);
 static WATCHDOG: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> =
     std::sync::Mutex::new(None);
 
+/// Перекодировка сейчас в работе. Ставит её поток хука перед отправкой задачи, снимает рабочий
+/// поток по окончании (см. [`DeliverGuard`]).
+///
+/// Смысл один: очередь канала не ограничена, а одна задача `Deliver` спит — ожидание отпускания
+/// клавиш до 1500 мс плюс `settle_ms`. Без флага серия из четырёх быстрых нажатий исполнялась
+/// примерно семь секунд, и последнее перекодирование человек видел уже после того, как набрал
+/// следующий текст.
+static DELIVERING: AtomicBool = AtomicBool::new(false);
+
 struct Options {
     config: Option<PathBuf>,
     send: Option<String>,
@@ -709,7 +718,16 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
                     return Control::Pass;
                 }
                 None => {
-                    let _ = tx.send(Task::Deliver(fire));
+                    // Пока предыдущее перекодирование в работе, новое не встаёт в очередь за ним:
+                    // человек уже набрал дальше, и дописывать текст позже смысла нет. Кто выиграл
+                    // гонку флагом — тот и отправляет задачу; проигравший передаёт в рабочий поток
+                    // причину, чтобы в журнале была строка, а не молчание.
+                    if DELIVERING.swap(true, Ordering::SeqCst) {
+                        let _ = tx.send(Task::Busy);
+                    } else if tx.send(Task::Deliver(fire)).is_err() {
+                        // Рабочего потока больше нет — флаг держать не за кому.
+                        DELIVERING.store(false, Ordering::SeqCst);
+                    }
                 }
             }
         }
@@ -738,13 +756,22 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     let worker = thread::spawn(move || {
         while let Ok(task) = rx.recv() {
             match task {
-                Task::Deliver(fire) => deliver(
-                    &worker_journal,
-                    &worker_actions,
-                    fire,
-                    worker_hold,
-                    worker_settle,
-                    worker_switch_layout,
+                Task::Deliver(fire) => {
+                    // Страховка снимает флаг даже если `deliver` panicked: без неё одна паника
+                    // оставила бы программу глухой к хоткеям до перезапуска — флаг уже никогда не
+                    // сбросился бы.
+                    let _guard = DeliverGuard;
+                    deliver(
+                        &worker_journal,
+                        &worker_actions,
+                        fire,
+                        worker_hold,
+                        worker_settle,
+                        worker_switch_layout,
+                    );
+                }
+                Task::Busy => worker_journal.line(
+                    "пропуск: предыдущее срабатывание ещё выполняется — новое не ждём",
                 ),
                 Task::Caps(fire) => deliver_caps(&worker_journal, fire),
                 Task::LatchCaps => deliver_latch(&worker_journal),
@@ -767,12 +794,25 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
 /// консоль, а низкоуровневый хук обязан возвращаться быстро, иначе Windows снимает его по таймауту.
 enum Task {
     Deliver(Fire),
+    /// Срабатывание пришлось на время, пока предыдущее ещё исполняется: задачу не ставим, а
+    /// причину в журнал отдаём.
+    Busy,
     /// Короткий тап по Caps Lock: переключить раскладку системной комбинацией.
     Caps(Fire),
     /// Долгое нажатие Caps Lock: включить toggle самим. Хук спрятал нажатие, поэтому система его не
     /// перевернула, и без нас Caps Lock так и останется выключенным.
     LatchCaps,
     Skipped(String),
+}
+
+/// Возвращает [`DELIVERING`] в «не работает» при выходе из блока перекодирования — по любой
+/// причине, включая панику.
+struct DeliverGuard;
+
+impl Drop for DeliverGuard {
+    fn drop(&mut self) {
+        DELIVERING.store(false, Ordering::SeqCst);
+    }
 }
 
 struct Prepared {
