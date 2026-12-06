@@ -80,6 +80,30 @@
 | `tools` | — | `make-tray-icons.py` — генератор иконок трея (сырой RGBA 32×32) |
 | корень | — | `switch.bat` — консольное меню (слушать, записать хоткей, самопроверка, журнал), `Cargo.toml` — workspace |
 
+## Документация (Repo Wiki)
+
+Кроме этого README, проект документирован выгрузкой Qoder Repo Wiki — 35 страниц в
+`docs/wiki/en/content`. Начать стоит с [Project Overview](docs/wiki/en/content/Project%20Overview.md),
+далее — [Getting Started & Developer Setup](docs/wiki/en/content/Getting%20Started%20%26%20Developer%20Setup.md)
+(сборка и первый прогон) и [Operations, Debugging & Known Limitations](docs/wiki/en/content/Operations%2C%20Debugging%20%26%20Known%20Limitations.md)
+(журнал, отладка, ограничения). Всё дерево доступно и как папка: [`docs/wiki/en/content`](docs/wiki/en/content).
+
+| Раздел | Страниц | О чём |
+| --- | ---: | --- |
+| [Project Overview](docs/wiki/en/content/Project%20Overview.md) | 1 | постановка задачи и модель «событие → `KeyEvent` → `Engine` → `Fire`» |
+| [Getting Started & Developer Setup](docs/wiki/en/content/Getting%20Started%20%26%20Developer%20Setup.md) | 1 | сборка, запуск, первый прогон |
+| [Operations, Debugging & Known Limitations](docs/wiki/en/content/Operations%2C%20Debugging%20%26%20Known%20Limitations.md) | 1 | журнал, отладка, известные ограничения |
+| [Architecture & Directory Structure](docs/wiki/en/content/Architecture%20%26%20Directory%20Structure/Architecture%20%26%20Directory%20Structure.md) | 5 | слои, структура workspace, абстракция `InputBackend`, состав Windows-слоя, приложение и рекордер |
+| [Core Engine Reference](docs/wiki/en/content/Core%20Engine%20Reference/Core%20Engine%20Reference.md) | 9 | конфиг, спецификация клавиш и её разбор, движок правил, таблицы перекодировки, журнал, запуск действия, публичный API ядра |
+| [Windows Backend Reference](docs/wiki/en/content/Windows%20Backend%20Reference/Windows%20Backend%20Reference.md) | 12 | хук и инъекции, буфер обмена и полный снимок, фокус и окна, консоль и стандартные потоки, мьютекс экземпляра и IPC |
+| [Application Binary & Tooling](docs/wiki/en/content/Application%20Binary%20%26%20Tooling/Application%20Binary%20%26%20Tooling.md) | 6 | `switch.exe`, интерактивная запись хоткея, трей, `switch.bat`, `stub.exe`, справочник ключей CLI |
+
+Страницы читаются и на GitHub, и в редакторе: обычный Markdown со схемами mermaid, а ссылки вида
+`file://…` внутри них указывают на файлы репозитория.
+
+Сама выгрузка плагина лежит в `.qoder/repowiki/` (метаданные, карточки знаний, служебные yaml) и в
+git не попадает: в репозитории держим только текст страниц из `docs/wiki/`.
+
 ## Сборка и запуск
 
 ```bat
