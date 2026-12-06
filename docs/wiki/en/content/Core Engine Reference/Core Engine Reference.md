@@ -105,7 +105,7 @@ Configuration resolution flows through `locate` / `load`, which feed `Config::ru
 | `hotkey` | `String` | `"ctrl+shift"` | Primary combo; single-press rule |
 | `double_hotkey` | `String` | `"shift"` | Double-press rule; empty string disables it |
 | `double_press_window_ms` | `u64` | `350` | Window between two presses for double rules |
-| `consume_hotkey` | `bool` | `true` | Hide matching press + release from applications |
+| `consume_hotkey` | `bool` | `true` | Hide matching press + release from applications. Applies to the double rule only: a single rule decides on release, and the keys cannot be retroactively hidden |
 | `ignore_injected` | `bool` | `true` | Ignore synthetic input so our own `SendInput` does not re-trigger rules |
 | `log_file` | `String` | `"switch.log"` | Journal filename |
 | `action` | `Action` | `stub.exe --log stub.log` | Target program for primary rules |
@@ -124,7 +124,7 @@ Configuration resolution flows through `locate` / `load`, which feed `Config::ru
 
 ### `Rule`, `RuleKind`, `Fire`, `Outcome`
 
-`RuleKind` distinguishes a plain hotkey from a double hotkey, with `as_str()` returning the JSON-style tag used for config mutation. `Rule` bundles its kind, a compiled `Spec`, a `press_count` (1 or 2), the double-window, and whether to consume. `Fire` is the immutable record handed to the caller and serialized into environment variables: `kind`, `spec`, `keys` (held physical keys in order), and `at_ms`. `Outcome` is the per-event result: a list of `Fire` objects plus a `consume` flag.
+`RuleKind` distinguishes a plain hotkey from a double hotkey, with `as_str()` returning the JSON-style tag used for config mutation. `Rule` bundles its kind, a compiled `Spec`, a `press_count` (1 or 2), the double-window, and whether to consume. `Fire` is the immutable record handed to the caller and serialized into environment variables: `kind`, `spec`, `keys` (the physical keys that closed the combination — for a single rule all of them are already released when it fires), and `at_ms`. `Outcome` is the per-event result: a list of `Fire` objects plus a `consume` flag.
 
 **Section sources**
 - [engine.rs:1-75](file://crates/core/src/engine.rs#L1-L75)
@@ -152,7 +152,8 @@ sequenceDiagram
     Backend->>Engine: on_key(KeyEvent)
     Engine->>Engine: stale-gap reset / enabled check
     Engine->>Engine: held tracking & armed slots
-    Engine->>Engine: spec.completes(...) for every Rule
+    Engine->>Engine: spec.completes(...) for double rules
+    Engine->>Engine: episode tracking for single rules
     Engine-->>Backend: Outcome { fires, consume }
     alt outcome.consume
         Backend->>Backend: swallow key event
@@ -207,23 +208,22 @@ flowchart TD
 
 ### `engine` — The Rule-Matching State Machine
 
-`engine.rs` implements the core matching loop. Its central constant is `STALE_GAP_MS = 3_000`: if two consecutive events are farther apart than this, the engine resets all held and armed state, modeling situations like a stuck modifier after a UAC prompt that the hook cannot see through.
+`engine.rs` implements the core matching loop. Its central constant is `STALE_GAP_MS = 3_000`: if two consecutive events are farther apart than this, the engine resets all held, armed and episode state, modeling situations like a stuck modifier after a UAC prompt that the hook cannot see through.
 
-Per-rule state lives in parallel `armed: Vec<Option<Armed>>` slots and a `held: Vec<Held>` list. Each `Armed` records the timestamp and pressed-key set of the first press of a double tap; each `Held` tracks a physically held key plus whether its press was already decided hidden.
+Per-rule state lives in parallel `armed: Vec<Option<Armed>>` and `episode: Vec<Episode>` slots and a `held: Vec<Held>` list. Each `Armed` records the timestamp and pressed-key set of the first press of a double tap; each `Episode` tracks the current key episode of a single-shot rule (whether the group gathered, which keys gathered it, and whether a key outside the group appeared); each `Held` tracks a physically held key plus whether its press was already decided hidden.
 
 `on_key(KeyEvent) -> Outcome` performs the following steps in order:
 
 1. Drop injected events early when `ignore_injected` is set.
 2. Check the stale gap since `last_event_ms`; exceed it ⇒ `reset()`.
 3. Update `last_event_ms` and, if disabled (paused from tray), clear state and return `Outcome::default()`.
-4. Handle key-up: find whether the corresponding press was hidden, remove it from `held`, and return `consume = hidden` with no fires.
+4. Handle key-up: find whether the corresponding press was hidden and remove it from `held`; if nothing is held afterwards, single-shot rules whose episode is complete and unspoiled fire, and all episodes reset. Return `consume = hidden`.
 5. If the key is already in `held`, treat it as auto-repeat: preserve the existing `consume` flag but emit no fires.
 6. Push the key into `held` with `hidden = false`.
-7. Invalidate any armed double-rule slot whose rule does not accept the stray key.
-8. Collect the current pressed set and, for every rule whose `Spec` completes with this key, decide whether to fire:
-   - `press_count == 1` ⇒ immediate `Fire`.
-   - `press_count == 2` ⇒ try to take the armed slot; if it exists and elapsed ≤ `window_ms` and the held keys match, fire; otherwise store a new armed slot and emit nothing.
-9. If the rule asks for `consume`, flip the matching key's `hidden` flag in `held` and set `Outcome.consume`.
+7. Update each single-shot rule's episode: a key outside the group sets `foreign` (disqualification is irreversible until the episode ends), and a fully gathered clean group sets `complete`. A single-shot rule never fires on a press.
+8. Invalidate any armed double-rule slot whose rule does not accept the stray key.
+9. Collect the current pressed set and, for every double rule whose `Spec` completes with this key, try to take the armed slot; if it exists and elapsed ≤ `window_ms` and the held keys match, fire; otherwise store a new armed slot and emit nothing.
+10. If the double rule asks for `consume`, flip the matching key's `hidden` flag in `held` and set `Outcome.consume`.
 
 ```mermaid
 flowchart TD
@@ -238,26 +238,30 @@ flowchart TD
     Enabled -->|Yes| Up{"event.down == false?"}
     Up -->|Yes| HoldHidden{"held has hidden==this key?"}
     HoldHidden --> ClearHold["retain key from held"]
-    ClearHold --> RetUp(["return { consume: hidden, fires: [] }"])
+    ClearHold --> HandsEmpty{"held empty?"}
+    HandsEmpty -->|No| RetUp(["return { consume: hidden, fires: [] }"])
+    HandsEmpty -->|Yes| EpFire["for each single rule:<br/>complete && !foreign ⇒ Fire<br/>episodes reset"]
+    EpFire --> RetUpF(["return { consume: hidden, fires }"])
     Up -->|No| Repeat{"already in held?"}
     Repeat -->|Yes| RetRepeat(["return { consume: held.hidden, fires: [] }"])
     Repeat -->|No| PushHeld["push Held{key, hidden:false}"]
-    PushHeld --> Invalidate["invalidate armed slots where !rule.spec.accepts(key)"]
-    Invalidate --> LoopRules["for each rule"]
+    PushHeld --> EpisodeUpdate["update single-rule episodes:<br/>outside group ⇒ foreign=true<br/>group gathered ⇒ complete"]
+    EpisodeUpdate --> Invalidate["invalidate armed slots where !rule.spec.accepts(key)"]
+    Invalidate --> LoopRules["for each double rule"]
     LoopRules --> Completes{"rule.spec.completes(pressed, key)?"}
     Completes -->|No| NextRule["next rule"]
-    Completes -->|Yes| PressCount{"rule.press_count"}
-    PressCount -->|1| EmitSingle["emit Fire"]
-    PressCount -->|2| Slot{"armed slot ok?<br/>within window && same keys?"}
+    Completes -->|Yes| Slot{"armed slot ok?<br/>within window && same keys?"}
     Slot -->|Yes| EmitDouble["emit Fire"]
     Slot -->|No| Arm["armed[i] = Some(Armed)"]
-    EmitSingle --> Consume{"rule.consume?"}
-    EmitDouble --> Consume
+    EmitDouble --> Consume{"rule.consume?"}
     Consume -->|Yes| Hide["mark held key hidden + set consume"]
     Consume -->|No| Done(["collect fires"])
     Hide --> Done
     Done --> NextRule
     NextRule --> LoopRules
+    RetUp --> End2(["Outcome"])
+    RetUpF --> End2
+    Arm --> End2
 ```
 
 **Diagram sources**

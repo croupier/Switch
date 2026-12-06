@@ -254,7 +254,7 @@ Examples:
 
 - **Type**: boolean flag.
 - **Default**: `false`.
-- **Behavior**: inside `run()` (only the normal listener path), if `opts.consume && rules.iter().any(|rule| !rule.consume)`, it logs `consume: включён ключом --consume, конфиг не меняем` and sets every rule's `consume = true` in memory only. The file is never touched.
+- **Behavior**: inside `run()` (only the normal listener path), if `opts.consume && rules.iter().any(|rule| !rule.consume)`, it logs `consume: включён ключом --consume, конфиг не меняем` and sets every rule's `consume = true` in memory only. The file is never touched. For a single-shot rule this flag hides nothing — its decision arrives on release, and the journal prints `consume=нет (решение на отпускании)` for it.
 - **Interaction**: mutually exclusive with spy. Useful when `consume_hotkey: false` in config but you want to test interception without editing the file.
 
 Example: `switch --consume`
@@ -329,7 +329,7 @@ Example: `switch --settle-ms 400`
 
 - **Type**: `String` (value required).
 - **Default**: `None`.
-- **Behavior**: if present, the very next step in `main()` is the signal branch. `send_signal()` lowercases the name and maps `"reload"` → `Signal::Reload`, `"takeover"` → `Signal::Takeover`; anything else returns `Err("--signal: ждали reload или takeover, получено {other:?}")`. On success it prints `сигнал {name} отправлен слушателю (pid {})`. On `--cfg(not(windows))`, `send_signal` returns `Err("сигналы работающему слушателю пока умеет отправлять только Windows")`.
+- **Behavior**: if present, the very next step in `main()` is the signal branch. `send_signal()` lowercases the name and maps `"reload"` → `Signal::Reload`, `"takeover"` → `Signal::Takeover`; anything else returns `Err("--signal: ждали reload или takeover, получено {other:?}")`. On success it prints `сигнал {name} отправлен слушателю (pid {})`, where the pid is the running listener's process id: `ipc::post` resolves the owner of the found message window via `GetWindowThreadProcessId` and returns that pid, not the CLI's own. On `--cfg(not(windows))`, `send_signal` returns `Err("сигналы работающему слушателю пока умеет отправлять только Windows")`.
 - **Interaction**: mutually exclusive with every other action flag (`--send`, `--selftest`, `--record`, `--spy`, `--consume`, `--init`).
 
 Examples:

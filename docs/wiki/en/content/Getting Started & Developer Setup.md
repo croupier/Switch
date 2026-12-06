@@ -160,7 +160,7 @@ Resolves the previously queried config path and opens it with Notepad++. Falls b
 Resolves the previously queried log path and opens it with the same editor chain as option 5.
 
 ### Option 7 — Listen with hidden firing (--consume)
-Equivalent to option 1 but passes `--consume`, which forces every rule's `consume` flag to `true` for this session without editing the file. In consume mode the pressed keys are swallowed and never reach applications above the listener. When finished, the previous listener is killed first so two listeners do not both claim the keys.
+Equivalent to option 1 but passes `--consume`, which forces every rule's `consume` flag to `true` for this session without editing the file. In consume mode the pressed keys are swallowed and never reach applications above the listener — but only for the double rule; the single rule fires on release and hides nothing. When finished, the previous listener is killed first so two listeners do not both claim the keys.
 
 ```mermaid
 flowchart TD
@@ -198,7 +198,7 @@ The log filename comes from `config.log_file` (defaults to `switch.log`). The ba
 | Hotkey combo | `hotkey` | `ctrl+shift` | Primary rule |
 | Double-tap combo | `double_hotkey` | `shift` | Second rule |
 | Double-tap window | `double_press_window_ms` | `350` | Gap allowed between two taps |
-| Consume keys | `consume_hotkey` | `true` | Hide presses from apps |
+| Consume keys | `consume_hotkey` | `true` | Hide presses from apps (double rule only) |
 | Ignore synthetic | `ignore_injected` | `true` | Skip SendInput-generated events |
 | Log file name | `log_file` | `switch.log` | Journal filename, relative to config dir |
 | Action program | `action.program` | `stub.exe` | Executable launched on trigger |
@@ -254,7 +254,7 @@ You do not need to edit a file manually on first use — options 2 and 3 create 
 
 - `hotkey` — primary combination, e.g. `"ctrl+shift"`.
 - `double_hotkey` — repeated single-key rule, e.g. `"shift"`.
-- `consume_hotkey` — whether to hide the press from applications (default `true`).
+- `consume_hotkey` — whether to hide the press from applications (default `true`; applies to the double rule only).
 - `ignore_injected` — ignore synthetic `SendInput` events from this app (default `true`).
 - `action` — object with `program` (e.g. `"stub.exe"`) and optional `args`/`env`.
 
@@ -286,7 +286,7 @@ This sequence uses only the `switch.bat` menu. Do not edit `config.json` manuall
 1. Build once: `cargo build --workspace --release`, then run `switch.bat`.
 2. Choose **option 2** and press `Ctrl+Shift` while holding it, then release. The recorder prints the resulting spec and writes it as `hotkey`.
 3. Choose **option 4** to self-test. Press Enter to reuse the just-recorded hotkey, and confirm the count. You should see the listener detect the injected keystroke (synthetic input detection is temporarily disabled inside `--selftest`), and `stub.exe` should appear in your task list briefly.
-4. Select some text in any application, then press the recorded hotkey. If `consume_hotkey` is `true`, the key does not reach the active window; otherwise it does. Confirm that whatever `action` points at ran — with the default `stub.exe`, a `stub.log` line appears.
+4. Select some text in any application, then press the recorded hotkey. If `consume_hotkey` is `true` and the double rule fired, the key does not reach the active window; otherwise it does (a single rule never hides its presses). Confirm that whatever `action` points at ran — with the default `stub.exe`, a `stub.log` line appears.
 5. Now trigger the double-tap flow: choose **option 3**, record `Shift` (or whatever key you like), then double-tap it quickly. The engine compares the gap against `double_press_window_ms`; within the window it fires the double rule and runs `double_action` (or `action` if `double_action` is absent).
 
 A helpful diagnostic trick: after changing `consume_hotkey` between `true` and `false`, restart the listener (options 1 or 7) so the engine reloads the rule state. The app supports a `Reload` signal over IPC, which shuts down the current listener and re-launches it with the updated config.

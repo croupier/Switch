@@ -331,7 +331,7 @@ Public API:
 
 - `spawn(handler)` — stores `Arc<Handler>` in `HANDLER`, starts `run` as thread `"switch-ipc"`, stores the `JoinHandle` in `WORKER` and the thread ID in `THREAD_ID`. If spawn fails, cleanup removes the static references.
 - `Signal::message_id(self)` — encodes `"QEX.Switch.reload"` or `"QEX.Switch.takeover"` as UTF-16 and calls `RegisterWindowMessageW`. Safe because the ASCII-literal strings are valid UTF-16 and terminate with zero.
-- `Signal::post(signal)` — looks up the message-only window through `FindWindowExW(None, None, CLASS, None)` and posts `PostMessageW(message_id, WPARAM(0), LPARAM(sender_pid))`. Returns `Err(String)` if the window is not found (no listener running, or running under a different user account) or on OS failure.
+- `Signal::post(signal)` — looks up the message-only window through `FindWindowExW(None, None, CLASS, None)`, reads the found window's owner pid with `GetWindowThreadProcessId`, and posts `PostMessageW(message_id, WPARAM(0), LPARAM(sender_pid))`. On success it returns the listener's pid — the very number the CLI and the journal print. Returns `Err(String)` if the window is not found (no listener running, or running under a different user account) or on OS failure.
 - `shutdown()` — sends `WM_QUIT` to the recorded thread ID, joins the worker, and clears `HANDLER`.
 
 Message pump and dispatch:
@@ -359,7 +359,9 @@ sequenceDiagram
 
     A->>B: Signal::post(Reload)
     B->>B: FindWindowExW("QEX.Switch.listener")
+    B->>B: GetWindowThreadProcessId → listener pid
     B->>C: PostMessageW(id, 0, pid_of_A)
+    B-->>A: Ok(listener_pid)
     C->>D: handler(Signal::Reload, pid_of_A)
     D->>D: RESTART.store(true), stop_listen()
     A-->>E: exit, parent restarts child

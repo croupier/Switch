@@ -195,10 +195,10 @@ flowchart TD
     KeepState --> SetLast
     SetLast --> Enabled{"enabled?"}
     Enabled -->|No| ClearAndReturn["reset() + empty Outcome"]
-    Enabled -->|Up event| HandleUp["Handle release<br/>consume if hidden"]
+    Enabled -->|Up event| HandleUp["Handle release<br/>consume if hidden;<br/>single rules fire once<br/>nothing is held"]
     Enabled -->|Down event| PushHeld["Push held key"]
-    PushHeld --> EvaluateRules["Evaluate rules / double press"]
-    EvaluateRules --> DecideConsume{"rule.consume?"}
+    PushHeld --> EvaluateRules["Update single-rule episodes<br/>Evaluate double rules"]
+    EvaluateRules --> DecideConsume{"rule.consume?<br/>(double rule only)"}
     DecideConsume -->|Yes| MarkHidden["Mark held key hidden"]
     DecideConsume -->|No| FireOnly["Push fire only"]
     MarkHidden --> FireOnly
@@ -240,6 +240,7 @@ classDiagram
     class Engine {
         -Vec~Rule~ rules
         -Vec~Option~armed~ armed
+        -Vec~Episode~ episode
         -Vec~Held~ held
         -bool ignore_injected
         -Option~u64~ last_event_ms
@@ -388,11 +389,13 @@ Diagnosis:
 - [engine.rs:90-110](file://crates/core/src/engine.rs#L90-L110)
 - [config.rs:40-65](file://crates/core/src/config.rs#L40-L65)
 
-### `consume_hotkey` Hiding Both Down and Up Events
+### `consume_hotkey` Hiding Both Down and Up Events (Double Rule Only)
 
-When a rule matches and `rule.consume` is true, the engine marks the corresponding held key as hidden and sets `consume` on the `Outcome`. That flag propagates upward so both the original press and its matching release are suppressed. The documentation notes that hiding the release without hiding the press would leave applications believing a modifier is still depressed, producing inconsistent state.
+When a double rule matches on a press and `rule.consume` is true, the engine marks the corresponding held key as hidden and sets `consume` on the `Outcome`. That flag propagates upward so both the original press and its matching release are suppressed. The documentation notes that hiding the release without hiding the press would leave applications believing a modifier is still depressed, producing inconsistent state.
 
-Operational consequence: enabling `consume_hotkey` makes the hotkey completely transparent to target applications, including Punto. Disabling it reveals the physical keystrokes to applications, which is useful only for debugging interception behavior.
+A single-shot rule never hides presses at all: its decision arrives on release, when the keys have already reached applications and cannot be retroactively hidden. The listener and the journal honestly print `consume=нет (решение на отпускании)` for it.
+
+Operational consequence: enabling `consume_hotkey` makes the double rule's keystrokes transparent to target applications, including Punto. A single hotkey's keystrokes always reach applications, which is also handy for debugging interception behavior.
 
 **Section sources**
 - [engine.rs:150-190](file://crates/core/src/engine.rs#L150-L190)

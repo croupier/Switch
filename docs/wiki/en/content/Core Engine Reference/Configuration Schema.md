@@ -104,7 +104,7 @@ Because `program` is accepted as a plain string rather than a `PathBuf`, the res
 | `hotkey` | `String` | `"ctrl+shift"` | Primary key combination. Empty string disables it. A comma-separated modifier + key spec such as `lctrl+lshift` or just `shift`. |
 | `double_hotkey` | `String` | `"shift"` | Secondary combo: two presses of the same physical key within `double_press_window_ms`. Empty string disables it. |
 | `double_press_window_ms` | `u64` | `350` | Time window (milliseconds) between two presses of the same key to count as a double press. A value of `0` together with a non-empty `double_hotkey` emits a warning. |
-| `consume_hotkey` | `bool` | `true` | When `true`, the matched keystroke is hidden from applications: the hook injects its own keystroke and suppresses the original press/release pairs. Defaults to `true` because the hotkey belongs to Switch. Set to `false` (or override via CLI) only for debugging to verify that the event reaches applications. |
+| `consume_hotkey` | `bool` | `true` | When `true`, the matched keystroke is hidden from applications: the hook injects its own keystroke and suppresses the original press/release pairs. This works for the double rule only: a single rule decides on release, when the keys have already reached applications and cannot be retroactively hidden. Defaults to `true` because the hotkey belongs to Switch. Set to `false` (or override via CLI) only for debugging to verify that the event reaches applications. |
 | `ignore_injected` | `bool` | `true` | When `true`, synthetic events whose `injected` flag is set are discarded before any rule evaluation, preventing the program's own `SendInput`/hooked injections from re-triggering rules. |
 | `log_file` | `String` | `"switch.log"` | Path of the log file. If relative, it is interpreted relative to the directory containing the config file. |
 | `action` | `Action` | spawns `stub.exe --log stub.log` | Command executed on a normal (single) rule match. |
@@ -431,7 +431,7 @@ Common problems surfaced by the configuration system and how to address them:
 | `hotkey:` / `double_hotkey:` error wrapping `SpecError` | Malformed modifier/key spec | Check for extra characters or wrong separators; the inner `SpecError` identifies the position. |
 | Conflicting double press behaviour | Shared keys between `hotkey` and `double_hotkey` | Change `double_hotkey` to a key not present in `hotkey`. |
 | Double press never fires | `double_press_window_ms == 0` or too small | Raise it above `0`; the default is `350`. |
-| Application does not see the keystroke | `consume_hotkey: true` | Temporarily set to `false` (or use the CLI `--consume` override) to confirm the hook intercepts it. |
+| Application does not see the keystroke | `consume_hotkey: true` on the double rule (a single rule never hides presses) | Temporarily set to `false` (or use the CLI `--consume` override) to confirm the hook intercepts it. |
 | Keystrokes trigger rules recursively | `ignore_injected: false` | Re-enable it so synthetic events from the hook are discarded. |
 | Log file not written | `log_file` points somewhere unwritable or `Journal::open` failed | Check permissions; `journal.file_failed()` indicates the handle is absent. |
 | `--print-config` or `--print-log` returns nothing | `config.json` not found in any expected location | Run `--init` first, which creates a default at the app-directory path. |

@@ -292,19 +292,24 @@ flowchart TD
     Start(["Engine::on_key"]) --> InjectedCheck{"ignore_injected and event.injected?"}
     InjectedCheck -->|Yes| ReturnEmpty["Return empty Outcome"]
     InjectedCheck -->|No| StaleCheck{"Gap larger than STALE_GAP_MS?"}
-    StaleCheck -->|Yes| ResetState["Reset armed and held state"]
+    StaleCheck -->|Yes| ResetState["Reset armed, episode and held state"]
     StaleCheck -->|No| EnabledCheck{"enabled?"}
     EnabledCheck -->|No| CleanAndReturn["Reset and return empty Outcome"]
     EnabledCheck -->|Yes| DownCheck{"event.down?"}
     DownCheck -->|No| HandleUp["Clear held key and return consume if hidden"]
+    HandleUp --> EpisodeEnd{"Nothing held anymore?"}
+    EpisodeEnd -->|Yes| FireEpisode["Single rules fire with a<br/>whole unspoiled episode"]
+    FireEpisode --> End(["Return Outcome"])
+    EpisodeEnd -->|No| End
     DownCheck -->|Yes| AutoRepeat{"Already holding same key?"}
     AutoRepeat -->|Yes| ReturnConsume["Return previous consume value"]
     AutoRepeat -->|No| PushHeld["Push held key"]
-    PushHeld --> InvalidateRules["Invalidate double rules not accepting stray key"]
-    InvalidateRules --> MatchRules["Evaluate completed and armed rules"]
-    MatchRules --> Complete{"Rule completes now?"}
+    PushHeld --> UpdateEpisode["Update single-rule episodes:<br/>stray key disqualifies,<br/>gathered group marks complete"]
+    UpdateEpisode --> InvalidateRules["Invalidate double rules not accepting stray key"]
+    InvalidateRules --> MatchRules["Evaluate armed double rules"]
+    MatchRules --> Complete{"Double rule completes now?"}
     Complete -->|No| ArmDouble["Arm double state for next window"]
-    ArmDouble --> End(["Return partial Outcome"])
+    ArmDouble --> End
     Complete -->|Yes| DecideConsumed{"rule.consume?"}
     DecideConsumed --> SetHidden["Mark held key hidden"]
     SetHidden --> AddFire["Add Fire record"]

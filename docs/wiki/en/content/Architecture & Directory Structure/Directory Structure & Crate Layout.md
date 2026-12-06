@@ -447,7 +447,7 @@ Common build/launch issues and their causes, drawn from the actual configuration
 
 2. **"Program did not return config path"** — `--print-config` returned nothing. This usually means the built binary could not initialize stdio; confirm the binary actually ran (check if a new process appears) and that `prepare_stdio()` succeeded.
 
-3. **Hotkey not reaching applications** — the `consume` flag controls whether the event is hidden from apps. Use `--consume` to force hiding even when the config says otherwise, or inspect the journal path from `--print-log`.
+3. **Hotkey not reaching applications** — the `consume` flag controls whether the event is hidden from apps; in practice only the double rule hides presses, while a single rule fires on release and never hides its strokes. Use `--consume` to force hiding even when the config says otherwise, or inspect the journal path from `--print-log`.
 
 4. **Stub debug action not logging** — pass `--log <path>` to `stub.exe`; it opens the file with `create(true)`/`append(true)`/`truncate(false)`. If the path is invalid, errors are printed to stderr.
 

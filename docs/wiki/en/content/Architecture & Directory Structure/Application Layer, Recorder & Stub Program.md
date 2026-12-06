@@ -128,7 +128,7 @@ sequenceDiagram
 | `record` | `--set-hotkey`, `--set-double-hotkey` | Selects which config field should be overwritten interactively. |
 | `spy` | `--spy-keys` | Open keyboard observation without hiding presses from applications. |
 | `spy_ms` | `--spy-keys --timeout-ms N` | Limits spy-mode observation time; zero means indefinite. |
-| `consume` | `--consume` | Hides a trigger even when the active rule would not consume it. |
+| `consume` | `--consume` | Forces `consume` on for every rule; only the double rule actually hides presses. |
 | `signal` | `--signal reload` or `--signal takeover` | Post an IPC message to an already-running instance and exit immediately. |
 | `count` | `--count N` | Number of self-test repetitions. |
 | `gap_ms` | `--gap-ms N` | Timing parameter reused by the listener and diagnostics. |

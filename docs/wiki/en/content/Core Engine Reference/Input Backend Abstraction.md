@@ -94,7 +94,7 @@ The `injected` flag exists specifically so the engine can distinguish a keystrok
 
 The `at_ms` field is used for two independent timeouts:
 
-1. **Stale gap check** — if `ev.at_ms - last_event_ms > STALE_GAP_MS` (currently 3000 ms), the engine resets all armed state. This guards against a UAC prompt or fullscreen app swallowing the hook thread; after such a long silence, nothing held by the previous foreground window should survive.
+1. **Stale gap check** — if `ev.at_ms - last_event_ms > STALE_GAP_MS` (currently 3000 ms), the engine resets all armed and episode state. This guards against a UAC prompt or fullscreen app swallowing the hook thread; after such a long silence, nothing held by the previous foreground window should survive.
 2. **Double-hotkey window** — the time delta between two presses of the same physical key is compared against each `Rule::window_ms`.
 
 Because the timestamp comes from `now_ms()` backed by `Instant`, it is immune to system-clock resynchronisation (NTP jumps) and monotonic within a process lifetime.
@@ -111,7 +111,7 @@ Because the timestamp comes from `now_ms()` backed by `Instant`, it is immune to
 | Variant | Effect on the OS message pump | Typical use |
 |---------|------------------------------|-------------|
 | `Pass` | Call `CallNextHookEx` and let the event continue to the next hook / target application. | No rule matched; ordinary pass-through. |
-| `Consume` | Return `LRESULT(1)` and skip `CallNextHookEx`; the key disappears from the app chain. | A rule matched with `consume: true`, or any rule wanting to hide the stroke. |
+| `Consume` | Return `LRESULT(1)` and skip `CallNextHookEx`; the key disappears from the app chain. | A double rule matched with `consume: true`; a single rule fires on release and never hides its strokes. |
 | `Stop` | Post `WM_QUIT` to the hook thread and return `LRESULT(1)`. Requests teardown of the listener. | Telemetry / recording finish, or explicit stop requested by the user. |
 
 Note the subtlety: `Stop` is *advisory*. The hook thread must observe it by checking the message loop and posting `WM_QUIT`. In the current code, `Control::Stop` triggers `PostQuitMessage(0)` inside `hook_proc`, which causes `GetMessageW` to return a non-positive value and exit the loop. The loop then unregisters the hook and returns `Ok(())` to the original `listen` caller.
@@ -349,8 +349,9 @@ The engine consumes `KeyEvent` fields directly:
 
 - Early return if `ignore_injected && ev.injected`.
 - Stale reset when `last_event_ms` differs by more than `STALE_GAP_MS`.
-- `held` entries track both the key and whether its down-stroke was hidden, so the matching up-stroke is also hidden.
+- `held` entries track both the key and whether its down-stroke was hidden, so the matching up-stroke is also hidden — this happens only for the double rule.
 - `armed` slots hold partial double-hotkey prefixes with their timestamps.
+- `episode` tracks the single-rule group: whether the combo was gathered and whether a foreign key appeared; the firing decision is made at release.
 
 All timing comparisons use `saturating_sub`, so they never underflow across wrap-around or when `last_event_ms` is `None`.
 
@@ -359,17 +360,17 @@ flowchart TD
     Start(["Engine::on_key(ev)"]) --> CheckInjected{"ignore_injected && ev.injected?"}
     CheckInjected -->|Yes| DropEvt["Return empty Outcome"]
     CheckInjected -->|No| CheckGap{"at_ms - last_event_ms > STALE_GAP_MS?"}
-    CheckGap -->|Yes| Reset["reset() — clear armed and held"]
+    CheckGap -->|Yes| Reset["reset() — clear armed, held and episode"]
     CheckGap -->|No| UpdateTs["last_event_ms = Some(at_ms)"]
     Reset --> UpdateTs
     UpdateTs --> Enabled{"enabled?"}
     Enabled -->|No| Reset2["reset() + return empty"]
-    Enabled -->|Down?| HandleUp["up-stroke: retain held keys, set consume=hidden"]
+    Enabled -->|Down?| HandleUp["up-stroke: drop key from held; single rules fire once held is empty"]
     Enabled -->|Down?| AutoRepeat{"already held same key?"}
-    Enabled -->|Down?| PushHeld["push Held(key, hidden=false)"]
+    Enabled -->|Down?| PushHeld["push Held(key, hidden=false) and update episodes"]
     HandleUp --> End(["return Outcome"])
     AutoRepeat --> End
-    PushHeld --> FireCheck["match rules => Outcome with fires, consume"]
+    PushHeld --> FireCheck["double rule match => Outcome with fires, consume"]
     FireCheck --> End
     Reset2 --> End
     DropEvt --> End

@@ -507,7 +507,7 @@ If two copies of the program run, the second wins the hook but steals the key ev
 
 ### Synthesised keys misbehave (stuck modifiers)
 
-After a hotkey fires, the user may still physically hold Ctrl/Shift. A plain synthetic Ctrl+C is then read by the target as Ctrl+Shift+C. Use `wait_for_release` followed by `force_release` before issuing synthetic input, as the injection module documents. Without this, the following synthetic key-up arrives late, and the app sees a genuine (non-injected) release that simply removes the key from its held-set.
+Even after a hotkey fires, the user may still physically hold Ctrl/Shift: the double rule decides on a press, so its keys are still in hand, while a single rule fires only once nothing is held, making the wait there mere insurance. A plain synthetic Ctrl+C is then read by the target as Ctrl+Shift+C. Use `wait_for_release` followed by `force_release` before issuing synthetic input, as the injection module documents. Without this, the following synthetic key-up arrives late, and the app sees a genuine (non-injected) release that simply removes the key from its held-set.
 
 **Section sources**
 - [crates/win/src/hook.rs:64-121](file://crates/win/src/hook.rs#L64-L121)

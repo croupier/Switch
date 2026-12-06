@@ -24,7 +24,7 @@
 10. [Appendices](#appendices)
 
 ## Introduction
-This document describes the rule-matching state machine that drives every hotkey decision. The core is `Engine`, which receives raw keyboard events, matches them against an ordered list of rules, tracks held modifier keys, arms two-step double-tap rules within a configurable time window, detects stale gaps longer than `STALE_GAP_MS` (3 seconds), and produces an `Outcome` describing:
+This document describes the rule-matching state machine that drives every hotkey decision. The core is `Engine`, which receives raw keyboard events, matches them against an ordered list of rules, tracks held modifier keys, follows press episodes for single-shot rules, arms two-step double-tap rules within a configurable time window, detects stale gaps longer than `STALE_GAP_MS` (3 seconds), and produces an `Outcome` describing:
 - which `Fire` records to dispatch downstream, and
 - whether the current key event should be hidden from applications (`consume`).
 
@@ -78,9 +78,9 @@ graph TB
 A `Rule` describes one user-configured behavior. Its fields are:
 - `kind`: either `Hotkey` for a single-shot combination or `DoubleHotkey` for a two-step double-tap.
 - `spec`: the parsed set of physical keys forming the combination.
-- `press_count`: gates the matching path — `1` fires immediately when the combination completes; `2` requires a second press of the same physical key within `window_ms`.
+- `press_count`: gates the matching path — `1` fires at the end of a key episode: once every key has been released and no key outside the rule's group appeared during the episode; `2` requires a second press of the same physical key within `window_ms`.
 - `window_ms`: allowed gap between two taps for `press_count == 2`.
-- `consume`: when true, the matched key’s down and up events are suppressed so applications never see them.
+- `consume`: when true, the matched key’s down and up events are suppressed so applications never see them. This works only for the double rule: a single rule decides on release, by which time the keys have already reached applications.
 
 `RuleKind` is converted to stable strings `"hotkey"` and `"double_hotkey"` for the action launcher environment variable `QEX_RULE`.
 
@@ -92,7 +92,7 @@ A `Rule` describes one user-configured behavior. Its fields are:
 - `fires`: zero or more `Fire` records describing a successful match.
 - `consume`: whether this event must be removed from the OS input stream.
 
-`Fire` carries `kind`, `spec` display string, the pressed `keys` snapshot, and `at_ms`, all of which become environment variables for the spawned action.
+`Fire` carries `kind`, `spec` display string, the pressed `keys` snapshot, and `at_ms`, all of which become environment variables for the spawned action. For a single-shot rule all of these keys have already been released by the time the fire happens.
 
 **Section sources**
 - [engine.rs:36-52](file://crates/core/src/engine.rs#L36-L52)
@@ -100,13 +100,15 @@ A `Rule` describes one user-configured behavior. Its fields are:
 ### Engine State
 - `rules`: sorted, immutable list consumed once at construction.
 - `armed`: index-aligned slot per rule holding an `Option<Armed>` only for enabled matching paths; grows lazily because the vector size equals the number of rules.
+- `episode`: parallel index-aligned array holding each single-shot rule's state for the current key episode.
 - `held`: stack-like list of currently held keys plus whether their down event was hidden.
 - `ignore_injected`: first filter applied to synthetic events.
 - `last_event_ms` and `enabled`: timestamp monotonicity check and runtime pause switch.
 
-Two private structures support this:
+Three private structures support this:
 - `Armed { at_ms, keys }` — when a double-tap’s first step occurred and what keys were pressed then.
-- `Held { key, hidden }` — marks the key whose down was hidden so its up can be suppressed too.
+- `Episode { complete, keys, foreign }` — a single-shot rule's state inside one episode: whether the rule's group fully gathered, which keys gathered it, and whether a key outside the group was pressed.
+- `Held { key, hidden }` — marks the key whose down was hidden so its up can be suppressed too; only the double rule uses this.
 
 **Section sources**
 - [engine.rs:54-140](file://crates/core/src/engine.rs#L54-L140)
@@ -121,22 +123,27 @@ flowchart TD
   Eng -->|filter injected| F1{"ignore_injected ?"}
   F1 -->|yes| Skip["return default Outcome"]
   F1 -->|no| G{"gap > STALE_GAP_MS ?"}
-  G -->|yes| Reset["reset armed + held"]
+  G -->|yes| Reset["reset armed + episode + held"]
   G -->|no| Enabled{"enabled ?"}
   Reset --> Enabled
   Enabled -->|no| Passthrough["passthrough, reset on every event"]
   Enabled -->|no| End
-  Enabled -->|yes| HeldCheck{"same key already held?"}
+  Enabled -->|yes| UpCheck{"key-up event?"}
+  UpCheck -->|yes| ClearHeld["remove key from held<br/>consume = hidden flag"]
+  ClearHeld --> HandsEmpty{"any keys still held?"}
+  HandsEmpty -->|yes| End
+  HandsEmpty -->|no| EpisodeFire["single rules with a whole,<br/>unspoiled episode ⇒ Fire<br/>episodes reset"]
+  EpisodeFire --> End
+  UpCheck -->|no| HeldCheck{"same key already held?"}
   HeldCheck -->|repeat| ConsumeHold["preserve consume flag"]
   HeldCheck -->|new| Push["push Held"]
-  Push --> ArmReset["clear slots whose spec rejects foreign key"]
-  ArmReset --> LoopRules["loop rules × pressed_keys"]
+  Push --> EpisodeUp["update single-rule episode:<br/>foreign key disqualifies until all released;<br/>group gathered ⇒ complete"]
+  EpisodeUp --> ArmReset["clear slots whose spec rejects foreign key"]
+  ArmReset --> LoopRules["loop double rules × pressed_keys"]
   LoopRules --> Match{"completes() ?"}
   Match -->|no| NextRule["next rule"]
-  Match -->|yes| PressCount{"press_count == 2 ?"}
-  PressCount -->|no| Fire["collect Fire"]
-  PressCount -->|yes| Compare["window_ok AND same_keys() ?"]
-  Compare -->|yes| Fire
+  Match -->|yes| Compare["window_ok AND same_keys() ?"]
+  Compare -->|yes| Fire["collect Fire"]
   Compare -->|no| Store["store Armed"]
   Fire --> Consumed{"rule.consume ?"}
   Consumed -->|yes| MarkHidden["mark held.hidden = true"]
@@ -145,11 +152,10 @@ flowchart TD
   Collect --> More{"more rules ?"}
   More -->|yes| NextRule
   More -->|no| ConsumeOut{"any consume ?"}
-  HoldOut["consume = held key hidden"] --> ConsumeOut
+  ConsumeOut --> End
   Passthrough --> End(["Outcome"])
   Skip --> End
   ConsumeHold --> End
-  ConsumeOut --> End
   Store --> End
 ```
 
@@ -162,7 +168,7 @@ flowchart TD
 ### Event filtering and staleness reset
 `on_key` begins with three cheap guards:
 1. If `ignore_injected` is true and the event has `injected`, return an empty `Outcome` without touching state.
-2. If the elapsed time since `last_event_ms` exceeds `STALE_GAP_MS`, clear `held` and all `armed` slots before recording `last_event_ms`.
+2. If the elapsed time since `last_event_ms` exceeds `STALE_GAP_MS`, clear `held`, all `armed` slots and all `episode` states before recording `last_event_ms`.
 3. If `enabled` is false, reset every event and return an empty `Outcome`; this keeps the engine silent while paused from the tray icon.
 
 The staleness check prevents a modifier pressed across long delays — such as a UAC prompt outside the hook — from being remembered as still held.
@@ -175,30 +181,35 @@ The staleness check prevents a modifier pressed across long delays — such as a
 For key-up events the engine:
 - Looks up whether any currently held instance of the same physical key was marked hidden.
 - Removes the key from the held list.
+- If nothing is held afterwards, the episode of single-shot rules has ended: rules whose group fully gathered and was never spoiled by a foreign key fire, and every single-shot episode is reset.
 - Returns `consumes = hidden`.
 
 Before rule matching, if the incoming down event shares a key with an existing held entry, it is treated as an OS auto-repeat. Only the previously decided consume status is propagated; no armed slot advances and no fire is recorded. This is essential: auto-repeats must not count as a second tap for double-hotkey rules.
 
 **Section sources**
-- [engine.rs:132-160](file://crates/core/src/engine.rs#L132-L160)
+- [engine.rs:167-197](file://crates/core/src/engine.rs#L167-L197)
 
 ### Foreign key resets double-tap armed slots
-After pushing a new held key, any rule whose `Spec::accepts(key)` is false has its armed slot cleared. This implements the invariant that “any unrelated key interrupts a double-tap progression.” Consequently, pressing another character while waiting for a second shift tap invalidates that rule’s wait.
+After pushing a new held key, any rule whose `Spec::accepts(key)` is false has its armed slot cleared. This implements the invariant that “any unrelated key interrupts a double-tap progression.” Consequently, pressing another character while waiting for a second shift tap invalidates that rule’s wait. For single-shot rules a foreign key does the same to the episode: the `foreign` flag disqualifies it until everything is released.
 
 **Section sources**
-- [engine.rs:162-176](file://crates/core/src/engine.rs#L162-L176)
+- [engine.rs:224-236](file://crates/core/src/engine.rs#L224-L236)
+- [engine.rs:245-249](file://crates/core/src/engine.rs#L245-L249)
 
 ### Single-shot matching (press_count == 1)
-When a rule’s `Spec::completes(&pressed, key)` succeeds, the engine creates a `Fire` containing the full pressed snapshot and appends it to `Outcome.fires`. The pressed sequence therefore represents the exact physical combination that closed the rule, independent of pressing order; `Spec::completes` checks that every token is present in the held set excluding the completing key.
+A single-shot rule never fires on a press. The engine tracks an “episode” — from the first press of any key until no key is held at all. Inside an episode each rule keeps an `Episode`: `keys` collects the group's physical keys (the same group typed with other hands is a different value), `complete` records that the group fully gathered without foreign keys, and `foreign` records that a key outside the group was pressed.
 
-If `rule.consume` is true, `Outcome.consume` becomes true and the matching `Held` entry is marked `hidden`, ensuring the corresponding up event will also be swallowed.
+The decision happens on the key-up event after which the held set became empty: a `Fire` is created only if `complete` is true and `foreign` is false. A foreign key (an arrow, a letter, an extra modifier) irreversibly disqualifies the episode until its end, so “Ctrl+Shift+arrow” stays entirely the editor's system word-selection combo, while simply pressing and releasing “Ctrl+Shift” does trigger the recode. Release order does not matter: releasing the arrow first still leaves the episode spoiled.
+
+Because the decision arrives after the keys have already reached applications, `consume` cannot physically hide a single-shot rule's presses; `Held.hidden` remains a double-rule mechanism.
 
 **Section sources**
-- [engine.rs:178-200](file://crates/core/src/engine.rs#L178-L200)
-- [hotkey.rs:288-312](file://crates/core/src/hotkey.rs#L288-L312)
+- [engine.rs:66-83](file://crates/core/src/engine.rs#L66-L83)
+- [engine.rs:138-148](file://crates/core/src/engine.rs#L138-L148)
+- [engine.rs:176-237](file://crates/core/src/engine.rs#L176-L237)
 
 ### Two-step double-tap matching (press_count == 2)
-For `DoubleHotkey`:
+For `DoubleHotkey`, matching still closes on the press:
 - Take the existing `Armed` slot.
 - On a match inside `window_ms` with identical pressed keys, emit a `Fire` instead of replacing the armed state.
 - Otherwise store the current `at_ms` and pressed `keys` as the next expected arm and return no fire.
@@ -208,44 +219,45 @@ Two important consequences follow:
 - The second press consumes both its own down and its corresponding up once matched.
 
 **Section sources**
-- [engine.rs:201-224](file://crates/core/src/engine.rs#L201-L224)
+- [engine.rs:240-290](file://crates/core/src/engine.rs#L240-L290)
 
 ### Consume finalization and fire collection
-`Outcome.consume` becomes true if any rule’s `consume` bit is set for this event. That single flag is sufficient because the engine hides only the specific physical key whose down event completed a rule — not every held modifier. Downstream input code uses the boolean to decide whether to suppress the OS event.
+`Outcome.consume` becomes true if any rule’s `consume` bit is set for this event. That single flag is sufficient because the engine hides only the specific physical key whose down event completed a double rule — not every held modifier. Single-shot rules never raise `consume`: their decision comes on release. Downstream input code uses the boolean to decide whether to suppress the OS event.
 
 **Section sources**
-- [engine.rs:205-224](file://crates/core/src/engine.rs#L205-L224)
+- [engine.rs:277-286](file://crates/core/src/engine.rs#L277-L286)
 
 ### State transition sequences
 
-#### Sequence 1: typing Ctrl+Shift once triggers a match
-1. `Ctrl` down enters `held`.
-2. `Shift` down calls `Spec::completes`. All tokens exist in the held set minus the completing key, so the rule completes.
-3. For `press_count == 1`, a `Fire` is pushed.
-4. If `consume` is true, the `Shift` `Held` entry is marked hidden; otherwise it remains visible.
-5. Repeated `Shift` repeats keep `consume` but do not refire.
+#### Sequence 1: typing Ctrl+Shift once triggers a match on release
+1. `Ctrl` down enters `held`; the episode records the group's first key.
+2. `Shift` down gathers the group: `complete` becomes true, but nothing fires — the episode is still running.
+3. `Shift` up: `Ctrl` is still in `held` — no fire.
+4. `Ctrl` up: nothing is held anymore, the episode ended clean — a `Fire` is pushed and the episode resets.
+5. If an arrow joins the same episode, `foreign` disqualifies it and no fire happens at all.
 
 ```mermaid
 sequenceDiagram
   participant BE as "InputBackend"
   participant ENG as "Engine"
-  participant SPEC as "Spec"
   participant OUT as "Outcome"
 
   BE->>ENG: on_key(CTRL down)
-  ENG->>ENG: push Held
+  ENG->>ENG: push Held + episode.keys
   ENG-->>BE: Outcome{fires:[]}
   BE->>ENG: on_key(SHIFT down)
-  ENG->>SPEC: completes([CTRL], SHIFT)
-  SPEC-->>ENG: true
-  ENG->>ENG: press_count==1 ⇒ Fire
-  ENG->>ENG: optional consume → mark held.hidden
-  ENG-->>OUT: Outcome{fires:[Fire], consume}
+  ENG->>ENG: group gathered ⇒ complete
+  ENG-->>BE: Outcome{fires:[]}
+  BE->>ENG: on_key(SHIFT up)
+  ENG->>ENG: held not empty ⇒ episode continues
+  ENG-->>BE: Outcome{fires:[]}
+  BE->>ENG: on_key(CTRL up)
+  ENG->>ENG: held empty && complete && !foreign ⇒ Fire
+  ENG-->>OUT: Outcome{fires:[Fire], consume:false}
 ```
 
 **Diagram sources**
-- [engine.rs:162-224](file://crates/core/src/engine.rs#L162-L224)
-- [hotkey.rs:288-312](file://crates/core/src/hotkey.rs#L288-L312)
+- [engine.rs:167-237](file://crates/core/src/engine.rs#L167-L237)
 
 #### Sequence 2: pressing the same combination twice within window_ms
 For `shift` double-tap with a short window:
@@ -284,7 +296,7 @@ Configuration sets policy before the engine runs:
 - `ignore_injected` determines whether synthetic events bypass matching entirely.
 - `double_press_window_ms` supplies the timing gate for double-tap mode.
 
-The `Action` struct provides the program, arguments, environment, and these two behavioral switches. When the engine returns `consume: true`, the calling input loop suppresses the OS-level down and up events, preventing the application from seeing the matched key.
+The `Action` struct provides the program, arguments, environment, and these two behavioral switches. When the engine returns `consume: true`, the calling input loop suppresses the OS-level down and up events, preventing the application from seeing the matched key. Only the double rule can do this: a single rule fires on release, when the hiding decision can no longer be made.
 
 **Section sources**
 - [config.rs:20-110](file://crates/core/src/config.rs#L20-L110)
@@ -352,7 +364,7 @@ Overall cost is approximately `O(rules × armed_slots)`, where the number of arm
 ## Troubleshooting Guide
 - **Double-tap never fires**: Check that the second press falls within `double_press_window_ms` and that the pressed key set matches exactly, including left/right side.
 - **Auto-repeat counts as a second tap**: Verify that the platform backend sends separate auto-repeat down events; the engine treats repeats differently by rejecting duplicates in `held` before rule scanning.
-- **Matched key leaks into applications**: Confirm `consume_hotkey` is enabled and that `rule.consume` is set. Hidden releases are paired automatically by marking the held entry.
+- **Matched key leaks into applications**: Confirm `consume_hotkey` is enabled and that `rule.consume` is set. Hidden releases are paired automatically by marking the held entry. Do not expect hiding from a single-shot rule: it decides on release and never hides presses at all.
 - **Long pause causes stale modifiers**: Delays beyond `STALE_GAP_MS` intentionally reset state, which is required when the system blocks the hook between applications.
 - **Paused engine appears alive**: While paused, the engine resets on every event, so no fire or consume occurs. Rules resume only after `set_enabled(true)` and fresh key presses.
 
@@ -368,9 +380,9 @@ The engine cleanly separates three concerns: parsing and completeness checking l
 ## Appendices
 
 ### Key lifecycle summary
-- **Down event**: enter held list, reset incompatible armed slots, match rules, advance or record double-tap state, optionally mark hidden.
-- **Up event**: locate held entry, decide consume based on visibility flag, remove entry.
-- **Stale gap**: clear held and all armed slots.
+- **Down event**: enter held list, update the single-shot rule's episode (gather the group or spoil it with a foreign key), reset incompatible armed slots, advance or record double-tap state, optionally mark hidden (double rule only).
+- **Up event**: locate held entry, decide consume based on visibility flag, remove entry; if nothing is held anymore, fire single-shot rules with a whole unspoiled episode and reset the episodes.
+- **Stale gap**: clear held, all armed slots and all episode states.
 - **Disabled engine**: reset and return an empty outcome for every event.
 
 **Section sources**

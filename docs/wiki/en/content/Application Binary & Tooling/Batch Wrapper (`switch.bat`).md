@@ -77,7 +77,7 @@ The following table maps numbered options to their runtime effects.
 | `4` | Self-test: send a combination and report what the listener observed. | Uses configurable combo and invocation count. |
 | `5` | Open the configuration file in the resolved editor. | Does not start the listener. |
 | `6` | Open the current journal file in the resolved editor. | Does not start the listener. |
-| `7` | Listen while hiding matched key events. | Equivalent to option `1` plus `--consume`. |
+| `7` | Listen while hiding matched key events. | Equivalent to option `1` plus `--consume`; only the double rule actually hides presses. |
 | `0` or Enter at the prompt | Exit immediately. | No extra confirmation beyond the displayed prompt text. |
 
 **Section sources**

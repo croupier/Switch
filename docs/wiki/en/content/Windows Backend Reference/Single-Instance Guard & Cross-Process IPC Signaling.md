@@ -91,7 +91,7 @@ Two public surfaces are consumed beyond the crate:
 | `Signal { Reload, Takeover }` | `ipc.rs` | Message type with a `name()` string and an id computed via `RegisterWindowMessageW` | `main.rs` `send_signal`; `ipc.rs` message dispatch |
 | `spawn(on_signal)` | `ipc.rs` | Creates the handler closure, registers the message ids, starts the message-loop thread | `main.rs` `run` |
 | `shutdown()` | `ipc.rs` | Posts `WM_QUIT` to the worker thread id, joins the thread, clears the handler | `main.rs` before restart |
-| `post(signal)` | `ipc.rs` | Finds the listener window by class and posts the signal with the sender pid in `lParam` | `main.rs` `send_signal`, `notify_reload` |
+| `post(signal)` | `ipc.rs` | Finds the listener window by class, posts the signal with the sender pid in `lParam` and returns the recipient pid | `main.rs` `send_signal`, `notify_reload` |
 
 **Section sources**
 - [instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
@@ -291,7 +291,8 @@ There is also a subtle self-post detail documented in the comment around the mes
 1. Encode `CLASS` to UTF-16 with a null terminator.
 2. Call `FindWindowExW(None, None, PCWSTR(class_wide), PCWSTR::null())` — search from the root, looking for a child window whose class matches. If none is found, return `Err` with a string explaining that the listener is either not running or running under a different account.
 3. Read `std::process::id()` as the sender pid, cast to `usize` then `isize`.
-4. Call `PostMessageW(Some(hwnd), signal.message_id(), WPARAM(0), LPARAM(from))` and map any Win32 error into an error string.
+4. Call `GetWindowThreadProcessId` on the found window to read its owner's pid — that is the listener whose id the CLI and the journal later print.
+5. Call `PostMessageW(Some(hwnd), signal.message_id(), WPARAM(0), LPARAM(from))`, map any Win32 error into an error string, and return the recipient pid on success.
 
 The whole body lives in one `unsafe` block (the `FindWindowExW` and `PostMessageW` calls), with safety annotations noting that the UTF-16 buffers stay valid for the duration of the call and that the functions merely queue a message to another process's thread queue.
 
@@ -396,7 +397,7 @@ The following table maps symptoms to likely causes and resolutions.
 
 **`FindWindowExW` finding a dying instance's window.** This is exactly why `shutdown` posts `WM_QUIT`, then joins, then clears the handler. The `run` loop clears `THREAD_ID` *after* the loop exits and then calls `DestroyWindow`. Once the window is destroyed, subsequent `FindWindowExW` calls cannot match it. Without the join, a newly launched process could observe the window still existing and route its signal to the dead process.
 
-**Error propagation to the CLI.** Every error path in `ipc.rs` returns `Result<(), String>` (for `post`) or `Result<String, String>` (for `send_signal`), so the CLI can print a single human-readable line. The comment on `post` states the rationale: the error text goes to the user, who needs to know why nothing was applied. `shutdown` returns `()` because its failures are best reported by the caller's subsequent observation that the window is gone.
+**Error propagation to the CLI.** Every error path in `ipc.rs` returns `Result<u32, String>` (for `post`, where success carries the recipient pid) or `Result<String, String>` (for `send_signal`), so the CLI can print a single human-readable line. The comment on `post` states the rationale: the error text goes to the user, who needs to know why nothing was applied. `shutdown` returns `()` because its failures are best reported by the caller's subsequent observation that the window is gone.
 
 **Section sources**
 - [instance.rs:31-84](file://crates/win/src/instance.rs#L31-L84)
