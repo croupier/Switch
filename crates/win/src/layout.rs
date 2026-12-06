@@ -27,6 +27,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MapVirtualKeyW, SendInput, VIRTUAL_KEY,
 };
 use windows::core::PCWSTR;
+// Фокусное окно: раскладка принадлежит его потоку ввода, а не нашему.
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 /// Современное место, куда Windows пишет выбор пользователя: `HKCU\Keyboard Layout\Toggle`,
 /// параметр `Hotkey` (REG_SZ "1"…"5"). Измерено на машине владельца проекта 2026-12-06: ключ есть,
@@ -77,9 +79,12 @@ fn hotkey_codes(raw: &str) -> Option<Vec<u16>> {
 /// не влезли в буфер.
 fn read_string(subkey: &str, value_name: &str) -> Option<String> {
     let key: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
-    // Legacy-имя содержит NUL в середине ("Toggle\0Hotkey"), поэтому кодируем его вручную и передаём
-    // точную длину — обычный C-указатель на такой строке оборвался бы на "Toggle".
-    let value: Vec<u16> = value_name.encode_utf16().collect();
+    // Legacy-имя содержит NUL в середине ("Toggle\0Hotkey"), поэтому кодируем его вручную: C-строка
+    // оборвалась бы на "Toggle". Конечный NUL обязателен для обоих имён — без него `RegGetValueW`
+    // читает мусор за концом вектора и отвечает «значения нет». Замер 2026-12-06 21:01: журнал писал
+    // «параметра переключателя нет», хотя `HKCU\Keyboard Layout\Toggle\Hotkey = 1` там есть.
+    let mut value: Vec<u16> = value_name.encode_utf16().collect();
+    value.push(0);
     let mut buf = [0u16; 16];
     let mut size = std::mem::size_of_val(&buf) as u32;
     unsafe {
@@ -155,10 +160,20 @@ fn layout_count() -> usize {
     }
 }
 
-/// Текущая раскладка потока ввода — пишем её в журнал до и после, чтобы по логу было видно,
-/// сработало ли переключение.
+/// Раскладка фокусного окна — пишем её в журнал до и после, чтобы по логу было видно, сработало ли
+/// переключение.
+///
+/// Спрашиваем именно чужое окно, а не себя: `GetKeyboardLayout(0)` отдаёт раскладку потока, который
+/// его вызвал, а раскладка — свойство потока ввода. У нашего рабочего потока она стоит на месте, даже
+/// когда переключатель дошёл до редактора, и живая проверка 2026-12-06 21:01 показывала ложное
+/// «04190419 → 04190419 (без изменений)».
 fn current_layout() -> u32 {
-    unsafe { GetKeyboardLayout(0).0 as usize as u32 }
+    unsafe {
+        // Окна может не быть (нет фокуса, экран заблокирован) — тогда `GetWindowThreadProcessId`
+        // вернёт 0, и остаёмся на своём потоке: журнал честнее покажет отсутствие окна, чем ошибку.
+        let focus_thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        GetKeyboardLayout(if focus_thread == 0 { 0 } else { focus_thread }).0 as usize as u32
+    }
 }
 
 /// Переключить раскладку так, как это сделал бы человек своей комбинацией.
