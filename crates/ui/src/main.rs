@@ -361,7 +361,8 @@ fn notify_reload(_path: &Path) -> String {
 /// копии вместе с нашим pid.
 #[cfg(windows)]
 fn send_pause(ui: &Ui, on: bool) {
-    if PAUSE_SENT.swap(on, Ordering::SeqCst) == on {
+    let was = PAUSE_SENT.swap(on, Ordering::SeqCst);
+    if was == on {
         return;
     }
     let signal = if on {
@@ -381,7 +382,13 @@ fn send_pause(ui: &Ui, on: bool) {
         ),
         // Слушателя нет — значит настраиваемся до запуска программы или после её выключения.
         // Окно от этого не сломается, но в журнале должно быть видно, почему пауза не встала.
-        Err(err) => say(ui, &format!("ui: ipc: {signal:?} не прошёл — {err}")),
+        // Флаг откатываем: он описывает состояние СЛУШАТЕЛЯ, а мы его не изменили. Без отката
+        // следующее «в окно» промолчало бы (`was == on`), и запущенный позже слушатель так и
+        // остался бы живым под набираемой комбинацией.
+        Err(err) => {
+            PAUSE_SENT.store(was, Ordering::SeqCst);
+            say(ui, &format!("ui: ipc: {signal:?} не прошёл — {err}"));
+        }
     }
 }
 
