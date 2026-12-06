@@ -2920,6 +2920,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "switch-record"
+version = "0.1.0"
+dependencies = [
+ "switch-core",
+ "switch-win",
+]
+
+[[package]]
 name = "switch-stub"
 version = "0.1.0"
 dependencies = [
