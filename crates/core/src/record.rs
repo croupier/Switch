@@ -226,6 +226,11 @@ impl Recorder {
                 sink(Note::Cancelled);
                 return Step::Cancel;
             }
+            // Клавиша попадает в удерживаемые ДО разбора: иначе защита от автоповтора выше её не
+            // видит, и удержанный Backspace — каждый повтор снимает ещё одну клавишу, пока комбо
+            // не опустеет и запись не отменится — съедал всю комбинацию. Человек держит Backspace,
+            // чтобы стереть опечатку, и терял запись целиком.
+            self.held.push(ev.key);
             // Backspace — откат последней клавиши, а не клавиша комбинации: иначе «зажал,
             // опечатался, поправился» записалось бы как Ctrl+Shift+Backspace.
             if ev.key.id == KeyId::Named(NamedKey::Backspace) {
@@ -243,7 +248,6 @@ impl Recorder {
                 }
                 return Step::Keep;
             }
-            self.held.push(ev.key);
             // Клавишу отпустили и нажали снова, не выпуская остальные: это та же комбинация,
             // дубликат в конфиг не пишем.
             if self.combo.contains(&ev.key) {
@@ -544,6 +548,29 @@ mod tests {
             events.len(),
             "откат не завершает запись, ждём отпускания"
         );
+    }
+
+    #[test]
+    fn held_backspace_repeats_do_not_eat_the_combo() {
+        // Backspace удерживают, чтобы стереть опечатку, и Windows шлёт автоповторы. До переноса
+        // `held.push` в начало каждый повтор снимал ещё одну клавишу: комбинация пустела и запись
+        // отменялась. Откатываться должен ровно один раз — первое нажатие.
+        let (done, used) = replay_run(&[
+            ev(LCTRL, true, 100),
+            ev(LSHIFT, true, 140),
+            ev(BS, true, 200),
+            ev(BS, true, 260),
+            ev(BS, true, 320),
+            ev(BS, false, 380),
+            ev(LSHIFT, false, 400),
+            ev(LCTRL, false, 420),
+        ]);
+        assert_eq!(
+            done,
+            Recorded::Done("LCtrl".into()),
+            "три нажатия Backspace подряд откатили одну клавишу"
+        );
+        assert_eq!(used, 8, "отмена не случилась ни на одном повторе");
     }
 
     #[test]
