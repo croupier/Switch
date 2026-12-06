@@ -235,6 +235,18 @@ fn codes_to_spec(codes: Vec<String>) -> Result<String, String> {
         .map_err(|err| err.to_string())
 }
 
+/// Сырое событие клавиатуры страницы — одной строкой в журнал окна.
+///
+/// Нужен след, а не ещё одна ветка логики: по кадру окна «клавишу не принесли» и «принесли, но
+/// отбросили» неотличимы, а именно этим расходится пара «два Shift» (в итоге одна клавиша) и
+/// «LCtrl+LShift» (две). Здесь видно, что реально приносит WebView2: `code`, `key` и флаг
+/// автоповтора.
+#[tauri::command]
+fn key_trace(ui: tauri::State<'_, Ui>, kind: String, code: String, key: String, repeat: bool) {
+    let flag = if repeat { "да" } else { "нет" };
+    say(&ui, &format!("key: {kind} code={code} key={key} repeat={flag}"));
+}
+
 /// Состояние окна настройки.
 ///
 /// Только журнал: нажатия слушает сама страница, и Rust больше не держит ни флага записи,
@@ -487,6 +499,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             read_state,
             codes_to_spec,
+            key_trace,
             save,
             quit
         ])

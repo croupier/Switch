@@ -263,15 +263,44 @@ function refreshLabels() {
   );
 }
 
-/* Одно событие страницы во время записи. */
+/*
+  Машина записи — ровно три шага, как их сформулировал человек 2026-12-06:
+
+    1. снимаем кейдауны — в `pressed` попадает `event.code` каждой новой физической клавиши;
+    2. сверяем с кейапами — кейап убирает свой `code` из списка;
+    3. сохраняем — как только список опустел (все отпущены), набор готов.
+
+  Порядок отпускания не важен: «LShift, RShift, отпустил RShift, отпустил LShift» и «…отпустил
+  LShift, потом RShift» дают один и тот же `LShift+RShift` — шаг 2 удаляет по `code`, а не с конца.
+
+  Источник истины — список нажатых клавиш, а НЕ флаг `event.repeat`: он считает повтором любое
+  событие с тем же `event.key`, а у двух Shift он общий («Shift»), поэтому правый Shift, нажатый
+  с зажатым левым, терялся и набор выходил в одну клавишу (претензия 2026-12-06; при этом
+  «LCtrl+LShift» писался — там `key` разные). Blink на Windows вычисляет этот флаг по
+  `windows_key_code` и `key_identifier` — оба для двух Shift совпадают, а `code`/`location` он не
+  смотрит; известный отчёт — https://bugs.chromium.org/p/chromium/issues/detail?id=1326179,
+  MDN прямо советует для физической клавиатуры полагаться на `code`, а не на `key`.
+*/
 async function onPageKey(event) {
   // Страница не должна реагировать: Tab иначе уводит фокус, Backspace — править поле.
   event.preventDefault();
   event.stopPropagation();
 
+  /*
+    След каждого события в журнале окна. Нужно, чтобы различить два случая, которые по кадру
+    окна неотличимы: клавишу вообще не принесли, и принесли, но мы её отбросили. Замер
+    2026-12-06: пара «два Shift» даёт в итоге одну клавишу, а «LCtrl+LShift» — две.
+  */
+  invoke("key_trace", {
+    kind: event.type,
+    code: event.code,
+    key: event.key,
+    repeat: event.repeat,
+  }).catch(() => {});
+
   if (event.type === "keydown") {
     if (event.key === "Escape") return cancelRecording("Esc");
-    if (event.repeat) return; // автоповтор удерживаемой клавиши — не новое нажатие
+    if (pressed.includes(event.code)) return; // шаг 1: клавишу уже держим — это автоповтор, не новое нажатие
     if (event.key === "Backspace") {
       if (pressed.length === 0) return cancelRecording("Backspace без набранных клавиш");
       pressed.pop();
@@ -296,7 +325,10 @@ async function onPageKey(event) {
   }
 
   const at = pressed.indexOf(event.code);
-  if (at < 0) return; // отпущено то, что мы не брали (в том числе фантомный Ctrl)
+  // Шаг 2: отпущено то, чего в списке нет. Ожидаемо для фантомного Ctrl от AltGr — его кейдаун
+  // мы сами сняли на шаге 1. Больше таких событий измерено не было, поэтому клавишу из чужого
+  // кейапа не восстанавливаем: если он появится, его покажет след key_trace.
+  if (at < 0) return;
   pressed.splice(at, 1);
   if (pressed.length > 0) return renderCaps();
 
