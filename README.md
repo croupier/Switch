@@ -82,24 +82,33 @@
 
 ## Документация (Repo Wiki)
 
-Кроме этого README, проект документирован выгрузкой Qoder Repo Wiki — 35 страниц в
-`docs/wiki/en/content`. Начать стоит с [Project Overview](docs/wiki/en/content/Project%20Overview.md),
-далее — [Getting Started & Developer Setup](docs/wiki/en/content/Getting%20Started%20%26%20Developer%20Setup.md)
-(сборка и первый прогон) и [Operations, Debugging & Known Limitations](docs/wiki/en/content/Operations%2C%20Debugging%20%26%20Known%20Limitations.md)
-(журнал, отладка, ограничения). Всё дерево доступно и как папка: [`docs/wiki/en/content`](docs/wiki/en/content).
+Кроме этого README, проект документирован выгрузкой Qoder Repo Wiki — 35 страниц в двух локалях:
+`docs/wiki/en/content` (оригинал) и `docs/wiki/ru/content` (русский перевод). Дерево файлов
+зеркальное: путь страницы совпадает, отличается только каталог локали. Начать стоит с
+[Project Overview](docs/wiki/en/content/Project%20Overview.md) /
+[обзора на русском](docs/wiki/ru/content/Project%20Overview.md), далее —
+[Getting Started & Developer Setup](docs/wiki/en/content/Getting%20Started%20%26%20Developer%20Setup.md) /
+[сборка и первый прогон](docs/wiki/ru/content/Getting%20Started%20%26%20Developer%20Setup.md) и
+[Operations, Debugging & Known Limitations](docs/wiki/en/content/Operations%2C%20Debugging%20%26%20Known%20Limitations.md) /
+[журнал, отладка, ограничения](docs/wiki/ru/content/Operations%2C%20Debugging%20%26%20Known%20Limitations.md).
+Полные списки страниц — как папки: [`docs/wiki/en/content`](docs/wiki/en/content) и
+[`docs/wiki/ru/content`](docs/wiki/ru/content).
 
-| Раздел | Страниц | О чём |
-| --- | ---: | --- |
-| [Project Overview](docs/wiki/en/content/Project%20Overview.md) | 1 | постановка задачи и модель «событие → `KeyEvent` → `Engine` → `Fire`» |
-| [Getting Started & Developer Setup](docs/wiki/en/content/Getting%20Started%20%26%20Developer%20Setup.md) | 1 | сборка, запуск, первый прогон |
-| [Operations, Debugging & Known Limitations](docs/wiki/en/content/Operations%2C%20Debugging%20%26%20Known%20Limitations.md) | 1 | журнал, отладка, известные ограничения |
-| [Architecture & Directory Structure](docs/wiki/en/content/Architecture%20%26%20Directory%20Structure/Architecture%20%26%20Directory%20Structure.md) | 5 | слои, структура workspace, абстракция `InputBackend`, состав Windows-слоя, приложение и рекордер |
-| [Core Engine Reference](docs/wiki/en/content/Core%20Engine%20Reference/Core%20Engine%20Reference.md) | 9 | конфиг, спецификация клавиш и её разбор, движок правил, таблицы перекодировки, журнал, запуск действия, публичный API ядра |
-| [Windows Backend Reference](docs/wiki/en/content/Windows%20Backend%20Reference/Windows%20Backend%20Reference.md) | 12 | хук и инъекции, буфер обмена и полный снимок, фокус и окна, консоль и стандартные потоки, мьютекс экземпляра и IPC |
-| [Application Binary & Tooling](docs/wiki/en/content/Application%20Binary%20%26%20Tooling/Application%20Binary%20%26%20Tooling.md) | 6 | `switch.exe`, интерактивная запись хоткея, трей, `switch.bat`, `stub.exe`, справочник ключей CLI |
+| Раздел | Страниц | О чём | Ссылки |
+| --- | ---: | --- | --- |
+| Project Overview | 1 | постановка задачи и модель «событие → `KeyEvent` → `Engine` → `Fire`» | [EN](docs/wiki/en/content/Project%20Overview.md) · [RU](docs/wiki/ru/content/Project%20Overview.md) |
+| Getting Started & Developer Setup | 1 | сборка, запуск, первый прогон | [EN](docs/wiki/en/content/Getting%20Started%20%26%20Developer%20Setup.md) · [RU](docs/wiki/ru/content/Getting%20Started%20%26%20Developer%20Setup.md) |
+| Operations, Debugging & Known Limitations | 1 | журнал, отладка, известные ограничения | [EN](docs/wiki/en/content/Operations%2C%20Debugging%20%26%20Known%20Limitations.md) · [RU](docs/wiki/ru/content/Operations%2C%20Debugging%20%26%20Known%20Limitations.md) |
+| Architecture & Directory Structure | 5 | слои, структура workspace, абстракция `InputBackend`, состав Windows-слоя, приложение и рекордер | [EN](docs/wiki/en/content/Architecture%20%26%20Directory%20Structure/Architecture%20%26%20Directory%20Structure.md) · [RU](docs/wiki/ru/content/Architecture%20%26%20Directory%20Structure/Architecture%20%26%20Directory%20Structure.md) |
+| Core Engine Reference | 9 | конфиг, спецификация клавиш и её разбор, движок правил, таблицы перекодировки, журнал, запуск действия, публичный API ядра | [EN](docs/wiki/en/content/Core%20Engine%20Reference/Core%20Engine%20Reference.md) · [RU](docs/wiki/ru/content/Core%20Engine%20Reference/Core%20Engine%20Reference.md) |
+| Windows Backend Reference | 12 | хук и инъекции, буфер обмена и полный снимок, фокус и окна, консоль и стандартные потоки, мьютекс экземпляра и IPC | [EN](docs/wiki/en/content/Windows%20Backend%20Reference/Windows%20Backend%20Reference.md) · [RU](docs/wiki/ru/content/Windows%20Backend%20Reference/Windows%20Backend%20Reference.md) |
+| Application Binary & Tooling | 6 | `switch.exe`, интерактивная запись хоткея, трей, `switch.bat`, `stub.exe`, справочник ключей CLI | [EN](docs/wiki/en/content/Application%20Binary%20%26%20Tooling/Application%20Binary%20%26%20Tooling.md) · [RU](docs/wiki/ru/content/Application%20Binary%20%26%20Tooling/Application%20Binary%20%26%20Tooling.md) |
 
 Страницы читаются и на GitHub, и в редакторе: обычный Markdown со схемами mermaid, а ссылки вида
-`file://…` внутри них указывают на файлы репозитория.
+`file://…` внутри них указывают на файлы репозитория. В переводе структура страницы совпадает с
+оригиналом: идентификаторы, пути, примеры конфигураций, блоки кода и синтаксис mermaid не менялись,
+переведены проза, заголовки, подписи узлов в кавычках и оглавления (якоря пересобраны под русские
+заголовки). Русская локаль — именно перевод: сам Repo Wiki умеет генерировать только `en` и `zh`.
 
 Сама выгрузка плагина лежит в `.qoder/repowiki/` (метаданные, карточки знаний, служебные yaml) и в
 git не попадает: в репозитории держим только текст страниц из `docs/wiki/`.
