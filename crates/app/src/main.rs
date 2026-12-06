@@ -285,12 +285,8 @@ fn send_signal(name: &str) -> Result<String, String> {
             ));
         }
     };
-    switch_win::ipc::post(signal).map(|()| {
-        format!(
-            "сигнал {name} отправлен слушателю (pid {})",
-            std::process::id()
-        )
-    })
+    switch_win::ipc::post(signal)
+        .map(|listener| format!("сигнал {name} отправлен слушателю (pid {listener})"))
 }
 
 #[cfg(not(windows))]
@@ -306,8 +302,10 @@ fn send_signal(name: &str) -> Result<String, String> {
 #[cfg(windows)]
 fn notify_reload(journal: &Journal) -> String {
     match switch_win::ipc::post(switch_win::ipc::Signal::Reload) {
-        Ok(()) => {
-            journal.line("config: reload отправлен — слушатель выйдет и поднимется заново");
+        Ok(listener) => {
+            journal.line(&format!(
+                "config: reload отправлен слушателю (pid {listener}) — он выйдет и поднимется заново"
+            ));
             "применено: работающий слушатель перезапускается и перечитает конфиг".to_string()
         }
         Err(err) => {

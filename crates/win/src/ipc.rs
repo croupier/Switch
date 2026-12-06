@@ -32,8 +32,8 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW, GetMessageW,
-    HWND_MESSAGE, MSG, PostMessageW, PostQuitMessage, PostThreadMessageW, RegisterClassW,
-    RegisterWindowMessageW, TranslateMessage, WM_DESTROY, WM_QUIT, WNDCLASSW,
+    GetWindowThreadProcessId, HWND_MESSAGE, MSG, PostMessageW, PostQuitMessage, PostThreadMessageW,
+    RegisterClassW, RegisterWindowMessageW, TranslateMessage, WM_DESTROY, WM_QUIT, WNDCLASSW,
 };
 use windows::core::PCWSTR;
 
@@ -224,9 +224,11 @@ unsafe extern "system" fn wnd_proc(
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-/// Послать сигнал работающему слушателю. Ошибку возвращаем текстом: вызывающий — CLI, ему нужно
-/// напечатать человеку, почему ничего не применилось.
-pub fn post(signal: Signal) -> Result<(), String> {
+/// Послать сигнал работающему слушателю. Успех — pid получателя: человеку показывают именно его,
+/// а не свой собственный (отправитель и слушатель — разные процессы, и путаница в этой строке
+/// стоит потерянных минут при разборе). Ошибку возвращаем текстом: вызывающий — CLI, ему нужно
+/// напечатать, почему ничего не применилось.
+pub fn post(signal: Signal) -> Result<u32, String> {
     let wide: Vec<u16> = CLASS.encode_utf16().chain(std::iter::once(0)).collect();
     // SAFETY: строки UTF-16 с нулём на конце, указатели живы до конца вызова.
     let Ok(hwnd) = (unsafe { FindWindowExW(None, None, PCWSTR(wide.as_ptr()), PCWSTR::null()) })
@@ -236,6 +238,10 @@ pub fn post(signal: Signal) -> Result<(), String> {
              учётной записи)"
         ));
     };
+    let mut listener_pid = 0u32;
+    // SAFETY: читаем pid владельца найденного окна; указатель на локальную переменную жив до
+    // конца вызова.
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut listener_pid)) };
     // pid отправителя в lParam — чтобы в журнале слушателя было видно, кто дёрнул конфиг.
     let from = std::process::id() as usize;
     // SAFETY: PostMessageW только кладёт сообщение в очередь чужого потока.
@@ -247,5 +253,6 @@ pub fn post(signal: Signal) -> Result<(), String> {
             LPARAM(from as isize),
         )
     }
-    .map_err(|e| format!("PostMessageW: {e}"))
+    .map_err(|e| format!("PostMessageW: {e}"))?;
+    Ok(listener_pid)
 }
