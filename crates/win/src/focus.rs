@@ -104,7 +104,7 @@ pub fn current() -> Option<Focus> {
 }
 
 /// Класс окна в том виде, в котором его отдаёт Windows (регистр сохраняется).
-fn class_name(hwnd: HWND) -> String {
+pub(crate) fn class_name(hwnd: HWND) -> String {
     // 256 символов — исторический лимит Win32 для имени класса; больше система не пишет.
     let mut buffer = [0u16; 256];
     let written = unsafe { GetClassNameW(hwnd, &mut buffer) };
@@ -115,7 +115,7 @@ fn class_name(hwnd: HWND) -> String {
 }
 
 /// Имя исполняемого файла процесса без пути, в нижнем регистре. Пусто, если доступ запрещён.
-fn process_name(pid: u32) -> String {
+pub(crate) fn process_name(pid: u32) -> String {
     let handle = match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
         Ok(handle) => handle,
         Err(_) => return String::new(),

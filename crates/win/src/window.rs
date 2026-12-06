@@ -19,8 +19,9 @@ use std::sync::OnceLock;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, FindWindowW, HWND_MESSAGE,
-    RegisterClassW, SW_RESTORE, SetForegroundWindow, ShowWindow, WINDOW_STYLE, WNDCLASSW,
+    AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, FindWindowW, GA_ROOT, GetAncestor,
+    GetForegroundWindow, GetWindowThreadProcessId, HWND_MESSAGE, RegisterClassW, SW_RESTORE,
+    SetForegroundWindow, ShowWindow, WINDOW_STYLE, WNDCLASSW,
 };
 use windows::core::PCWSTR;
 
@@ -149,4 +150,42 @@ pub fn allow_foreground(pid: u32) -> bool {
     // SAFETY: pid — идентификатор только что запущенного нами процесса; вызов ничего не читает из
     // чужой памяти, а передаёт право.
     unsafe { AllowSetForegroundWindow(pid).is_ok() }
+}
+
+/// Под передним планом окно `hwnd` или что-то внутри него?
+///
+/// Нужно окну настройки, чтобы отличать настоящую потерю фокуса от служебной. Дело в том, что
+/// содержимое вебвью живёт в дочернем окне, созданном процессом `msedgewebview2.exe`: когда
+/// активация уходит на него, верхнеуровневое окно формально неактивно, а человек по-прежнему
+/// работает с нашим окном. Сверять идентификатор процесса нельзя — у дочернего окна он чужой, —
+/// поэтому приводим окно переднего плана к его верхнему уровню и сравниваем с нашим.
+///
+/// `false` и когда переднего плана нет вовсе (экран блокировки, смена пользователя): в таком
+/// состоянии перехват клавиатуры держать нельзя, и пусть зовущий прервёт запись.
+pub fn foreground_within(hwnd: HWND) -> bool {
+    // SAFETY: обе функции только читают состояние системы; указатели не сохраняем.
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_invalid() {
+            return false;
+        }
+        let root = GetAncestor(fg, GA_ROOT);
+        !root.is_invalid() && root == hwnd
+    }
+}
+
+/// Что сейчас под передним планом: идентификатор процесса, имя и класс окна — для журнала. Пустая
+/// строка, если система не отвечает.
+pub fn foreground_note() -> String {
+    // SAFETY: `GetForegroundWindow` не требует входных данных.
+    let fg = unsafe { GetForegroundWindow() };
+    if fg.is_invalid() {
+        return "переднего плана нет".to_string();
+    }
+    let mut pid = 0u32;
+    // SAFETY: идентификатор процесса Windows пишет в выделенную нами переменную.
+    unsafe { GetWindowThreadProcessId(fg, Some(&mut pid)) };
+    let name = crate::focus::process_name(pid);
+    let class = crate::focus::class_name(fg);
+    format!("pid {pid}, {name}, {class}")
 }

@@ -220,11 +220,16 @@ function onDone(payload) {
       setStatus("");
       break;
     case "cancelled":
+      setStatus("запись прервана (Esc)", true);
+      break;
     case "aborted":
-      setStatus("запись прервана", true);
+      // Rust обязан прислать причину: «запись прервана» без неё означает и «нажали Стоп», и
+      // «окно ушло с переднего плана», и «сохранение раньше срока».
+      setStatus(payload.error ? `запись прервана: ${payload.error}` : "запись прервана", true);
       break;
     case "timeout":
-      setStatus("нажатий не было", true);
+      // Rust различает «не нажимали» и «нам не отдали клавиатуру» — показываем его формулировку.
+      setStatus(payload.error || "нажатий не было", true);
       break;
     default:
       setStatus(payload.error || "не удалось слушать клавиатуру", true);
@@ -289,6 +294,14 @@ async function boot() {
     state = await invoke("read_state");
     tab = TAB_IDS[state.tab] ? state.tab : "hotkey";
     render();
+    // `--record`: окно открывается уже готовым слушать. Стартуем отсюда, а не из Rust, — хук
+    // обязан встать после хуков содержимого страницы, иначе он не увидит нажатий. Задержка не
+    // косметическая: замерено, что хук, поставленный в первые полсекунды после запуска окна, не
+    // вызывается вообще, а поставленный через несколько секунд ловит всё.
+    if (state.autoRecord) {
+      await new Promise((done) => setTimeout(done, 1500));
+      await toggleRecording();
+    }
     if (state.warnings.length > 0) {
       setStatus(state.warnings.join(" · "), true);
     }
