@@ -58,6 +58,16 @@ pub fn quit() {
     }
 }
 
+/// Жив ли ещё цикл сообщений с хуком.
+///
+/// Нужно тому, кто просит остановку из другого потока: между `SetWindowsHookExW` и первым
+/// `GetMessageW` очередь сообщений потока ещё не создана, и единственный `PostThreadMessageW`
+/// уходит в пустоту — тогда запись не закончится никогда. Проверив флаг, зовущий может повторить
+/// остановку.
+pub fn is_listening() -> bool {
+    HOOK_THREAD.load(Ordering::SeqCst) != 0
+}
+
 unsafe fn pump_messages() -> Result<(), BackendError> {
     unsafe {
         let module = GetModuleHandleW(None).map_err(|e| BackendError::Listen(e.to_string()))?;

@@ -2933,6 +2933,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "switch-core",
+ "switch-win",
  "tauri",
  "tauri-build",
 ]

@@ -139,14 +139,45 @@ body {
   min-height: 19px;
 }
 
+/*
+  Индикатор нажатого — он же кнопка старта: поле с капсулами выглядит как место, куда нажимают,
+  и клик по нему делает то же, что кнопка «Записать». Рамка есть всегда (прозрачная), иначе
+  подсветка записи сдвигала бы содержимое.
+*/
 .caps {
   align-items: center;
+  border-radius: 12px;
+  cursor: pointer;
   display: flex;
   flex: 1;
   gap: 8px;
   justify-content: center;
   min-height: 84px;
   flex-wrap: wrap;
+  outline: 1px solid transparent;
+  outline-offset: 6px;
+  padding: 6px;
+  transition:
+    outline-color 0.14s,
+    background-color 0.14s;
+}
+
+.caps:hover,
+.caps:focus-visible {
+  outline-color: var(--graphite-line);
+}
+
+/* Запись идёт: хук перехватывает клавиатуру, и окно обязано это показывать без двусмысленностей. */
+.caps.armed {
+  background: rgba(124, 231, 178, 0.07);
+  outline-color: var(--mint);
+}
+
+/* Пустое поле иначе выглядит сломанным: прочерк говорит «ждём», а не «ошибка». */
+.caps:empty::after {
+  color: var(--muted);
+  content: "—";
+  font-size: 22px;
 }
 
 /* Клавиша как её видит человек: светлая капсула, «плюс» между ними. */
@@ -212,6 +243,11 @@ body {
 
 .btn:hover:not(:disabled) {
   border-color: var(--mint);
+}
+
+/* Запись — действие поля, а не подтверждение диалога: поэтому обычная кнопка, но слева. */
+.btn.record {
+  margin-inline-end: auto;
 }
 
 .btn.primary {

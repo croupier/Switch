@@ -44,15 +44,26 @@
         <b class="now" id="current">…</b>
       </p>
 
-      <p class="hint" id="hint">нажмите клавишу или сочетание клавиш</p>
+      <p class="hint" id="hint">нажмите «Записать», затем клавишу или сочетание клавиш</p>
 
-      <!-- Крупный индикатор нажатого: сюда Rust кладёт клавиши по мере записи. -->
-      <div class="caps" id="caps" aria-live="polite" aria-atomic="true"></div>
+      <!--
+        Крупный индикатор нажатого: сюда Rust кладёт клавиши по мере записи. Клик по нему — тот же
+        старт записи, что и кнопка: поле с капсулами выглядит как место, куда нажимают.
+      -->
+      <div
+        class="caps"
+        id="caps"
+        role="button"
+        tabindex="0"
+        aria-live="polite"
+        aria-atomic="true"
+      ></div>
 
       <p class="status" id="status" role="status"></p>
     </main>
 
     <footer class="actions">
+      <button class="btn record" type="button" id="record">Записать</button>
       <button class="btn primary" type="button" id="save" disabled>Сохранить</button>
       <button class="btn" type="button" id="close">Закрыть</button>
     </footer>
