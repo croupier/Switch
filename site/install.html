@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Установка qexSwitcher на Windows 10–11</title>
-<meta name="description" content="Как поставить qexSwitcher: скачать из Releases switch.exe и switch-ui.exe, положить в папку с правами на запись, запустить, назначить хоткей в окне настройки, которое поднимает трей, проверить срабатывание по журналу switch.log. Автозапуск ярлыком и разбор частых отказов.">
+<meta name="description" content="Как поставить qexSwitcher: скачать из Releases архив qexSwitcher-…-win-x64.zip, распаковать в папку с правами на запись, запустить switch.exe, назначить хоткей в окне настройки, которое поднимает трей, проверить срабатывание по журналу switch.log. Автозапуск ярлыком и разбор частых отказов.">
 <link rel="canonical" href="https://switcher.qex.su/install.html">
 <meta name="theme-color" content="#10171c">
 <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
@@ -21,7 +21,7 @@
 <meta property="og:image" content="https://switcher.qex.su/assets/og-image.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Установка qexSwitcher на Windows 10–11">
-<meta name="twitter:description" content="switch.exe и switch-ui.exe из Releases, запуск без окна, хоткей в окне настройки, проверка по switch.log.">
+<meta name="twitter:description" content="Архив qexSwitcher-…-win-x64.zip из Releases: switch.exe и switch-ui.exe в одном комплекте, запуск без окна, хоткей в окне настройки, проверка по switch.log.">
 <meta name="twitter:image" content="https://switcher.qex.su/assets/og-image.png">
 <script src="./assets/site.js" defer></script>
 </head>
@@ -58,8 +58,9 @@
       <p class="text-balance mt-6 text-lg leading-relaxed text-cream/80">
         Слушатель — один файл <span class="font-mono text-mint">switch.exe</span> (1 200 640 Б в версии
         0.1.0), рядом кладётся <span class="font-mono text-mint">switch-ui.exe</span> (9 400 832 Б) с
-        окном настройки. Ни записей в реестре, ни служб, ни автообновления: конфиг и журнал создаются
-        рядом с exe, и удаление — это «выключить и стереть папку».
+        окном настройки; оба — в архиве релиза, отдельными файлами мы их не выкладываем. Ни записей
+        в реестре, ни служб, ни автообновления: конфиг и журнал создаются рядом с exe, и удаление —
+        это «выключить и стереть папку».
       </p>
       <div class="mt-9 flex flex-wrap items-center gap-3">
         <a class="rounded-full bg-mint px-6 py-3.5 font-semibold text-graphite no-underline shadow-[0_10px_30px_-12px_rgba(124,231,178,0.7)] transition hover:bg-mint-soft" href="https://github.com/croupier/Switch/releases/latest">Скачать для Windows</a>
@@ -80,8 +81,8 @@
         <p class="mt-3 text-sm leading-relaxed text-muted">В папку, где у вашей учётной записи есть права на запись: рядом с exe лежат <span class="font-mono">config.json</span> и <span class="font-mono">switch.log</span>. Program Files без администратора не подойдёт, <span class="font-mono">D:\Tools\switch\</span> — подойдёт.</p>
       </div>
       <div class="card reveal p-7">
-        <h2 class="font-display text-lg font-bold">Что ещё скачивать</h2>
-        <p class="mt-3 text-sm leading-relaxed text-muted"><span class="font-mono">switch-ui.exe</span> (9 400 832 Б) — окно настройки, его по пункту меню поднимает трей; без него назначить хоткей можно только командой <span class="font-mono">--set-hotkey</span>. <span class="font-mono">stub.exe</span> (198 144 Б) лежит в том же релизе и нужен только для проверки: он запускается как «действие по срабатыванию» и оставляет след в журнале.</p>
+        <h2 class="font-display text-lg font-bold">Что ещё в архиве</h2>
+        <p class="mt-3 text-sm leading-relaxed text-muted"><span class="font-mono">switch-ui.exe</span> (9 400 832 Б) — окно настройки, его по пункту меню поднимает трей; без него назначить хоткей можно только командой <span class="font-mono">--set-hotkey</span>. <span class="font-mono">stub.exe</span> (198 144 Б) лежит там же и нужен только для проверки: он запускается как «действие по срабатыванию» и оставляет след в журнале. <span class="font-mono">config.json</span> в архиве — со значениями по умолчанию, его правят вместо создания руками. Слушатель, окно и заглушка едут одним архивом нарочно: трей ищет <span class="font-mono">switch-ui.exe</span> рядом с собой, а конфиг и журнал привязаны к папке exe.</p>
       </div>
     </div>
   </section>
@@ -97,7 +98,7 @@
           <span class="font-display text-2xl font-bold text-mint-deep">1</span>
           <div>
             <h3 class="font-display text-lg font-bold">Скачать и распаковать в свою папку</h3>
-            <p class="mt-2.5 leading-relaxed text-muted">В разделе Releases последней сборки — <span class="font-mono">switch.exe</span> и <span class="font-mono">switch-ui.exe</span>. Кладите оба в одну постоянную папку: путь к конфигу и журналу привязан к месту, где лежит exe, а трей ищет окно настройки рядом со собой. Перенос файлов означает перенос обоих. Если скачали архив — распакуйте, а не запускайте изнутри: из архива Windows даёт процессу временную папку, и конфиг через минуту станет не нужен.</p>
+            <p class="mt-2.5 leading-relaxed text-muted">В разделе Releases последней сборки — архив <span class="font-mono">qexSwitcher-…-win-x64.zip</span> и архив исходников. Распакуйте весь архив в одну постоянную папку: путь к конфигу и журналу привязан к месту, где лежит exe, а трей ищет окно настройки рядом со собой. Перенос файлов означает перенос всего комплекта. Запускать изнутри архива нельзя: из архива Windows даёт процессу временную папку, и конфиг через минуту станет не нужен.</p>
           </div>
         </li>
 
