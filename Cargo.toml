@@ -39,4 +39,8 @@ windows = { version = "0.62", features = [
     "Win32_System_Console",
     # CreateFileW для CONOUT$/CONIN$/NUL.
     "Win32_Storage_FileSystem",
+    # Подтверждения кликов по меню трея: Shell_NotifyIconW(NIM_MODIFY, NIF_INFO). Своего API для
+    # всплывающего уведомления в `tray-icon` нет, поэтому отправляем его сами тем же вызовом,
+    # которым библиотека регистрирует иконку.
+    "Win32_UI_Shell",
 ] }

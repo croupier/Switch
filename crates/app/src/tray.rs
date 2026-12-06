@@ -23,7 +23,7 @@
 use std::cell::RefCell;
 use std::os::windows::process::CommandExt;
 use std::process::Child;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
@@ -31,8 +31,11 @@ use switch_core::engine::Engine;
 use switch_core::journal::Journal;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::Foundation::{FALSE, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Shell::{
+    NIIF_INFO, NIIF_WARNING, NIF_INFO, NOTIFYICONDATAW, NIM_MODIFY, Shell_NotifyIconW,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, MSG, PostQuitMessage, PostThreadMessageW, TranslateMessage,
     WM_QUIT,
@@ -79,6 +82,95 @@ fn tooltip(on: bool) -> String {
     } else {
         "switch: на паузе, клавиши не перехватываются · левый клик — включить".to_string()
     }
+}
+
+// Окно, которому принадлежит иконка, и её номер внутри этого окна. Нужны для всплывающего
+// уведомления: в `tray-icon` 0.28 своего API для balloon нет (проверено grep-ом по исходникам
+// крейта), а оболочка Windows опознаёт иконку по паре `(hWnd, uID)`, которой та зарегистрирована.
+// Держим атомарные копии, а не читаем `TRAY`: иконка лежит в thread_local потока трея, и доступ к
+// ней из другого потока был бы скрытым требованием «звони только оттуда». HWND обнуляем при выходе
+// потока — уходящей иконке уведомление не нужно.
+static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
+
+/// Номер иконки (`uID`). `tray-icon` берёт его из внутреннего счётчика и наружу не отдаёт, поэтому
+/// номер неизвестен и подбирается пробой (см. [`balloon`]). Успешный запоминаем, чтобы не гадать
+/// на каждом клике; 0 — «ещё не знаем».
+static TRAY_UID: AtomicU32 = AtomicU32::new(0);
+
+/// Скопировать текст в поле `NOTIFYICONDATAW` — массив `u16` с завершающим нулём.
+///
+/// Оболочка читает поле до первого нуля, поэтому опасна не сама обрезка, а отсутствие терминатора:
+/// пишем не больше `dst.len() - 1` единиц UTF-16 и ставим ноль сразу за ними.
+fn copy_wide(src: &str, dst: &mut [u16]) {
+    let mut taken = 0usize;
+    for unit in src.encode_utf16() {
+        if taken + 1 >= dst.len() {
+            break;
+        }
+        dst[taken] = unit;
+        taken += 1;
+    }
+    dst[taken] = 0;
+}
+
+/// Отправить balloon для конкретной пары `(hwnd, uID)`; `true` — оболочка приняла уведомление.
+///
+/// Неизвестный номер даёт FALSE и никаких побочных эффектов: `NIM_MODIFY` ничего не создаёт, а
+/// `(hWnd, uID)` уникален в пределах нашего окна, где иконка ровно одна. Поэтому перебор номеров
+/// безопасен — ложные пробы молча отбиваются, а настоящая показывает текст.
+fn send_balloon(hwnd: HWND, uid: u32, title: &str, text: &str, warn: bool) -> bool {
+    let mut nid = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: uid,
+        // Только NIF_INFO: картинка, тултип и callback уже заданы регистрацией в `tray-icon`;
+        // трогать их здесь нечем — меняем исключительно уведомление.
+        uFlags: NIF_INFO,
+        szInfoTitle: [0u16; 64],
+        szInfo: [0u16; 256],
+        // NIIF_INFO — синяя «i», NIIF_WARNING — жёлтый треугольник. Разные исходы должны
+        // различаться без чтения текста: клик по меню «Выход» и отказ запуска — не одно и то же.
+        dwInfoFlags: if warn { NIIF_WARNING } else { NIIF_INFO },
+        ..Default::default()
+    };
+    copy_wide(title, &mut nid.szInfoTitle);
+    copy_wide(text, &mut nid.szInfo);
+    // SAFETY: структура заполнена значениями своих же размеров (`copy_wide` обрезает по границе
+    // массива и гарантирует завершающий ноль), `hwnd` пришёл из [`TRAY_HWND`] — это окно, созданное
+    // `tray-icon` в этом процессе и ещё не уничтоженное; `Shell_NotifyIconW` структуру только
+    // читает и указателей не сохраняет.
+    unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) != FALSE }
+}
+
+/// Показать всплывающее уведомление от имени иконки трея.
+///
+/// Зачем оно нужно: журнал человек не читает, а на Windows 11 иконка по умолчанию спрятана в
+/// свороте лотка, поэтому итог клика по меню обязан появиться сам — иначе действие выглядит
+/// молчаливым отказом (претензия от 2026-12-06: «не вижу, что сработало»).
+///
+/// Если оболочка отказала всем номерам, пишем только в журнал: показывать balloon про то, что
+/// balloon не показался, нечем — той же отказавшей оболочкой.
+fn balloon(title: &str, text: &str, warn: bool, journal: &Journal) {
+    let raw = TRAY_HWND.load(Ordering::SeqCst);
+    if raw == 0 {
+        journal.line("tray: уведомление не показать — иконка уже снята");
+        return;
+    }
+    let hwnd = HWND(raw as *mut core::ffi::c_void);
+    // Кэшированный номер пробуем первым: в обычном случае это он и есть, и перебор не нужен.
+    let cached = TRAY_UID.load(Ordering::SeqCst);
+    for uid in [cached].into_iter().chain(1..=8u32) {
+        if uid == 0 {
+            continue;
+        }
+        // Порядок важен: balloon отправляем тем же вызовом, которым `tray-icon` регистрировал
+        // иконку этого процесса, — окно живёт, пока нить трея не вышла из цикла сообщений.
+        if send_balloon(hwnd, uid, title, text, warn) {
+            TRAY_UID.store(uid, Ordering::SeqCst);
+            return;
+        }
+    }
+    journal.line("tray error: уведомление не принято оболочкой (иконка по (hwnd, uID) не найдена)");
 }
 
 /// Собрать картинку состояния. Строим на месте, а не держим в замыкании: `Icon` на Windows —
@@ -133,12 +225,22 @@ fn spawn_record(flag: &str, journal: &Journal) {
     const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
     let mut slot = RECORD.lock().expect("record child lock poisoned");
     if let Some(child) = slot.as_mut() {
+        // `Some(child)` ниже по функции появляется только после удачного spawn, поэтому дождаться
+        // здесь обязаны: отказ означает, что процесс исчез из-под нас (его убили или он завершился
+        // между проверкой и этим моментом).
         match child.try_wait() {
             // Окно ещё живо — значит рекордер ждёт нажатий или подтверждения.
             Ok(None) => {
                 journal.line(&format!(
                     "tray: окно записи уже открыто ({flag}) — пункт пропущен"
                 ));
+                balloon(
+                    "Окно записи уже открыто",
+                    "Рекордер ждёт нажатия в том окне. Нажми комбинацию или закрой окно (Ctrl+C), \
+                     потом повтори пункт меню.",
+                    true,
+                    journal,
+                );
                 return;
             }
             Ok(_) => *slot = None,
@@ -154,6 +256,12 @@ fn spawn_record(flag: &str, journal: &Journal) {
         Ok(exe) => exe,
         Err(err) => {
             journal.line(&format!("tray error: свой путь не узнать: {err}"));
+            balloon(
+                "Окно записи не открыто",
+                &format!("Свой путь не определить: {err}"),
+                true,
+                journal,
+            );
             return;
         }
     };
@@ -184,9 +292,24 @@ fn spawn_record(flag: &str, journal: &Journal) {
                 "tray: открыто окно записи {flag} (pid {})",
                 child.id()
             ));
+            balloon(
+                "Окно записи открыто",
+                "Нажми в нём нужную комбинацию клавиш. Одиночную — для перекодировки, двойную — \
+                 если назначаешь её. Итог: «применено» или «отменено», окно закроется по Enter.",
+                false,
+                journal,
+            );
             *slot = Some(child);
         }
-        Err(err) => journal.line(&format!("tray error: окно записи не открыто: {err}")),
+        Err(err) => {
+            journal.line(&format!("tray error: окно записи не открыто: {err}"));
+            balloon(
+                "Окно записи не открыто",
+                &format!("cmd.exe не стартовал: {err}"),
+                true,
+                journal,
+            );
+        }
     }
 }
 
@@ -232,6 +355,10 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>) {
         }
     };
     TRAY.with(|slot| *slot.borrow_mut() = Some(tray.clone()));
+    // Окно иконки нужно для balloon-подтверждений. Записываем сразу после сборки: события трея
+    // приходят в этот же поток, но номер держим в атомарной переменной, чтобы не зависеть от
+    // этого факта.
+    TRAY_HWND.store(tray.window_handle() as isize, Ordering::SeqCst);
 
     // Флаг «проигнорировать следующий левый вверх». Двойной клик Windows даёт
     // «вниз, вверх, двойной, вверх»: без флага состояние переключилось бы дважды, и человек
@@ -302,6 +429,7 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>) {
     } else {
         journal.line("tray: иконка снята по внешнему требованию выхода");
     }
+    TRAY_HWND.store(0, Ordering::SeqCst);
     TRAY.with(|slot| *slot.borrow_mut() = None);
     // Порядок важен: `drop` снимает иконку из лотка, а процесс живёт ещё несколько миллисекунд.
     drop(tray);
@@ -322,6 +450,12 @@ fn toggle(journal: &Journal, engine: &Arc<Mutex<Engine>>, suppress: &AtomicBool)
         // Замок «отравлен» паникой другого потока. Менять состояние наугад не будем.
         Err(_) => {
             journal.line("tray error: движок недоступен (замок отравлен), клик проигнорирован");
+            balloon(
+                "Состояние не изменилось",
+                "Движок недоступен: клик по иконке пропущен.",
+                true,
+                journal,
+            );
             return;
         }
     };
@@ -355,4 +489,21 @@ fn toggle(journal: &Journal, engine: &Arc<Mutex<Engine>>, suppress: &AtomicBool)
             "клавиши идут приложениям"
         }
     ));
+    // Подтверждение тем же способом, что и пункты меню: перекраска иконки на Windows 11 обычно
+    // невидима (иконка лежит в свороте лотка), и без balloons человек не понимает, сработал ли
+    // клик.
+    balloon(
+        if enabled {
+            "Перекодировка включена"
+        } else {
+            "Перекодировка на паузе"
+        },
+        if enabled {
+            "Хоткеи перехватываются, текст перекодировается. Левый клик — пауза."
+        } else {
+            "Клавиши уходят приложениям как есть. Левый клик — включить снова."
+        },
+        false,
+        journal,
+    );
 }
