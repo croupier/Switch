@@ -1,7 +1,7 @@
 //! Сопоставление потока событий клавиатуры с правилами. Чистая логика: время приходит
 //! в KeyEvent, поэтому тестируется без железа и без ОС.
 
-use crate::hotkey::{PhysicalKey, Spec};
+use crate::hotkey::{KeyId, NamedKey, PhysicalKey, Side, Spec};
 use crate::input::KeyEvent;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,6 +11,10 @@ pub enum RuleKind {
     Hotkey,
     /// Два подряд нажатия одной клавиши в окне `Rule::window_ms`.
     DoubleHotkey,
+    /// Одиночное нажатие Caps Lock при включённой галочке «Менять раскладку по Caps». Отдельный вид
+    /// правила, а не поле `Rule`, потому что у него другой источник истины: состояние клавиши
+    /// считает ОС (toggle), а не наша комбинация, и решение принимается по ДЛИТЕЛЬНОСТИ нажатия.
+    CapsLayout,
 }
 
 impl RuleKind {
@@ -18,9 +22,21 @@ impl RuleKind {
         match self {
             Self::Hotkey => "hotkey",
             Self::DoubleHotkey => "double_hotkey",
+            Self::CapsLayout => "caps_layout",
         }
     }
 }
+
+/// Клавиша галочки «Менять раскладку по Caps»: одна логическая Caps Lock, обе стороны считаются ею
+/// (на части клавиатур их две, и человек жмёт ту, что удобнее). `Side::Any` и у события из хука:
+/// Windows сообщает VK_CAPITAL без расширения, поэтому различить стороны всё равно нельзя.
+///
+/// Отдельная константа (а не разбор конфига) затем, чтобы сравнения `key == CAPS_KEY` читались как
+/// утверждение о физической клавише, а не о магическом значении.
+pub const CAPS_KEY: PhysicalKey = PhysicalKey {
+    id: KeyId::Named(NamedKey::CapsLock),
+    side: Side::Any,
+};
 
 #[derive(Debug, Clone)]
 pub struct Rule {
@@ -46,10 +62,37 @@ pub struct Fire {
     pub at_ms: u64,
 }
 
+/// Чем закончилось отпускание Caps Lock при включённой галочке «Менять раскладку по Caps».
+///
+/// Возвращается в [`Outcome::caps`]; `None` в этом поле значит «событие к Caps отношения не имеет»
+/// или «галочка выключена», поэтому отдельного хода «выключено» здесь нет.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CapsPress {
+    /// Нажатие было помечено, но переключателем стать не могло: вместе с Caps держат другую клавишу
+    /// либо её нажатие спрятало двойное правило. Хук ничего не меняет, рабочий поток раскладку не
+    /// трогает — ход существует, чтобы вызывающий код отличал «решили не вмешиваться» от «событие не
+    /// про Caps».
+    Pass,
+    /// Короткое нажатие: раскладку меняет рабочий поток, хук прячет отпускание.
+    Switch,
+    /// Долгое нажатие: человек хочет именно Caps Lock, поэтому отпускание уходит приложениям, а во
+    /// `fires` кладётся страховка — [`RuleKind::CapsLayout`], по которой рабочий поток гасит
+    /// включившийся toggle.
+    Hold,
+}
+
 #[derive(Debug, Default)]
 pub struct Outcome {
     pub fires: Vec<Fire>,
     pub consume: bool,
+    /// Исход отпускания Caps Lock при включённой галочке «Менять раскладку по Caps».
+    ///
+    /// `None` — событие не про переключатель: галочка выключена, Caps не была помечена как нажатие
+    /// или её физическое событие до нас не дошло. Поле обязано быть отдельным от
+    /// `consume`: у короткого нажатия мы прячем отпускание и просим сменить раскладку, у долгого —
+    /// наоборот, отпускаем нажатие приложениям и просим погасить залипший toggle. В одном `consume`
+    /// эти два противоположных решения не умещаются.
+    pub caps: Option<CapsPress>,
 }
 
 /// Между событиями, разделяющими нажатия, не должно быть других клавиш; если пауза
@@ -80,6 +123,10 @@ struct Episode {
     /// В серии нажали клавишу вне группы. Флаг живой до конца серии, то есть пока не отпустили
     /// всё: «стрелку отпустили первой» комбинацию не спасает и не портит дополнительно.
     foreign: bool,
+    /// В серии держали Caps Lock. Для комбинированных правил она не «посторонняя клавиша» (это
+    /// переключатель, а не часть аккорда), но и своей группой не становится; отдельный флаг нужен,
+    /// чтобы рабочий поток мог объяснить в журнале, почему серия не замкнулась.
+    caps: bool,
 }
 
 /// Удерживаемая сейчас клавиша и признак того, что её нажатие уже решено спрятать.
@@ -89,6 +136,36 @@ struct Episode {
 struct Held {
     key: PhysicalKey,
     hidden: bool,
+    /// Клавиша-переключатель (Caps Lock): её отпускание НЕ снимает состояние в ОС, поэтому такое
+    /// нажатие не участвует в правиле «серия закончилась, когда руки пусты». Иначе тап по Caps сразу
+    /// после Ctrl+Shift закрыл бы серию раньше времени и дал бы второе срабатывание хоткея.
+    toggle: bool,
+}
+
+/// Открытое нажатие Caps Lock: момент «вниз» и признак, что его уже спрятали.
+///
+/// `None` у этой переменной значит «Caps не была первой клавишей серии» — например, человек набрал
+/// текст или держит Ctrl. Такие нажатия движок не помнит вовсе, поэтому решение по ним не отдаётся
+/// (поле `caps` остаётся `None`), а не выдаётся как «посторонняя клавиша».
+#[derive(Debug, Clone, Copy)]
+struct CapsPressState {
+    down_ms: u64,
+    /// Нажатие уже отдано приложениям (`false`) или его спрячало двойное правило (`true`).
+    hidden: bool,
+}
+
+/// Чем закончилось открытое нажатие Caps Lock к моменту отпускания. Отдельно от [`CapsPress`],
+/// потому что «нажатия не было» — не исход события, а отсутствие решения.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CapsOutcome {
+    /// Помеченного нажатия нет: галочка выключена, Caps не открывалась, либо её событие до нас не
+    /// дошло (синтетика при `ignore_injected`, сброс после простоя).
+    None,
+    /// Нажатие открыто, но оно не годится в переключатели: в руках другой модификатор или в серии
+    /// был прострел.
+    NotOurs,
+    /// Годится, и вот чем оно оказалось по длительности.
+    Decision(CapsPress),
 }
 
 pub struct Engine {
@@ -110,10 +187,24 @@ pub struct Engine {
     /// Отдельное поле, а не второй звонок `set_enabled`, нужно специально: паузу в трее ставит
     /// человек, и закрытие окна настройки её отменять не должно.
     muted: bool,
+    /// Порог «долгого» нажатия Caps, мс. `None` — галочка «Менять раскладку по Caps» выключена, и
+    /// движок к Caps Lock не прикасается вообще.
+    caps_hold_ms: Option<u64>,
+    /// Текущее открытое нажатие Caps Lock, см. [`CapsPressState`]. Отдельно от `held`, потому что
+    /// короткое нажатие прячется ЗАДНИМ ЧИСЛОМ: в момент «вниз» его длительность неизвестна.
+    caps_press: Option<CapsPressState>,
 }
 
 impl Engine {
     pub fn new(rules: Vec<Rule>, ignore_injected: bool) -> Self {
+        // Старый способ сборки движка — без галочки Caps: поведение ровно то, что было до неё.
+        Self::with_caps(rules, ignore_injected, None)
+    }
+
+    /// `caps_hold_ms = Some(порог)` включает обработку одиночного нажатия Caps Lock; `None` —
+    /// выключает её полностью. Значение приходит из конфига через
+    /// [`crate::config::Config::caps_switch`], где нулевой порог уже заменён стандартным.
+    pub fn with_caps(rules: Vec<Rule>, ignore_injected: bool, caps_hold_ms: Option<u64>) -> Self {
         let armed = vec![None; rules.len()];
         let episode = vec![Episode::default(); rules.len()];
         Self {
@@ -125,11 +216,19 @@ impl Engine {
             last_event_ms: None,
             enabled: true,
             muted: false,
+            caps_hold_ms,
+            caps_press: None,
         }
     }
 
     pub fn rules(&self) -> &[Rule] {
         &self.rules
+    }
+
+    /// Порог долгого нажатия Caps (`None` — галочка выключена). Нужен рабочему потоку, чтобы
+    /// написать в журнале, что именно он понял под «долго».
+    pub fn caps_hold_ms(&self) -> Option<u64> {
+        self.caps_hold_ms
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -169,6 +268,9 @@ impl Engine {
     ///
     /// Двойное правило (`press_count = 2`) решает на нажатии, как и раньше: там «замыкание» — это
     /// второе нажатие, а не отпускание, и спрятать его от приложений всё ещё можно.
+    ///
+    /// Caps Lock при включённой галочке разбирается отдельно — см. [`Self::caps_press_at_down`] и
+    /// [`Self::caps_press_at_up`].
     pub fn on_key(&mut self, ev: KeyEvent) -> Outcome {
         if self.ignore_injected && ev.injected {
             return Outcome::default();
@@ -193,12 +295,36 @@ impl Engine {
             // Отпускаем: если нажатие этой клавиши спрятали, спрячем и отпускание.
             let hidden = self.held.iter().any(|h| h.key == key && h.hidden);
             self.held.retain(|h| h.key != key);
+            // «Руки пусты» считаем без переключателей: Caps физически отпустили, но для модификаторов
+            // серии она всё равно что не существовала — см. Held::toggle.
+            let hands_empty = !self.held.iter().any(|h| !h.toggle);
 
             let mut out = Outcome {
                 fires: Vec::new(),
                 consume: hidden,
+                caps: None,
             };
-            if self.held.is_empty() {
+            // Caps разбираем ДО обнуления серий: решение по нажатию зависит от того, держат ли ещё
+            // что-то в руках, а список рук чистят строкой выше.
+            out.caps = self.caps_press_at_up(key, ev.at_ms, hidden, &mut out.consume);
+            if out.caps == Some(CapsPress::Hold) {
+                // Страховка: Caps Lock уже включился (нажатие дошло до системы), а человек хотел
+                // переключить раскладку. Рабочий поток гасит toggle синтетическим key-up; без него
+                // индикатор и регистр остались бы включёнными.
+                out.fires.push(Fire {
+                    kind: RuleKind::CapsLayout,
+                    spec: CAPS_KEY.display(),
+                    keys: vec![CAPS_KEY],
+                    at_ms: ev.at_ms,
+                });
+            }
+            // Отпустили НЕ Caps, а помеченное нажатие Caps всё ещё в руках (человек схватил Ctrl, не
+            // отпуская переключатель). Таким тапом раскладку не меняют, поэтому метку снимаем:
+            // собственное отпускание Caps должно пройти приложениям молча.
+            if key != CAPS_KEY {
+                self.caps_press = None;
+            }
+            if hands_empty {
                 // Руки пусты — серия закончилась. Из одиночных правил срабатывает то, чья группа
                 // собралась целиком и не была испорчена посторонним нажатием. Двойные правила
                 // живут своими взведениями, их состояние не трогаем.
@@ -207,6 +333,8 @@ impl Engine {
                         continue;
                     }
                     let ep = &mut self.episode[i];
+                    // `ep.caps` на решение не влияет: переключатель не часть аккорда, и срабатывание
+                    // «Ctrl+Shift, потом тап Caps» остаётся срабатыванием. Поле нужно для журнала.
                     if ep.complete && !ep.foreign {
                         out.fires.push(Fire {
                             kind: rule.kind,
@@ -221,16 +349,31 @@ impl Engine {
             return out;
         }
 
+        // Автоповтор Caps при удержании: состояние уже помечено, таймер не перезапускаем, а
+        // скрытие отдаём тому же решению, что и обычное нажатие (спрятанное остаётся спрятанным).
+        if key == CAPS_KEY && self.caps_press.is_some() {
+            let hidden = self.held.iter().any(|h| h.key == key && h.hidden);
+            return Outcome {
+                fires: Vec::new(),
+                consume: hidden,
+                caps: None,
+            };
+        }
         if let Some(pos) = self.held.iter().position(|h| h.key == key) {
             // Автоповтор удерживаемой клавиши: не новое нажатие, только сохраняем consume.
             let consume = self.held[pos].hidden;
             return Outcome {
                 fires: Vec::new(),
                 consume,
+                caps: None,
             };
         }
 
-        self.held.push(Held { key, hidden: false });
+        self.held.push(Held {
+            key,
+            hidden: false,
+            toggle: key == CAPS_KEY,
+        });
 
         for (i, rule) in self.rules.iter().enumerate() {
             if rule.press_count != 1 {
@@ -246,6 +389,11 @@ impl Engine {
                     .iter()
                     .all(|t| self.held.iter().any(|h| t.matches(h.key)));
             let ep = &mut self.episode[i];
+            if key == CAPS_KEY {
+                // Caps — переключатель, а не член аккорда: серию она не дисквалифицирует.
+                ep.caps = true;
+                continue;
+            }
             if !in_group {
                 // Любая клавиша вне группы портит серию — и нажата она вместе с комбинацией или
                 // до неё, разницы нет: серия кончится только когда отпустят всё.
@@ -309,13 +457,107 @@ impl Engine {
                 out.fires.push(fire);
             }
         }
+        // Записываем состояние Caps ПОСЛЕ двойных правил: они могли спрятать это нажатие, и тогда
+        // прятать отпускание уже нельзя — у приложений нашего нажатия нет.
+        self.caps_press_at_down(key, ev.at_ms, out.consume);
         out
+    }
+
+    /// Открыть нажатие Caps Lock, если галочка включена и клавиша подходит на роль переключателя.
+    ///
+    /// «Подходит» = на момент нажатия в руках нет ничего, кроме самой Caps: иначе человек набирает
+    /// системную комбинацию с Caps (`Caps+←`, `Ctrl+Caps`), и наша реакция на её отпускание была бы
+    /// вмешательством в чужую работу. Прострел ДО Caps помеченное нажатие не отменяет — его смотрим
+    /// на «вверх», там, где решаем.
+    ///
+    /// Само нажатие уходит приложениям (короткое спрячем задним числом на «вверх»): иначе ОС не
+    /// успела бы включить toggle, а без включения нечего было бы гасить при долгом нажатии.
+    fn caps_press_at_down(&mut self, key: PhysicalKey, at_ms: u64, hidden: bool) {
+        if self.caps_hold_ms.is_none() || key != CAPS_KEY {
+            return;
+        }
+        // На моменте «вниз» Caps уже лежит в `held`, поэтому «одна» значит «кроме неё ничего».
+        // Прошу серии (не было ли прострела ДО Caps) здесь не смотрим: состояние помечаем, а
+        // дисквалификацию проверяем на «вверх». Иначе тот, кто сначала печатал текст, а потом тапнул
+        // Caps, получил бы молчание вместо переключения.
+        let alone = self.held.iter().all(|h| h.key == CAPS_KEY);
+        self.caps_press = if alone {
+            Some(CapsPressState {
+                down_ms: at_ms,
+                hidden,
+            })
+        } else {
+            None
+        };
+    }
+
+    /// Закрыть нажатие Caps Lock: решить, короткое оно или долгое, и что сказать хуку.
+    ///
+    /// Короткое → [`CapsPress::Switch`]: раскладку меняет рабочий поток, а хук прячет отпускание.
+    /// Долгое → [`CapsPress::Hold`]: отпускание уходит приложениям (иначе осталось бы незакрытое
+    /// нажатие), а во `fires` кладётся страховка — погасить включившийся Caps Lock.
+    fn caps_press_at_up(
+        &mut self,
+        key: PhysicalKey,
+        at_ms: u64,
+        hidden: bool,
+        consume: &mut bool,
+    ) -> Option<CapsPress> {
+        match self.caps_outcome(key, at_ms, hidden) {
+            CapsOutcome::None => None,
+            CapsOutcome::NotOurs => Some(CapsPress::Pass),
+            CapsOutcome::Decision(CapsPress::Switch) => {
+                *consume = true;
+                Some(CapsPress::Switch)
+            }
+            // `CapsPress::Pass` в этом match не появляется: «не наш жест» отдаётся как
+            // CapsOutcome::NotOurs. Ветка нужна, чтобы новый ход перечисления заставил задуматься.
+            CapsOutcome::Decision(CapsPress::Pass) => Some(CapsPress::Pass),
+            CapsOutcome::Decision(CapsPress::Hold) => {
+                // Долгое нажатие отдаём приложениям ЦЕЛИКОМ, включая отпускание: незакрытый key-down
+                // оставил бы приложение с зажатым модификатором.
+                *consume = false;
+                Some(CapsPress::Hold)
+            }
+        }
+    }
+
+    /// Чистое решение по отпусканию Caps — отдельно от правки `consume`, чтобы его можно было
+    /// проверить тестом без побочных эффектов.
+    fn caps_outcome(&mut self, key: PhysicalKey, at_ms: u64, hidden: bool) -> CapsOutcome {
+        if self.caps_hold_ms.is_none() {
+            return CapsOutcome::None;
+        }
+        if key != CAPS_KEY {
+            // Отпустили НЕ Caps. Помеченного нажатия тогда быть не должно: либо Caps вообще не
+            // нажимали, либо она всё ещё в руках (тогда решение отдаст её собственное отпускание).
+            return CapsOutcome::None;
+        }
+        let Some(press) = self.caps_press.take() else {
+            // Помеченного нажатия нет: Caps либо не нажимали вовсе, либо её событие до нас не дошло
+            // (синтетика при ignore_injected, сброс после простоя). Это отсутствие решения.
+            return CapsOutcome::None;
+        };
+        // Две причины назвать нажатие «не нашим жестом» ([`CapsPress::Pass`]): его спрятало двойное
+        // правило (несогласованный key-up хуже пропущенного переключения) или вместе с Caps держат
+        // другую клавишу — человек набирает `Ctrl+Caps`, `Caps+←`. Прострел ДО Caps причиной не стал:
+        // тот, кто печатал текст и потом тапнул переключатель, ожидает ровно переключения.
+        let others_held = self.held.iter().any(|h| h.key != CAPS_KEY);
+        if press.hidden || hidden || others_held {
+            return CapsOutcome::NotOurs;
+        }
+        let threshold = self.caps_hold_ms.unwrap_or(0);
+        if at_ms.saturating_sub(press.down_ms) >= threshold {
+            return CapsOutcome::Decision(CapsPress::Hold);
+        }
+        CapsOutcome::Decision(CapsPress::Switch)
     }
 
     fn reset(&mut self) {
         self.held.clear();
         self.armed.fill(None);
         self.episode.fill(Episode::default());
+        self.caps_press = None;
     }
 }
 
@@ -324,6 +566,10 @@ mod tests {
     use super::*;
     use crate::hotkey::{KeyId, NamedKey, Side};
 
+    const CAPS: PhysicalKey = PhysicalKey {
+        id: KeyId::Named(NamedKey::CapsLock),
+        side: Side::Any,
+    };
     const LCTRL: PhysicalKey = PhysicalKey {
         id: KeyId::Ctrl,
         side: Side::Left,
@@ -397,6 +643,23 @@ mod tests {
 
     fn single(spec: &str) -> Engine {
         engine(spec, 1, 0, false)
+    }
+
+    /// Движок с включённой галочкой «Менять раскладку по Caps» и заданным порогом. Правил может не
+    /// быть вовсе: переключатель по Caps живёт отдельно от комбинаций.
+    fn caps(rules: Vec<Rule>, hold_ms: u64) -> Engine {
+        Engine::with_caps(rules, true, Some(hold_ms))
+    }
+
+    /// Нажать Caps и отпустить через `hold_ms` миллисекунд; вернуть исход отпускания — тот самый,
+    /// где движок решает «переключение» или «удержание».
+    fn press_caps(engine: &mut Engine, at_ms: u64, hold_ms: u64) -> Outcome {
+        let out_down = engine.on_key(down(CAPS, at_ms));
+        assert!(
+            !out_down.consume,
+            "нажатие Caps всегда уходит приложениям: короткое оно или долгое, узнаём только на отпускании"
+        );
+        engine.on_key(up(CAPS, at_ms + hold_ms))
     }
 
     fn double(spec: &str, window_ms: u64) -> Engine {
@@ -926,5 +1189,344 @@ mod tests {
             1,
             "чистая серия после отпускания всего работает"
         );
+    }
+
+    // ── Галочка «Менять раскладку по Caps» ────────────────────────────────────────────────
+
+    #[test]
+    fn caps_without_the_flag_changes_nothing() {
+        // Старый способ собрать движок (`Engine::new`) — это выключенная галочка. Обязанство:
+        // поведение ровно прежнее, ни скрытия, ни решений про раскладку.
+        let mut e = Engine::new(Vec::new(), true);
+        assert_eq!(e.caps_hold_ms(), None);
+        let out = e.on_key(down(CAPS, 0));
+        assert!(!out.consume && out.caps.is_none() && out.fires.is_empty());
+        let up = e.on_key(up(CAPS, 60));
+        assert!(
+            !up.consume && up.caps.is_none() && up.fires.is_empty(),
+            "без галочки отпускание Caps не прячем и раскладку не меняем"
+        );
+    }
+
+    #[test]
+    fn short_caps_press_switches_layout_and_hides_the_release() {
+        let mut e = caps(Vec::new(), 400);
+        let out = press_caps(&mut e, 1000, 120);
+        assert_eq!(out.caps, Some(CapsPress::Switch));
+        assert!(
+            out.consume,
+            "короткое нажатие — наш жест: приложения не должны увидеть отпускание"
+        );
+        assert!(
+            out.fires.is_empty(),
+            "переключение раскладки — не запуск действия; рабочий поток читает `caps`"
+        );
+    }
+
+    #[test]
+    fn long_caps_press_keeps_the_normal_caps_lock() {
+        // Долгое нажатие обязано вернуть обычное поведение клавиши: отпускаем её приложениям
+        // (иначе ОС не сняла бы нажатие и toggle залип), срабатыванием помечаем просьбу погасить
+        // включившийся Caps Lock синтетическим key-up.
+        let mut e = caps(Vec::new(), 400);
+        let out = press_caps(&mut e, 0, 900);
+        assert_eq!(out.caps, Some(CapsPress::Hold));
+        assert!(
+            !out.consume,
+            "удержание длиннее порога — настоящее включение Caps Lock, его не прячут"
+        );
+        assert_eq!(
+            out.fires.len(),
+            1,
+            "страховка уходит во fires отдельным видом правила"
+        );
+        assert_eq!(out.fires[0].kind, RuleKind::CapsLayout);
+        assert_eq!(out.fires[0].at_ms, 900, "момент решения — отпускание");
+        assert_eq!(out.fires[0].keys, vec![CAPS]);
+    }
+
+    #[test]
+    fn caps_threshold_is_exclusive_at_the_boundary() {
+        // Ровно порог — уже «долго»: человек держит достаточно, чтобы хотеть регистр. На 1 мс
+        // меньше — переключение. Фиксируем границу договором, а не случайностью `>=`.
+        let mut e = caps(Vec::new(), 400);
+        assert_eq!(press_caps(&mut e, 0, 399).caps, Some(CapsPress::Switch));
+        assert_eq!(press_caps(&mut e, 1000, 400).caps, Some(CapsPress::Hold));
+    }
+
+    #[test]
+    fn auto_repeat_of_caps_does_not_reopen_the_press() {
+        // Удержание Caps даёт автоповторы «вниз». Они не новое нажатие: состояние не перезаписываем,
+        // иначе таймер сбрасывался бы и долгое нажатие никогда не считалось долгим.
+        let mut e = caps(Vec::new(), 400);
+        e.on_key(down(CAPS, 0));
+        for i in 1..4 {
+            let repeat = e.on_key(down(CAPS, i * 100));
+            assert!(
+                !repeat.consume,
+                "автоповтор удерживаемой Caps виден приложениям"
+            );
+        }
+        let out = e.on_key(up(CAPS, 700));
+        assert_eq!(
+            out.caps,
+            Some(CapsPress::Hold),
+            "таймер идёт от первого «вниз»"
+        );
+    }
+
+    #[test]
+    fn caps_with_a_modifier_held_is_left_alone() {
+        // Ctrl+Caps, Shift+Caps — системные или редакторские комбинации. Мы в них не лезем:
+        // нажатие Caps не считается переключателем, отпускание не прячется.
+        for modifier in [LCTRL, LSHIFT, LALT] {
+            let mut e = caps(Vec::new(), 400);
+            e.on_key(down(modifier, 0));
+            e.on_key(down(CAPS, 10));
+            let out = e.on_key(up(CAPS, 100));
+            assert_eq!(
+                out.caps, None,
+                "{modifier}: Caps нажата поверх удерживаемой клавиши — помеченного нажатия нет,                  значит и решения нет"
+            );
+            assert!(!out.consume);
+            assert!(out.fires.is_empty());
+            // Отпустить модификатор тоже должно дойти приложениям.
+            assert!(!e.on_key(up(modifier, 120)).consume);
+        }
+    }
+
+    #[test]
+    fn typed_letter_before_caps_does_not_block_the_switch() {
+        // Печатаем букву, потом тапаем Caps. Переключение обязано сработать: этого человек ждёт от
+        // Punto-подобного поведения. «Серия была грязной» ни при чём — дисквалификация серии нужна
+        // комбинированным правилам, а Caps это переключатель, а не член аккорда.
+        let mut e = caps(Vec::new(), 400);
+        e.on_key(down(Q, 0));
+        e.on_key(up(Q, 20));
+        e.on_key(down(CAPS, 30));
+        let out = e.on_key(up(CAPS, 100));
+        assert_eq!(
+            out.caps,
+            Some(CapsPress::Switch),
+            "тап после печати — переключение"
+        );
+        assert!(out.consume, "отпускание нашего тапа приложения не видят");
+        let next = press_caps(&mut e, 1000, 100);
+        assert_eq!(next.caps, Some(CapsPress::Switch));
+    }
+
+    #[test]
+    fn caps_after_caps_still_switches() {
+        // Два тапа подряд — два переключения, как и ожидает человек: состояние не «съедается»
+        // первым нажатием навсегда.
+        let mut e = caps(Vec::new(), 400);
+        assert_eq!(press_caps(&mut e, 0, 80).caps, Some(CapsPress::Switch));
+        assert_eq!(press_caps(&mut e, 500, 80).caps, Some(CapsPress::Switch));
+        // Долгое после короткого — тоже своё решение: метка не «застревает» от первого тапа.
+        let hold = press_caps(&mut e, 1000, 700);
+        assert_eq!(hold.caps, Some(CapsPress::Hold));
+    }
+
+    #[test]
+    fn caps_held_while_another_key_releases_is_silent() {
+        // Человек держит Caps и в это время отпускает, скажем, стрелку выделения. Помеченное нажатие
+        // снимаем: тапом по переключателю такой жест не считается, и собственное отпускание Caps
+        // обязано пройти приложениям без нашего решения.
+        let mut e = caps(Vec::new(), 400);
+        e.on_key(down(LEFT, 0));
+        e.on_key(down(CAPS, 10));
+        e.on_key(up(LEFT, 50));
+        let out = e.on_key(up(CAPS, 90));
+        assert_eq!(out.caps, None, "метка снята на чужом отпускании");
+        assert!(!out.consume);
+        assert!(out.fires.is_empty());
+    }
+
+    #[test]
+    fn caps_does_not_disqualify_a_hotkey_episode() {
+        // Caps — переключатель, а не член аккорда: тап по ней ПОСЛЕ полной комбинации не должен
+        // превращать «Ctrl+Shift» в «мы не трогаем». Проверяем и порядок: сначала комбо целиком,
+        // потом Caps, и срабатывание обязано остаться ровно одним.
+        let mut e = caps(
+            vec![Rule {
+                kind: RuleKind::Hotkey,
+                spec: Spec::parse("lctrl+lshift").unwrap(),
+                press_count: 1,
+                window_ms: 0,
+                consume: false,
+            }],
+            400,
+        );
+        e.on_key(down(LCTRL, 0));
+        e.on_key(down(LSHIFT, 10));
+        let released = e.on_key(up(LSHIFT, 20));
+        assert!(released.fires.is_empty(), "ctrl ещё в руках — рано");
+        let after_caps = e.on_key(up(LCTRL, 30));
+        assert_eq!(
+            after_caps.fires.len(),
+            1,
+            "комбинация замкнута отпусканием ctrl"
+        );
+        // Тап по Caps после закрытой серии — отдельное событие, переключение.
+        let tap = press_caps(&mut e, 100, 60);
+        assert_eq!(tap.caps, Some(CapsPress::Switch));
+        assert!(
+            tap.fires.iter().all(|f| f.kind == RuleKind::CapsLayout) || tap.fires.is_empty(),
+            "второго срабатывания хоткея Caps не даёт: {:?}",
+            tap.fires.iter().map(|f| f.kind).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn hotkey_still_fires_when_caps_is_tapped_mid_chord() {
+        // Ctrl+Caps+Shift: Caps не портит серию, и на отпускании всех трёх клавиш хоткей обязан
+        // сработать (переключатель не считается посторонней клавишей).
+        let mut e = caps(
+            vec![Rule {
+                kind: RuleKind::Hotkey,
+                spec: Spec::parse("lctrl+lshift").unwrap(),
+                press_count: 1,
+                window_ms: 0,
+                consume: false,
+            }],
+            400,
+        );
+        e.on_key(down(LCTRL, 0));
+        e.on_key(down(CAPS, 10));
+        let up_caps = e.on_key(up(CAPS, 60));
+        assert_eq!(
+            up_caps.caps, None,
+            "Caps нажата поверх ctrl — помеченного нажатия нет, решения тоже нет"
+        );
+        assert!(!up_caps.consume);
+        e.on_key(down(LSHIFT, 70));
+        e.on_key(up(LSHIFT, 80));
+        let fired = e.on_key(up(LCTRL, 90));
+        assert_eq!(
+            fired.fires.len(),
+            1,
+            "хоткей замкнулся, Caps ему не помешала"
+        );
+    }
+
+    #[test]
+    fn hidden_caps_press_passes_instead_of_switching() {
+        // Двойное правило по той же клавише спрятало нажатие → отпускание прятать нельзя:
+        // приложение осталось бы с key-up без key-down. Ситуация редкая (о ней предупреждает
+        // Config::validate), но именно она портит модификаторы, поэтому проверяем отдельно.
+        let mut e = caps(
+            vec![Rule {
+                kind: RuleKind::DoubleHotkey,
+                spec: Spec::parse("caps").unwrap(),
+                press_count: 2,
+                window_ms: 350,
+                consume: true,
+            }],
+            400,
+        );
+        // Первый тап взводит, второй — срабатывает и прячется вместе с отпусканием.
+        e.on_key(down(CAPS, 0));
+        e.on_key(up(CAPS, 50));
+        let armed = e.on_key(down(CAPS, 100));
+        assert_eq!(armed.fires.len(), 1);
+        assert!(armed.consume, "второе нажатие двойного правила спрятано");
+        let up = e.on_key(up(CAPS, 150));
+        assert_eq!(
+            up.caps,
+            Some(CapsPress::Pass),
+            "нашего нажатия у приложений нет — не имеем права прятать отпускание"
+        );
+        assert!(up.consume, "скрытое нажатие требует скрытого отпускания");
+    }
+
+    #[test]
+    fn paused_engine_leaves_caps_alone() {
+        // Пауза из трея снимает и Caps-переключатель: программа должна вести себя так, будто её нет.
+        let mut e = caps(Vec::new(), 400);
+        e.set_enabled(false);
+        e.on_key(down(CAPS, 0));
+        let out = e.on_key(up(CAPS, 100));
+        assert!(out.caps.is_none(), "на паузе решений про Caps нет");
+        assert!(!out.consume);
+        // Нажатие, начатое на паузе, после включения не вспоминается.
+        e.set_enabled(true);
+        assert_eq!(press_caps(&mut e, 1000, 100).caps, Some(CapsPress::Switch));
+    }
+
+    #[test]
+    fn stale_gap_drops_an_open_caps_press() {
+        // Caps нажали, потом провал больше STALE_GAP_MS (UAC-экран, куда хук не пускают):
+        // «залипшую» серию забываем, и пришедшее позже отпускание не должно ни прятаться, ни
+        // переключать раскладку.
+        let mut e = caps(Vec::new(), 400);
+        e.on_key(down(CAPS, 0));
+        let out = e.on_key(up(CAPS, STALE_GAP_MS + 500));
+        assert!(
+            out.caps.is_none(),
+            "сброс по простою не выдаёт решение про Caps"
+        );
+        assert!(!out.consume);
+    }
+
+    #[test]
+    fn injected_caps_is_ignored_like_any_other_synthetic_key() {
+        // Собственная инъекция переключателя не должна запускать переключение ещё раз — тот же
+        // принцип, что у Ctrl+C/V конвейера.
+        let mut e = caps(Vec::new(), 400);
+        let injected_down = KeyEvent {
+            key: CAPS,
+            down: true,
+            injected: true,
+            at_ms: 0,
+        };
+        let out = e.on_key(injected_down);
+        assert!(out.caps.is_none() && !out.consume);
+        let up = e.on_key(KeyEvent {
+            key: CAPS,
+            down: false,
+            injected: true,
+            at_ms: 100,
+        });
+        assert!(
+            up.caps.is_none(),
+            "синтетический Caps не открывает и не закрывает нажатие"
+        );
+    }
+
+    #[test]
+    fn caps_and_hotkey_rules_coexist() {
+        // Основной хоткей продолжает работать при включённой галочке, и наоборот: переключение по
+        // Caps не дисквалифицирует серию и не мешает комбо.
+        let mut e = caps(
+            vec![Rule {
+                kind: RuleKind::Hotkey,
+                spec: Spec::parse("lctrl+lshift").unwrap(),
+                press_count: 1,
+                window_ms: 0,
+                consume: false,
+            }],
+            400,
+        );
+        let switch = press_caps(&mut e, 0, 90);
+        assert_eq!(switch.caps, Some(CapsPress::Switch));
+        assert!(switch.consume, "короткое нажатие прячет отпускание");
+        assert!(switch.fires.is_empty());
+        let fired = press_and_release(&mut e, 1000, &[LCTRL, LSHIFT]);
+        assert_eq!(
+            fired.fires.len(),
+            1,
+            "хоткей после Caps работает как обычно"
+        );
+        assert_eq!(fired.fires[0].kind, RuleKind::Hotkey);
+        assert_eq!(
+            fired.caps, None,
+            "обычная комбинация про Caps ничего не сообщает"
+        );
+        // И в обратную сторону: долгое нажатие Caps не мешает комбо ниже.
+        let hold = press_caps(&mut e, 2000, 900);
+        assert_eq!(hold.caps, Some(CapsPress::Hold));
+        assert_eq!(hold.fires[0].kind, RuleKind::CapsLayout);
+        let again = press_and_release(&mut e, 3000, &[LCTRL, LSHIFT]);
+        assert_eq!(again.fires.len(), 1);
     }
 }

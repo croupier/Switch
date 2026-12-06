@@ -1,9 +1,14 @@
-//! Иконка в системном лотке: левый клик — пауза/возобновление, правый — меню из трёх пунктов:
-//! назначить одиночный хоткей, назначить двойной хоткей, выйти. Первые два пункта открывают окно
-//! настройки (`switch-ui.exe`) на нужной вкладке.
+//! Иконка в системном лотке: левый клик — пауза/возобновление, правый — меню из пяти пунктов:
+//! назначить одиночный хоткей, назначить двойной хоткей, две галочки раскладки («Менять раскладку
+//! по Caps» и «Менять раскладку при перекодировке»), выйти. Первые два пункта открывают окно
+//! настройки (`switch-ui.exe`) на нужной вкладке, галочки правят `config.json` на месте.
 //!
 //! Трей нужен не «для красоты», а потому что с пререлиза программа стартует без окна: без
 //! иконки её нельзя ни выключить на время, ни остановить, только `taskkill`-ом.
+//!
+//! Галочки раскладки живут здесь, а не в окне настройки, по той же причине: окно — следующий этап,
+//! а переключателем по Caps человек хочет воспользоваться сегодня. Состояние галочки — это поле
+//! `config.json`, ничего своего поток трея не помнит (см. [`toggle_flag`]).
 //!
 //! Почему отдельный поток. Иконку в Windows держит оконная процедура, а сообщения этой процедуры
 //! разбирает цикл `GetMessageW` того потока, который иконку создал. Основной поток уже занят
@@ -28,9 +33,10 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
+use switch_core::config::{self, Config};
 use switch_core::engine::Engine;
 use switch_core::journal::Journal;
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use windows::Win32::Foundation::{FALSE, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -51,10 +57,15 @@ const ICON_OFF: &[u8] = include_bytes!("../assets/tray-off.rgba");
 const ICON_SIZE: u32 = 32;
 
 /// Идентификаторы пунктов меню: по ним узнаём событие. `MenuEvent::set_event_handler` в
-/// библиотеке один на процесс, поэтому все три пункта разбираем здесь же.
+/// библиотеке один на процесс, поэтому все пункты разбираем здесь же.
 const QUIT: &str = "switch.quit";
 const SET_HOTKEY: &str = "switch.set-hotkey";
 const SET_DOUBLE_HOTKEY: &str = "switch.set-double-hotkey";
+/// Галочки раскладки. Значения `id` совпадают с именами полей конфига намеренно: по журналу видно,
+/// какое поле программы трогает пункт, а правка подписи пункта не должна тянуть за собой
+/// переименование поля настройки.
+const CAPS_LAYOUT: &str = "caps_switches_layout";
+const RECODE_LAYOUT: &str = "recode_switches_layout";
 
 /// Идентификаторы вкладок окна настройки — те же строки, что принимает `switch-ui.exe --tab`.
 const TAB_SINGLE: &str = "hotkey";
@@ -74,6 +85,97 @@ static RECORD: Mutex<Option<Child>> = Mutex::new(None);
 // doc-комментарий не работает, и clippy на него ругается.
 thread_local! {
     static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
+}
+
+/// Два пункта-галочки меню одним списком.
+///
+/// Перечисление нужно, чтобы у пункта было ровно одно место, где живут его id, имя поля конфига и
+/// надпись: четыре строки ниже (id, поле, подпись, чтение значения) расходятся иначе незаметно, а
+/// проверка «галочка показывает то же, что файл» — это ровно эти четыре строки.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Flag {
+    /// «Менять раскладку по Caps» — одиночное нажатие Caps Lock переключает раскладку.
+    Caps,
+    /// «Менять раскладку при перекодировке» — конвейер перекодировки трогает раскладку или нет.
+    Recode,
+}
+
+impl Flag {
+    /// Оба пункта в том порядке, в котором они стоят в меню: сначала про Caps (его человек ищет),
+    /// потом про перекодировку.
+    const ALL: [Flag; 2] = [Flag::Caps, Flag::Recode];
+
+    /// Идентификатор пункта — он же имя поля `config.json`.
+    fn field(self) -> &'static str {
+        match self {
+            Self::Caps => CAPS_LAYOUT,
+            Self::Recode => RECODE_LAYOUT,
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Caps => "Менять раскладку по Caps",
+            Self::Recode => "Менять раскладку при перекодировке",
+        }
+    }
+
+    /// Текущее значение из конфига. Отдельная функция затем, чтобы чтение поля и его запись
+    /// (`config::set_flag`) называли одно и то же имя в одном и том же месте.
+    fn read(self, cfg: &Config) -> bool {
+        match self {
+            Self::Caps => cfg.caps_switches_layout,
+            Self::Recode => cfg.recode_switches_layout,
+        }
+    }
+
+    /// Текст подтверждения: человек должен увидеть, что именно включилось, не открыв конфиг.
+    fn done_text(self, on: bool) -> String {
+        match (self, on) {
+            (Self::Caps, true) => "Тап по Caps Lock меняет раскладку, долгое нажатие включает \
+                                   Caps Lock как обычно."
+                .to_string(),
+            (Self::Caps, false) => "Caps Lock снова делает только то, что на ней написано: \
+                                    программа её не трогает."
+                .to_string(),
+            (Self::Recode, true) => "После перекодировки раскладка меняется так же, как у Punto \
+                                     Switcher."
+                .to_string(),
+            (Self::Recode, false) => "Перекодировка подменяет только символы: раскладка остаётся \
+                                      той, что была."
+                .to_string(),
+        }
+    }
+}
+
+/// Сами пункты нужны, чтобы снять галочку обратно, если конфиг записать не удалось: файл победил,
+/// а нарисованное состояние осталось бы врать.
+///
+/// Храним в `thread_local`, а не в замыкании обработчика: `CheckMenuItem` построен на `Rc` и не
+/// является `Send`, глобальный же обработчик требует `Send + Sync`. Вызов идёт из того же потока
+/// трея (оконная процедура), поэтому локаль потока — законный способ достать пункт, тот же приём,
+/// что и с [`TRAY`].
+struct Flags {
+    items: [CheckMenuItem; 2],
+}
+
+impl Flags {
+    fn item(&self, flag: Flag) -> &CheckMenuItem {
+        match flag {
+            Flag::Caps => &self.items[0],
+            Flag::Recode => &self.items[1],
+        }
+    }
+
+    /// Нарисовать состояние пункта. Молча проходит, если поток уже снял меню: после выхода нити
+    /// трея галочку показывать негде, а конфиг всё равно записан.
+    fn set(&self, flag: Flag, on: bool) {
+        self.item(flag).set_checked(on);
+    }
+}
+
+thread_local! {
+    static FLAGS: RefCell<Option<Flags>> = const { RefCell::new(None) };
 }
 
 // Нить трея и её id нужны для [`quit`]: при перезапуске слушателя (сигнал Reload) процесс обязан
@@ -362,6 +464,8 @@ fn settings_exe(journal: &Journal) -> Option<PathBuf> {
 }
 
 fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
+    // Файл, в который галочки пишут своё состояние, — тот же, что реально прочитал слушатель:
+    // аргумент пришёл из `main`, поэтому `--config` и поиск рядом с exe уже учтены.
     let menu = Menu::new();
     let items = [
         (SET_HOTKEY, "Назначить одиночный хоткей"),
@@ -373,6 +477,45 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
             return;
         }
     }
+    // Галочки раскладки рисуем по ФАЙЛУ, а не по памяти процесса: слушатель мог перечитать конфиг
+    // перезапуском, человек мог править файл руками, и единственное, чему здесь стоит верить, —
+    // то, что движок прочитает при следующем старте.
+    //
+    // Ошибка чтения не снимает иконку: пункты всё равно показываем — по значениям по умолчанию
+    // (капс-переключатель выключен, перекодировка раскладку меняет), а человек узнает про проблему
+    // из журнала и из отказа записать клик.
+    let flags = match config::load(Some(&config)) {
+        Ok(loaded) => loaded.config,
+        Err(err) => {
+            journal.line(&format!(
+                "tray error: конфиг {config:?} не прочитать — галочки рисуем выключенными: {err}"
+            ));
+            Config::default()
+        }
+    };
+    let mut check_items = Vec::new();
+    for flag in Flag::ALL {
+        let item =
+            CheckMenuItem::with_id(flag.field(), flag.title(), true, flag.read(&flags), None);
+        if let Err(err) = menu.append(&item) {
+            journal.line(&format!(
+                "tray error: меню «{}» не собрано: {err}",
+                flag.title()
+            ));
+            return;
+        }
+        check_items.push(item);
+    }
+    // Вектор здесь заведомо из двух элементов (`Flag::ALL` именно такой), и `unwrap` нужен, чтобы
+    // `Flags` хранил массив, а не вектор: индексы пунктов соответствуют порядку перечисления.
+    FLAGS.with(|slot| {
+        *slot.borrow_mut() = Some(Flags {
+            items: check_items
+                .try_into()
+                .ok()
+                .expect("два пункта — два элемента"),
+        })
+    });
     if let Err(err) = menu.append(&PredefinedMenuItem::separator()) {
         journal.line(&format!("tray error: разделитель меню не поставлен: {err}"));
         return;
@@ -448,13 +591,18 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
                 open_settings(TAB_SINGLE, &config, &journal);
             } else if event.id == SET_DOUBLE_HOTKEY {
                 open_settings(TAB_DOUBLE, &config, &journal);
+            } else if event.id == CAPS_LAYOUT {
+                toggle_flag(&journal, &config, Flag::Caps);
+            } else if event.id == RECODE_LAYOUT {
+                toggle_flag(&journal, &config, Flag::Recode);
             }
         })));
     }
-    journal.line(
+    journal.line(&format!(
         "tray: иконка в трее (левый клик — вкл/выкл, правый — меню: одиночный хоткей, двойной \
-         хоткей, Выход)",
-    );
+         хоткей, галочки раскладки; конфиг {})",
+        config.display()
+    ));
     THREAD_ID.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
 
     let mut msg = MSG::default();
@@ -480,8 +628,105 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
     }
     TRAY_HWND.store(0, Ordering::SeqCst);
     TRAY.with(|slot| *slot.borrow_mut() = None);
+    FLAGS.with(|slot| *slot.borrow_mut() = None);
     // Порядок важен: `drop` снимает иконку из лотка, а процесс живёт ещё несколько миллисекунд.
     drop(tray);
+}
+
+/// Клик по пункту-галочке: прочитать конфиг, инвертировать поле, записать его и позвать слушателя
+/// перечитывать.
+///
+/// Почему читаем файл, а не верим нарисованной галочке: `CheckMenuItem` на Windows muda инвертирует
+/// состояние САМА в момент клика (`MenuItemAction::Toggle` в обработчике `WM_COMMAND`), поэтому к
+/// нашему вызову пункт уже показывает новое. Значит «новое» = «прочитанное из файла + переворот», а
+/// не «то, что нарисовано»: если файл к этому моменту разошёлся с картинкой (его правили руками,
+/// или слушатель перезапустился с другим `--config`), победить должен файл — иначе галочка записала
+/// бы в настройки состояние окна меню.
+///
+/// Порядок «записать → показать balloon → послать Reload» важен: Reload глушит этот процесс (поток
+/// хука получает WM_QUIT, [`restart_self`] в main поднимает новый), и уведомление, отправленное
+/// после, могла бы не успеть принять оболочка.
+fn toggle_flag(journal: &Journal, path: &Path, flag: Flag) {
+    let field = flag.field();
+    let current = match config::load(Some(path)) {
+        Ok(loaded) => flag.read(&loaded.config),
+        Err(err) => {
+            journal.line(&format!(
+                "tray error: {field} не изменить — конфиг {} не прочитать: {err}",
+                path.display()
+            ));
+            balloon(
+                "Настройка не изменена",
+                &format!("Файл конфигурации не прочитать: {err}"),
+                true,
+                journal,
+            );
+            return;
+        }
+    };
+    let next = !current;
+    if let Err(err) = config::set_flag(path, field, next) {
+        // Файл остался прежним — возвращаем пункту прежнее состояние, иначе человек видел бы
+        // включённую галочку при выключенной настройке до следующего открытия меню.
+        FLAGS.with(|slot| {
+            if let Some(flags) = slot.borrow().as_ref() {
+                flags.set(flag, current);
+            }
+        });
+        journal.line(&format!(
+            "tray error: {field} = {next} не записано в {}: {err}",
+            path.display()
+        ));
+        balloon(
+            "Настройка не сохранена",
+            &format!("Файл конфигурации не записать: {err}"),
+            true,
+            journal,
+        );
+        return;
+    }
+    // Состояние пункта ставим явно, а не оставляем то, что нарисовала библиотека: так журнал и
+    // картинка гарантированно описывают одно и то же значение.
+    FLAGS.with(|slot| {
+        if let Some(flags) = slot.borrow().as_ref() {
+            flags.set(flag, next);
+        }
+    });
+    journal.line(&format!(
+        "config: {field} = {next} записано в {}",
+        path.display()
+    ));
+    balloon(
+        &format!(
+            "{} — {}",
+            flag.title(),
+            if next {
+                "включено"
+            } else {
+                "выключено"
+            }
+        ),
+        &flag.done_text(next),
+        false,
+        journal,
+    );
+    // Живое применение тем же сигналом, что и запись хоткея: слушатель выходит и поднимается заново,
+    // перечитав конфиг, — поэтому галочке не нужно уметь пересобирать движок на ходу.
+    match switch_win::ipc::post(switch_win::ipc::Signal::Reload) {
+        Ok(pid) => journal.line(&format!(
+            "config: reload отправлен слушателю (pid {pid}) — новая настройка применится сразу"
+        )),
+        // Запись не отменяем: файл на диске, и следующий запуск слушателя прочитает её наверняка.
+        Err(err) => {
+            journal.line(&format!("config: reload не прошёл — {err}"));
+            balloon(
+                "Сохранено, но не применено",
+                "Работающий слушатель не отвечал — настройка действует с его следующего запуска.",
+                true,
+                journal,
+            );
+        }
+    }
 }
 
 /// Инвертируем состояние движка и перекрашиваем иконку. Движок — единственный источник истины:

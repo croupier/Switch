@@ -7,9 +7,23 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{Rule, RuleKind};
-use crate::hotkey::{Spec, SpecError};
+use crate::hotkey::{KeyId, NamedKey, Spec, SpecError};
 
 pub const CONFIG_FILE_NAME: &str = "config.json";
+
+/// Порог «долгого» нажатия Caps Lock по умолчанию, мс.
+///
+/// Откуда такое число: за порог берём не «ощущение человека», а физическое время, за которое
+/// клавиша успевает отдать автоповтор. При стандартных настройках Windows (`KeyboardSpeed` 0 →
+/// ~250 мс до первого повтора) короткий тап никогда не доживает до повтора, а осознанное
+/// удержание — почти всегда. 400 мс стоят с запасом над этим окном и заметно меньше типичного
+/// «подумал, держу» (600–800 мс), поэтому:
+/// - тап по Caps (обычно 60–200 мс) уверенно считается переключением раскладки;
+/// - намеренное включение Caps Lock удержанием остаётся собой.
+///
+/// Значение можно поменять в конфиге (`caps_hold_ms`) — это единственная цифра в этой фиче,
+/// которую человек обязан иметь возможность подстроить под свою руку.
+pub const DEFAULT_CAPS_HOLD_MS: u64 = 400;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -46,6 +60,20 @@ pub struct Config {
     pub action: Action,
     /// Если задано — двойное нажатие запускает свою заглушку; иначе используется `action`.
     pub double_action: Option<Action>,
+    /// Галочка трея «Менять раскладку по Caps»: одиночное нажатие Caps Lock переключает раскладку,
+    /// долгое — включает Caps Lock как обычно. По умолчанию `false`: человек привык, что Caps Lock
+    /// делает ровно то, что написано на клавише, и включаем мы это только по явному желанию.
+    /// Как читается — см. [`Config::caps_switches_layout`].
+    pub caps_switches_layout: bool,
+    /// Порог между «нажали и отпустили» и «удержали» в миллисекундах. Всё, что короче, — одиночное
+    /// нажатие (переключаем раскладку), длиннее — обычное включение Caps Lock. Значение по умолчанию
+    /// [`DEFAULT_CAPS_HOLD_MS`] и почему именно столько — там же.
+    pub caps_hold_ms: u64,
+    /// Галочка трея «Менять раскладку при перекодировке». Выключена — конвейер перекодировки
+    /// выделенного текста (и фолбэк «последнее слово») меняет раскладку не эмуляцией системного
+    /// переключателя, а только подменяет символы в буфере. По умолчанию `true`: так программа
+    /// ведёт себя ровно как Punto Switcher до того, как кто-нибудь полез в настройки.
+    pub recode_switches_layout: bool,
 }
 
 impl Default for Config {
@@ -67,6 +95,11 @@ impl Default for Config {
                 args: vec!["--log".into(), "stub.log".into()],
                 env: BTreeMap::new(),
             }),
+            // Обе галочки трея: переключение раскладки по Caps — только по явному желанию,
+            // переключение внутри перекодировки — как у Punto Switcher, то есть включено.
+            caps_switches_layout: false,
+            caps_hold_ms: DEFAULT_CAPS_HOLD_MS,
+            recode_switches_layout: true,
         }
     }
 }
@@ -106,6 +139,14 @@ pub struct LoadedConfig {
     pub config: Config,
     pub created: bool,
     pub warnings: Vec<String>,
+}
+
+/// Порог «долгого» нажатия Caps: 0 мс — не рабочий порог, поэтому возвращаем значение по умолчанию.
+///
+/// Отдельная функция (а не выражение в двух местах) затем, чтобы движок и тесты рассуждали об одном
+/// и том же правиле: «ноль означает стандартные 400 мс».
+fn normalize_caps_hold_ms(raw: u64) -> u64 {
+    if raw == 0 { DEFAULT_CAPS_HOLD_MS } else { raw }
 }
 
 /// Порядок поиска: явный путь → `config.json` рядом с бинарником → `./config.json`.
@@ -215,17 +256,35 @@ pub fn load(explicit: Option<&Path>) -> Result<LoadedConfig, ConfigError> {
 /// Меняет только одно поле: файл перечитывается как JSON, поэтому порядок ключей и
 /// остальные настройки сохраняются.
 pub fn set_hotkey(path: &Path, kind: RuleKind, spec: &str) -> Result<(), ConfigError> {
+    set_field(
+        path,
+        kind.as_str(),
+        serde_json::Value::String(spec.to_string()),
+    )
+}
+
+/// То же, но для булева поля-галочки (`caps_switches_layout`, `recode_switches_layout`).
+///
+/// Отдельная функция вместо обобщения `set_hotkey` на произвольный тип значения: имя поля здесь —
+/// строка, а не `RuleKind`, потому что галочек два и они не правила. Порядок ключей сохраняется по
+/// той же причине, что и у записи хоткея, — человек читает свой конфиг глазами.
+pub fn set_flag(path: &Path, field: &str, value: bool) -> Result<(), ConfigError> {
+    set_field(path, field, serde_json::Value::Bool(value))
+}
+
+/// Записать одно поле `field` в значение `value`, сохранив всё остальное байт в байт по порядку.
+fn set_field(path: &Path, field: &str, value: serde_json::Value) -> Result<(), ConfigError> {
     let read = |source: std::io::Error| ConfigError::Read {
         path: path.to_path_buf(),
         source,
     };
     let raw = fs::read_to_string(path).map_err(read)?;
-    let mut value: serde_json::Value =
+    let mut parsed: serde_json::Value =
         serde_json::from_str(&raw).map_err(|source| ConfigError::Parse {
             path: path.to_path_buf(),
             source,
         })?;
-    let Some(obj) = value.as_object_mut() else {
+    let Some(obj) = parsed.as_object_mut() else {
         let io = std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "в файле ожидался JSON-объект",
@@ -235,11 +294,8 @@ pub fn set_hotkey(path: &Path, kind: RuleKind, spec: &str) -> Result<(), ConfigE
             source: serde_json::Error::io(io),
         });
     };
-    obj.insert(
-        kind.as_str().to_string(),
-        serde_json::Value::String(spec.to_string()),
-    );
-    let text = serde_json::to_string_pretty(&value).map_err(|source| ConfigError::Serialize {
+    obj.insert(field.to_string(), value);
+    let text = serde_json::to_string_pretty(&parsed).map_err(|source| ConfigError::Serialize {
         path: path.to_path_buf(),
         source,
     })?;
@@ -293,7 +349,41 @@ impl Config {
                 consume: self.consume_hotkey,
             });
         }
+        // Третье правило — галочка «Менять раскладку по Caps». Оно синтетическое: в JSON нет поля
+        // `caps_layout`, его роль играют два флага выше. Порог долгого нажатия передаётся движку
+        // отдельно (см. [`Config::caps_switch`] и `Engine::with_caps`), а здесь нужен сам факт:
+        //
+        // 1) `Engine::on_key` помнит клавиши серии в `held` и по ним решает, остались ли руки
+        //    пустыми. Caps Lock без этого правила считалась бы обычным модификатором, и тап
+        //    «Caps, потом Ctrl+Shift» не сработал бы никогда: к моменту отпускания Shift в руках
+        //    всё ещё висел бы Caps.
+        // 2) Вид правила попадает в журнал (`fired: rule=caps_layout`) и в выбор действия
+        //    (`Config::action_for`), поэтому у переключателя есть собственная идентифицируемая
+        //    сущность, а не скрытая ветка внутри обработчика Shift.
+        //
+        // `consume: false` принципиально: прятать нажатие мы начинаем только когда УЖЕ решили, что
+        // это короткий тап, — решение принимается на отпускании по порогу, см. модуль `engine`.
+        if self.caps_switches_layout {
+            rules.push(Rule {
+                kind: RuleKind::CapsLayout,
+                spec: Spec::parse("caps").expect("капслок парсится всегда"),
+                press_count: 1,
+                window_ms: 0,
+                consume: false,
+            });
+        }
         Ok(rules)
+    }
+
+    /// Галочка «Менять раскладку по Caps» в том виде, в котором её читает движок.
+    ///
+    /// Порог нормализуется здесь, а не в движке: у движка нет права выдумывать значения, а у нас
+    /// есть — 0 мс означало бы «любое нажатие долгое», то есть галочка работала бы как выключенная,
+    /// молча и необъяснимо. Поэтому ноль (и снятый конфиг со старым файлом) превращается в значение
+    /// по умолчанию, а человек дополнительно видит предупреждение от [`Config::validate`].
+    pub fn caps_switch(&self) -> Option<u64> {
+        self.caps_switches_layout
+            .then(|| normalize_caps_hold_ms(self.caps_hold_ms))
     }
 
     /// Пересечение правил: двойное нажатие `shift` и комбинация `ctrl+shift` срабатывают
@@ -326,13 +416,46 @@ impl Config {
         if self.double_press_window_ms == 0 && !self.double_hotkey.trim().is_empty() {
             warnings.push("double_press_window_ms = 0: двойное нажатие невозможно".into());
         }
+        // Caps как переключатель раскладки и системный переключатель по той же клавише — это два
+        // хозяина одного нажатия. Проверка честная, но дешёвая: сравниваем строку поля, потому что
+        // реестр человек правит сам и мы его не читаем (см. комментарий к Config::caps_hold_ms).
+        if self.caps_switches_layout {
+            let in_spec = |raw: &str| match Spec::parse(raw) {
+                Ok(spec) => spec
+                    .tokens
+                    .iter()
+                    .any(|t| t.id == KeyId::Named(NamedKey::CapsLock)),
+                Err(_) => false,
+            };
+            if in_spec(&self.hotkey) || in_spec(&self.double_hotkey) {
+                warnings.push(
+                    "caps_switches_layout включён, и CapsLock стоит в одном из хоткеев: у \
+                     одиночного правила решение принимается на отпускании, поэтому короткое \
+                     нажатие Caps может переключить раскладку дважды — лучше убрать CapsLock из \
+                     комбинации или выключить галочку"
+                        .to_string(),
+                );
+            }
+        }
+        if self.caps_switches_layout && self.caps_hold_ms == 0 {
+            warnings.push(format!(
+                "caps_hold_ms = 0: берём порог по умолчанию {DEFAULT_CAPS_HOLD_MS} мс"
+            ));
+        }
         warnings
     }
 
     pub fn action_for(&self, kind: RuleKind) -> &Action {
         match kind {
             RuleKind::Hotkey => &self.action,
+            // Двойное нажатие — то же действие, что у одиночного, если своё не задано.
             RuleKind::DoubleHotkey => self.double_action.as_ref().unwrap_or(&self.action),
+            // Caps-переключатель действия не запускает: он меняет раскладку, а не вызывает
+            // заглушку. Ветка нужна, чтобы компилятор заставил задуматься над новым видом правила,
+            // а не выдал `action` по умолчанию. Возвращаемое значение здесь не используется:
+            // рабочий поток для RuleKind::CapsLayout делает свою работу (гашение toggle) и к
+            // `action_for` не обращается — см. `deliver` в crates/app/src/main.rs.
+            RuleKind::CapsLayout => &self.action,
         }
     }
 }
@@ -340,6 +463,8 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Нужны только проверке правила, собранного галочкой: в самом конфиге клавиши не фигурируют.
+    use crate::hotkey::{PhysicalKey, Side};
 
     /// Временный файл с уникальным именем: тесты не должны мешать друг другу и пользователю.
     fn temp_config(text: &str) -> PathBuf {
@@ -385,7 +510,10 @@ mod tests {
   "ignore_injected": false,
   "log_file": "custom.log",
   "action": { "program": "a.exe", "args": ["x"], "env": {} },
-  "double_action": null
+  "double_action": null,
+  "caps_switches_layout": false,
+  "caps_hold_ms": 400,
+  "recode_switches_layout": true
 }
 "#,
         );
@@ -407,7 +535,10 @@ mod tests {
                 "ignore_injected",
                 "log_file",
                 "action",
-                "double_action"
+                "double_action",
+                "caps_switches_layout",
+                "caps_hold_ms",
+                "recode_switches_layout"
             ]
         );
         assert_eq!(value["hotkey"], serde_json::json!("ctrl+shift"));
@@ -549,5 +680,241 @@ mod tests {
         };
         assert!(format!("{err}").contains("word_hotkey"), "{err}");
         fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn new_tray_flags_have_expected_defaults() {
+        // Порядок галочек при первом запуске — часть обещания пользователю: Caps по умолчанию не
+        // трогает раскладку, перекодировка — трогает. Тест держит обе величины, потому что их легко
+        // перепутать местами при добавлении поля.
+        let config = Config::default();
+        assert!(!config.caps_switches_layout, "Caps — выключен по умолчанию");
+        assert!(
+            config.recode_switches_layout,
+            "переключение раскладки при перекодировке — включено по умолчанию"
+        );
+        assert_eq!(config.caps_hold_ms, DEFAULT_CAPS_HOLD_MS);
+        // Выключенный Caps движок не интересует вовсе: `None`, а не `Some(порог)`.
+        assert_eq!(config.caps_switch(), None);
+    }
+
+    #[test]
+    fn written_default_config_roundtrips_and_is_clean() {
+        // Свежесозданный файл обязан читаться обратно без предупреждений: иначе человек получит
+        // «предупреждение» о настройках, которые сам не выбирал.
+        let path = std::env::temp_dir().join(format!(
+            "qex-switch-default-{}-{}.json",
+            std::process::id(),
+            uuid_like()
+        ));
+        let text = serde_json::to_string_pretty(&Config::default()).expect("serializable");
+        fs::write(&path, format!("{text}\n")).expect("write");
+        let loaded = load(Some(&path)).expect("load default file");
+        // Единственное предупреждение в конфиге по умолчанию — известное пересечение ctrl+shift и
+        // shift (оно описано в README и остаётся намеренным). Про новые галочки молчание.
+        assert_eq!(loaded.warnings.len(), 1, "{:?}", loaded.warnings);
+        assert!(
+            loaded.warnings[0].starts_with("правила hotkey="),
+            "{:?}",
+            loaded.warnings
+        );
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["caps_switches_layout"], serde_json::json!(false));
+        assert_eq!(value["recode_switches_layout"], serde_json::json!(true));
+        assert_eq!(value["caps_hold_ms"], serde_json::json!(400));
+        fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn missing_new_fields_read_as_defaults_not_as_errors() {
+        // Файл, написанную до этой фичи версию программы, обязаны читаться: `#[serde(default)]` на
+        // структуре даёт недостающим полям значения по умолчанию, и человек не теряет конфиг.
+        let path = temp_config(
+            r#"{
+  "hotkey": "lshift+rshift",
+  "double_hotkey": "rctrl",
+  "consume_hotkey": true,
+  "action": { "program": "stub.exe" }
+}
+"#,
+        );
+        let loaded = load(Some(&path)).expect("старый конфиг читается");
+        assert!(!loaded.config.caps_switches_layout);
+        assert!(loaded.config.recode_switches_layout);
+        assert_eq!(loaded.config.caps_hold_ms, DEFAULT_CAPS_HOLD_MS);
+        fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn set_flag_writes_a_bool_and_keeps_the_rest() {
+        let path = temp_config(
+            r#"{
+  "hotkey": "lshift+rshift",
+  "double_hotkey": "",
+  "caps_switches_layout": false,
+  "caps_hold_ms": 700,
+  "recode_switches_layout": true
+}
+"#,
+        );
+        set_flag(&path, "caps_switches_layout", true).expect("set_flag");
+        set_flag(&path, "recode_switches_layout", false).expect("set_flag");
+        let raw = fs::read_to_string(&path).expect("read back");
+        let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["caps_switches_layout"], serde_json::json!(true));
+        assert_eq!(value["recode_switches_layout"], serde_json::json!(false));
+        // Соседние поля не съехали ни значением, ни порядком.
+        assert_eq!(value["caps_hold_ms"], serde_json::json!(700));
+        assert_eq!(value["hotkey"], serde_json::json!("lshift+rshift"));
+        let keys: Vec<&String> = value.as_object().unwrap().keys().collect();
+        assert_eq!(
+            keys,
+            vec![
+                "hotkey",
+                "double_hotkey",
+                "caps_switches_layout",
+                "caps_hold_ms",
+                "recode_switches_layout"
+            ]
+        );
+        assert!(raw.ends_with("}\n"), "файл обязан кончаться переводом");
+        let loaded = load(Some(&path)).expect("перечитывается");
+        assert!(loaded.config.caps_switches_layout);
+        assert!(!loaded.config.recode_switches_layout);
+        fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn set_flag_rejects_broken_file_without_touching_it() {
+        let path = temp_config("{ это не json");
+        let err = set_flag(&path, "caps_switches_layout", true).unwrap_err();
+        assert!(matches!(err, ConfigError::Parse { .. }), "{err}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ это не json");
+        fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn caps_flag_adds_a_single_rule_for_the_engine() {
+        // Галочка превращается в правило с видом CapsLayout — иначе движок не узнает, что тап
+        // Caps Lock вообще имеет право на срабатывание, и не выведет его в журнал.
+        let on = Config {
+            hotkey: "lshift+rshift".into(),
+            double_hotkey: "".into(),
+            caps_switches_layout: true,
+            ..Default::default()
+        };
+        let rules = on.rules().expect("правила собираются");
+        let caps = rules
+            .iter()
+            .find(|r| r.kind == RuleKind::CapsLayout)
+            .expect("правило Caps присутствует");
+        assert_eq!(caps.press_count, 1, "переключатель — одиночное нажатие");
+        assert!(!caps.consume, "скрытие решает движок по порогу, не конфиг");
+        assert!(
+            caps.spec.accepts(PhysicalKey::new(
+                KeyId::Named(NamedKey::CapsLock),
+                Side::Any,
+            )),
+            "группа правила обязана принимать сам Caps Lock"
+        );
+
+        // Выключенная галочка не добавляет ничего: поведение движка остаётся прежним.
+        let off = Config {
+            caps_switches_layout: false,
+            ..on.clone()
+        };
+        assert!(
+            !off.rules()
+                .unwrap()
+                .iter()
+                .any(|r| r.kind == RuleKind::CapsLayout)
+        );
+    }
+
+    #[test]
+    fn caps_threshold_zero_falls_back_to_the_default() {
+        // 0 мс — не порог: при нём любое нажатие считалось бы «долгим», и галочка молча перестала
+        // бы работать. Вместо этого берём стандартное значение и предупреждаем в validate.
+        let off = Config {
+            caps_switches_layout: false,
+            caps_hold_ms: 0,
+            ..Default::default()
+        };
+        assert_eq!(
+            off.caps_switch(),
+            None,
+            "выключенный Caps не порога не имеет"
+        );
+        assert!(
+            !off.validate().iter().any(|w| w.contains("caps_hold_ms")),
+            "выключенная галочка не должна предупреждать про ноль: {:?}",
+            off.validate()
+        );
+
+        let zero = Config {
+            caps_switches_layout: true,
+            caps_hold_ms: 0,
+            ..Default::default()
+        };
+        assert_eq!(zero.caps_switch(), Some(DEFAULT_CAPS_HOLD_MS));
+        let warnings = zero.validate();
+        assert!(
+            warnings.iter().any(|w| w.contains("caps_hold_ms")),
+            "{warnings:?}"
+        );
+
+        let custom = Config {
+            caps_switches_layout: true,
+            caps_hold_ms: 250,
+            ..Default::default()
+        };
+        assert_eq!(
+            custom.caps_switch(),
+            Some(250),
+            "ненулевой порог передаётся как есть"
+        );
+        assert!(
+            !custom.validate().iter().any(|w| w.contains("caps")),
+            "{:?}",
+            custom.validate()
+        );
+    }
+
+    #[test]
+    fn caps_inside_a_hotkey_warns_about_double_switching() {
+        // CapsLock в хоткее и та же клавиша как переключатель — два хозяина одного нажатия.
+        let in_single = Config {
+            hotkey: "caps+ctrl".into(),
+            double_hotkey: "".into(),
+            caps_switches_layout: true,
+            ..Default::default()
+        };
+        let warnings = in_single.validate();
+        assert!(
+            warnings.iter().any(|w| w.contains("CapsLock")),
+            "{warnings:?}"
+        );
+
+        // Тот же Caps в двойном правиле — та же причина.
+        let in_double = Config {
+            hotkey: "lshift+rshift".into(),
+            double_hotkey: "caps".into(),
+            caps_switches_layout: true,
+            ..Default::default()
+        };
+        assert!(
+            in_double.validate().iter().any(|w| w.contains("CapsLock")),
+            "{:?}",
+            in_double.validate()
+        );
+
+        // Выключенная галочка предупреждать не вправе: пользователь её не включал.
+        let quiet = Config {
+            hotkey: "caps+ctrl".into(),
+            double_hotkey: "".into(),
+            caps_switches_layout: false,
+            ..Default::default()
+        };
+        assert!(quiet.validate().is_empty(), "{:?}", quiet.validate());
     }
 }
