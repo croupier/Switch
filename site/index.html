@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qexSwitcher — перекодировка раскладки по хоткею для Windows</title>
+<meta name="description" content="qexSwitcher набирает «ghbdtn» и по хоткею делает «привет»: аналог Punto Switcher на Rust. Срабатывает на отпускании клавиш, чинит выделение или последнее слово, сохраняет чужой буфер обмена, живёт в трее без окна.">
+<link rel="canonical" href="https://switcher.qex.su/">
+<meta name="theme-color" content="#10171c">
+<link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./assets/icon-180.png">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="stylesheet" href="./assets/styles.css">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="QEX">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:url" content="https://switcher.qex.su/">
+<meta property="og:title" content="qexSwitcher — перекодировка раскладки по хоткею">
+<meta property="og:description" content="Аналог Punto Switcher на Rust: набранное английскими буквами русское слово чинится одной комбинацией клавиш. Windows, без установки, живёт в трее.">
+<meta property="og:image" content="https://switcher.qex.su/assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="qexSwitcher — перекодировка раскладки по хоткею">
+<meta name="twitter:description" content="Аналог Punto Switcher на Rust: «ghbdtn» → «привет» по вашей комбинации клавиш.">
+<meta name="twitter:image" content="https://switcher.qex.su/assets/og-image.png">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "qexSwitcher",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "Windows 10, Windows 11",
+  "softwareVersion": "0.1.0",
+  "url": "https://switcher.qex.su/",
+  "codeRepository": "https://github.com/croupier/Switch",
+  "installUrl": "https://github.com/croupier/Switch/releases/latest",
+  "description": "Аналог Punto Switcher на Rust: перекодировка текста, набранного не в той раскладке, по одиночному хоткею или двойному нажатию клавиши. Работает в любом окне, кроме консоли, сохраняет содержимое буфера обмена.",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "RUB"
+  },
+  "author": {
+    "@type": "Person",
+    "name": "croupier",
+    "url": "https://github.com/croupier"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "QEX",
+    "url": "https://qex.su/"
+  }
+}
+</script>
+<script src="./assets/site.js" defer></script>
+</head>
+<body>
+<a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-mint focus:px-5 focus:py-2 focus:font-semibold focus:text-graphite">К основному содержимому</a>
+
+<header class="sticky top-0 z-40 border-b border-graphite-line/60 bg-graphite/95 backdrop-blur">
+  <div class="site-container flex items-center gap-4 py-3">
+    <a href="./" class="flex shrink-0 items-center gap-2.5 text-cream no-underline">
+      <span class="brand-mark" aria-hidden="true">Q</span>
+      <span class="brand-word text-[0.95rem] text-cream">QEX</span>
+      <span class="hidden text-sm text-mint/80 sm:inline">· qexSwitcher</span>
+    </a>
+    <nav aria-label="Разделы страницы" class="ml-auto flex items-center gap-1 overflow-x-auto text-sm text-cream/75">
+      <a class="whitespace-nowrap rounded-full px-3 py-2 hover:bg-graphite-soft hover:text-mint" href="#features">Что умеет</a>
+      <a class="whitespace-nowrap rounded-full px-3 py-2 hover:bg-graphite-soft hover:text-mint" href="#demo">Демо</a>
+      <a class="whitespace-nowrap rounded-full px-3 py-2 hover:bg-graphite-soft hover:text-mint" href="#how">Как работает</a>
+      <a class="whitespace-nowrap rounded-full px-3 py-2 hover:bg-graphite-soft hover:text-mint" href="#config">Конфиг</a>
+      <a class="whitespace-nowrap rounded-full px-3 py-2 hover:bg-graphite-soft hover:text-mint" href="#faq">Вопросы</a>
+      <a class="whitespace-nowrap rounded-full px-3 py-2 hover:bg-graphite-soft hover:text-mint" href="https://github.com/croupier/Switch">Исходники</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- герой: главный жест продукта — одна комбинация меняет раскладку готового текста -->
+  <section class="hero-glow grid-pattern text-cream">
+    <div class="site-container grid items-center gap-12 py-16 md:grid-cols-[1.05fr_0.95fr] md:py-24">
+      <div>
+        <p class="state-chip mb-6">Windows · версия 0.1.0 · один файл 1.1 МБ</p>
+        <h1 class="text-balance max-w-[34rem] font-display text-[2.05rem] leading-[1.12] font-bold sm:text-[2.5rem] md:text-[2.9rem]">
+          Набрали <span class="text-mint">ghbdtn</span>? Хоткей — и там <span class="text-mint">привет</span>
+        </h1>
+        <p class="text-balance mt-6 max-w-[34rem] text-lg leading-relaxed text-cream/80">
+          qexSwitcher ловит текст не в той раскладке и чинит его одной комбинацией клавиш — в любом
+          окне, где вы печатаете. Это аналог Punto Switcher, написанный с нуля на Rust: без установки,
+          без окна, живёт значком в трее.
+        </p>
+        <div class="mt-9 flex flex-wrap items-center gap-3">
+          <a class="rounded-full bg-mint px-6 py-3.5 font-semibold text-graphite no-underline shadow-[0_10px_30px_-12px_rgba(124,231,178,0.7)] transition hover:bg-mint-soft" href="#install">Поставить за минуту</a>
+          <a class="rounded-full border border-graphite-line px-6 py-3.5 font-semibold text-cream no-underline transition hover:border-mint hover:text-mint" href="#demo">Попробовать прямо здесь</a>
+        </div>
+        <p class="mt-6 text-sm text-cream/55">
+          Никакого аккаунта и обращений наружу: клавиши читаются локально, журнал лежит рядом с exe.
+        </p>
+      </div>
+
+      <div class="card-dark relative overflow-hidden p-6 sm:p-8">
+        <p class="mb-5 font-display text-xs tracking-[0.2em] text-mint/70 uppercase">Что происходит по хоткею</p>
+        <div class="space-y-5">
+          <div>
+            <p class="mb-2 text-xs text-cream/50">вы печатаете в английской раскладке</p>
+            <p class="font-display text-2xl font-semibold text-cream/85">ghbdtn , ckye , vfrfkmyj</p>
+          </div>
+          <div class="flex items-center gap-3">
+            <span class="keycap keycap-dark">LShift</span>
+            <span class="keycap keycap-mint">+</span>
+            <span class="keycap keycap-dark">RShift</span>
+            <span class="text-sm text-cream/60">отпускаете&nbsp;— и готово</span>
+          </div>
+          <div>
+            <p class="mb-2 text-xs text-mint/70">результат в том же поле</p>
+            <p class="font-display text-2xl font-semibold text-mint">привет , мир , техника</p>
+          </div>
+        </div>
+        <div class="rule-line mt-7 h-px"></div>
+        <ul class="mt-5 space-y-2 text-sm text-cream/70">
+          <li>Если выделения нет — починится последнее набранное слово.</li>
+          <li>Стрелка в той же серии — и программа не вмешивается: выделение слова остаётся редактору.</li>
+          <li>Буфер обмена возвращается целиком, со всеми его форматами.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- возможности -->
+  <section id="features" class="py-16 md:py-24">
+    <div class="site-container">
+      <p class="font-display text-xs tracking-[0.2em] uppercase text-mint-deep">Что умеет</p>
+      <h2 class="text-balance mt-3 max-w-[46rem] font-display text-3xl leading-tight font-bold md:text-[2.4rem]">
+        Три вещи, из-за которых его можно держать включённым весь день
+      </h2>
+
+      <div class="mt-12 grid gap-6 md:grid-cols-3">
+        <article class="card reveal p-7">
+          <span class="keycap mb-5" aria-hidden="true">↵</span>
+          <h3 class="font-display text-lg font-bold">Решение принимается на отпускании</h3>
+          <p class="mt-3 leading-relaxed text-muted">
+            Серия нажатий живёт от первой клавиши до момента, когда не осталось ни одной зажатой. Если
+            вся серия состояла ровно из клавиш вашего хоткея — перекодировка. Любая посторонняя клавиша
+            внутри серии дисквалифицирует её до конца, поэтому системные комбинации редактора
+            (<span class="font-medium text-ink">Ctrl+Shift+←</span>) остаются редактору.
+          </p>
+        </article>
+
+        <article class="card reveal p-7">
+          <span class="keycap keycap-mint mb-5" aria-hidden="true">⧉</span>
+          <h3 class="font-display text-lg font-bold">Выделение или последнее слово</h3>
+          <p class="mt-3 leading-relaxed text-muted">
+            По сработавшему правилу идёт Ctrl+C, текст меняется по таблице клавиш, результат
+            возвращается через Ctrl+V. Не было выделения — сначала выделяется последнее набранное слово
+            правым аккордом. После вставки выделение восстанавливается, чтобы хоткей можно было нажать
+            ещё раз и получить исходную раскладку.
+          </p>
+        </article>
+
+        <article class="card reveal p-7">
+          <span class="keycap keycap-dark mb-5" aria-hidden="true">⌘</span>
+          <h3 class="font-display text-lg font-bold">Не трогает чужое</h3>
+          <p class="mt-3 leading-relaxed text-muted">
+            Перед вмешательством снимаются байты всех форматов буфера — HTML, RTF, список файлов,
+            битмап, — и восстанавливаются после вставки. Фокус у консоли — срабатывание пропускается
+            полностью: следующий шаг конвейера это Ctrl+C, а в консоли он убивает процесс.
+          </p>
+        </article>
+      </div>
+
+      <div class="mt-6 grid gap-6 md:grid-cols-3">
+        <p class="card-dark reveal flex items-start gap-4 p-6 text-sm leading-relaxed text-cream/80">
+          <span class="text-mint" aria-hidden="true">◆</span>
+          <span><span class="font-semibold text-cream">Два правила одновременно.</span> Одинарная
+          комбинация и двойное подряд нажатие клавиши — независимые правила со своими слотами взведения
+          и своим действием.</span>
+        </p>
+        <p class="card-dark reveal flex items-start gap-4 p-6 text-sm leading-relaxed text-cream/80">
+          <span class="text-mint" aria-hidden="true">◆</span>
+          <span><span class="font-semibold text-cream">Управление из лотка.</span> Левый клик —
+          пауза/возобновление, правый — назначить одиночный или двойной хоткей и выход. Запись
+          открывается в отдельном окне консоли с подсказками.</span>
+        </p>
+        <p class="card-dark reveal flex items-start gap-4 p-6 text-sm leading-relaxed text-cream/80">
+          <span class="text-mint" aria-hidden="true">◆</span>
+          <span><span class="font-semibold text-cream">Конфиг на лету.</span> Рекордер после записи
+          шлёт работающему слушателю сигнал через message-only окно; тот штатно выходит и поднимает
+          новый экземпляр, который перечитывает конфиг. Перечитывания по таймеру нет.</span>
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- живое демо: тот же алгоритм, что в ядре, только в браузере -->
+  <section id="demo" class="bg-graphite py-16 text-cream md:py-24">
+    <div class="site-container grid gap-10 md:grid-cols-[0.9fr_1.1fr] md:items-center">
+      <div>
+        <p class="font-display text-xs tracking-[0.2em] uppercase text-mint">Демо</p>
+        <h2 class="text-balance mt-3 font-display text-3xl leading-tight font-bold md:text-[2.2rem]">
+          Превед, медвед — прямо в этом поле
+        </h2>
+        <p class="mt-5 leading-relaxed text-cream/75">
+          Наберите текст или оставьте подсказанное слово и отпустите <span class="font-semibold text-cream">оба
+          Shift</span>, как в программе. То же самое происходит в любом окне вашей системы; здесь та же
+          таблица «клавиша&nbsp;→&nbsp;два символа», только исполненная на JavaScript, чтобы не ставить ничего
+          ради проверки.
+        </p>
+        <p class="mt-5 text-sm text-cream/55">
+          Работает и в обратную сторону: <span class="font-mono text-mint">привет</span> →
+          <span class="font-mono text-mint">ghbdtn</span>.
+        </p>
+      </div>
+
+      <div class="card-dark p-6 sm:p-8">
+        <label for="demo-text" class="mb-3 block text-xs text-cream/55">Поле ввода — выделите часть текста, чтобы перекодировать только её</label>
+        <textarea id="demo-text" class="demo-field" rows="3" spellcheck="false">ghbdtn , ckye jnrf</textarea>
+        <div class="mt-5 flex flex-wrap items-center gap-3">
+          <span class="keycap keycap-dark" data-key="lshift">LShift</span>
+          <span class="text-cream/50">+</span>
+          <span class="keycap keycap-dark" data-key="rshift">RShift</span>
+          <button type="button" id="demo-button" class="ml-auto rounded-full bg-mint px-5 py-2.5 font-semibold text-graphite no-underline transition hover:bg-mint-soft">Перекодировать</button>
+        </div>
+        <p id="demo-status" class="mt-4 min-h-[1.5rem] text-sm text-cream/60" role="status"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- конвейер -->
+  <section id="how" class="py-16 md:py-24">
+    <div class="site-container">
+      <p class="font-display text-xs tracking-[0.2em] uppercase text-mint-deep">Как работает</p>
+      <h2 class="text-balance mt-3 max-w-[46rem] font-display text-3xl leading-tight font-bold md:text-[2.4rem]">
+        Пять шагов конвейера, каждый с явной причиной
+      </h2>
+
+      <ol class="mt-12 space-y-5">
+        <li class="card reveal flex gap-5 p-6 md:gap-7">
+          <span class="font-display text-2xl font-bold text-mint-deep">1</span>
+          <div>
+            <h3 class="font-display text-lg font-bold">Гейт</h3>
+            <p class="mt-2 leading-relaxed text-muted">Проверка фокуса: консоль или процесс из стоп-листа — пропуск. Пауза из трея — пропуск.</p>
+          </div>
+        </li>
+        <li class="card reveal flex gap-5 p-6 md:gap-7">
+          <span class="font-display text-2xl font-bold text-mint-deep">2</span>
+          <div>
+            <h3 class="font-display text-lg font-bold">Снимок буфера</h3>
+            <p class="mt-2 leading-relaxed text-muted">Байты всех форматов. Если формат не отдаёт данные даже через OLE, решение зависит от его содержания: потеря содержимого (битмап, файлы, rich text) останавливает конвейер до вмешательств, потеря служебной метки — нет.</p>
+          </div>
+        </li>
+        <li class="card reveal flex gap-5 p-6 md:gap-7">
+          <span class="font-display text-2xl font-bold text-mint-deep">3</span>
+          <div>
+            <h3 class="font-display text-lg font-bold">Чистые руки, затем Ctrl+C</h3>
+            <p class="mt-2 leading-relaxed text-muted">Одинарное правило замыкается на отпускании, поэтому клавиши хоткея уже отпущены; ожидание остаётся страховкой для двойного правила. Клавиши, удержанные дольше 1.5 секунды, гасятся синтетическим key-up — иначе залипший модификатор превращает Ctrl+C в Ctrl+Shift+C.</p>
+          </div>
+        </li>
+        <li class="card reveal flex gap-5 p-6 md:gap-7">
+          <span class="font-display text-2xl font-bold text-mint-deep">4</span>
+          <div>
+            <h3 class="font-display text-lg font-bold">Было ли выделение</h3>
+            <p class="mt-2 leading-relaxed text-muted">Буфер не изменился — выделения нет — выделяем последнее набранное слово правым аккордом <span class="font-medium text-ink">RCtrl+RShift+←</span>.</p>
+          </div>
+        </li>
+        <li class="card reveal flex gap-5 p-6 md:gap-7">
+          <span class="font-display text-2xl font-bold text-mint-deep">5</span>
+          <div>
+            <h3 class="font-display text-lg font-bold">Перекодировка, Ctrl+V, возврат</h3>
+            <p class="mt-2 leading-relaxed text-muted">Замена по таблице, вставка, возврат выделения через <span class="font-medium text-ink">Shift+←</span> по числу символов и восстановление снимка буфера. Между вставкой и восстановлением — пауза <span class="font-mono text-sm">--settle-ms</span> (по умолчанию 150), чтобы медленное приложение успело прочитать буфер.</p>
+          </div>
+        </li>
+      </ol>
+
+      <div class="mt-8 grid gap-6 md:grid-cols-2">
+        <p class="card reveal p-6 text-sm leading-relaxed text-muted">
+          <span class="font-semibold text-ink">Почему таблица описана кодами клавиш, а не парами символов.</span>
+          Символы в тексте сами по себе не говорят, какую клавишу бил человек, а у клавиши ровно два
+          значения — по одному на раскладку. Так таблицу можно сравнить с реальной раскладкой через
+          <span class="font-mono">VkKeyScanExW</span>, и опечатка в букве всплывёт тестом, а не в тексте
+          пользователя. Активный язык системы не учитывается: <span class="font-mono">ф</span> →
+          <span class="font-mono">a</span> и обратно независимо от выбранной раскладки.
+        </p>
+        <p class="card reveal p-6 text-sm leading-relaxed text-muted">
+          <span class="font-semibold text-ink">Страховки.</span> Состояние движка считается протухшим,
+          если между нажатиями прошло больше 3 секунд — после экранов UAC, сна или долгой паузы старые
+          «удерживаемые клавиши» не должны влиять на новое срабатывание. Второй экземпляр не запускается:
+          слушатель держит системный мьютекс <span class="font-mono">Local\QEX.Switch.listener</span>.
+          Каждая проверка, срабатывание и ошибка — строкой в <span class="font-mono">switch.log</span>
+          рядом с exe, с миллисекундами.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- конфиг + CLI -->
+  <section id="config" class="bg-cream py-16 md:py-24">
+    <div class="site-container grid gap-10 lg:grid-cols-[1.1fr_0.9fr]">
+      <div>
+        <p class="font-display text-xs tracking-[0.2em] uppercase text-mint-deep">Настройка</p>
+        <h2 class="text-balance mt-3 font-display text-3xl leading-tight font-bold md:text-[2.2rem]">
+          Один файл <span class="font-mono text-2xl">config.json</span> рядом с exe
+        </h2>
+        <div class="card mt-8 overflow-x-auto">
+          <table class="w-full min-w-[34rem] border-collapse text-left text-sm">
+            <caption class="sr-only">Ключи конфигурации qexSwitcher</caption>
+            <thead>
+              <tr class="border-b border-line bg-key text-left">
+                <th scope="col" class="px-5 py-3 font-semibold">Ключ</th>
+                <th scope="col" class="px-5 py-3 font-semibold">Что значит</th>
+              </tr>
+            </thead>
+            <tbody class="align-top">
+              <tr class="border-b border-line/70">
+                <th scope="row" class="px-5 py-3 font-mono font-medium">hotkey</th>
+                <td class="px-5 py-3 text-muted">одинарная комбинация, например <span class="font-mono">"LShift+RShift"</span>; по ней перекодировка выделения, а без выделения — последнего набранного слова</td>
+              </tr>
+              <tr class="border-b border-line/70">
+                <th scope="row" class="px-5 py-3 font-mono font-medium">double_hotkey</th>
+                <td class="px-5 py-3 text-muted">клавиша для двойного подряд нажатия, например <span class="font-mono">"shift"</span></td>
+              </tr>
+              <tr class="border-b border-line/70">
+                <th scope="row" class="px-5 py-3 font-mono font-medium">double_press_window_ms</th>
+                <td class="px-5 py-3 text-muted">окно между двумя нажатиями (по умолчанию 350)</td>
+              </tr>
+              <tr class="border-b border-line/70">
+                <th scope="row" class="px-5 py-3 font-mono font-medium">consume_hotkey</th>
+                <td class="px-5 py-3 text-muted">прятать нажатие от приложений (по умолчанию <span class="font-mono">true</span>). Применимо к двойному правилу: одиночное решает на отпускании, и скрыть клавиши задним числом уже нельзя</td>
+              </tr>
+              <tr class="border-b border-line/70">
+                <th scope="row" class="px-5 py-3 font-mono font-medium">ignore_injected</th>
+                <td class="px-5 py-3 text-muted">игнорировать синтетический ввод, чтобы не реагировать на собственные Ctrl+C/V</td>
+              </tr>
+              <tr class="border-b border-line/70">
+                <th scope="row" class="px-5 py-3 font-mono font-medium">log_file</th>
+                <td class="px-5 py-3 text-muted">имя журнала относительно папки программы</td>
+              </tr>
+              <tr>
+                <th scope="row" class="px-5 py-3 font-mono font-medium">action, double_action</th>
+                <td class="px-5 py-3 text-muted"><span class="font-mono">program</span> + <span class="font-mono">args</span> + <span class="font-mono">env</span>, запускается по срабатыванию; в переменные подставляются <span class="font-mono">QEX_RULE</span>, <span class="font-mono">QEX_SPEC</span>, <span class="font-mono">QEX_KEYS</span>, <span class="font-mono">QEX_AT_MS</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="mt-5 text-sm leading-relaxed text-muted">
+          Клавиши в конфиге: <span class="font-mono">ctrl</span>/<span class="font-mono">shift</span>/<span class="font-mono">alt</span>/<span class="font-mono">win</span> с префиксом <span class="font-mono">l</span> или <span class="font-mono">r</span>, буквы, цифры, <span class="font-mono">f1</span>–<span class="font-mono">f24</span>, <span class="font-mono">num0</span>–<span class="font-mono">num9</span>, <span class="font-mono">space</span>, <span class="font-mono">enter</span>, <span class="font-mono">tab</span>, <span class="font-mono">esc</span>, стрелки и пунктуация. Без префикса — любая сторона; записанный вид — <span class="font-mono">LCtrl+Shift</span>. Неизвестный ключ читается как ошибка с именем поля.
+        </p>
+      </div>
+
+      <div>
+        <h3 class="font-display text-lg font-bold">Ключи командной строки</h3>
+        <div class="card-dark mt-5 overflow-x-auto p-6">
+          <pre class="font-mono text-[0.82rem] leading-relaxed text-cream/85"><code>switch [--config &lt;файл&gt;]                 слушать клавиши
+switch --set-hotkey                      записать одинарную комбинацию
+switch --set-double-hotkey               записать клавишу для двойного нажатия
+switch --signal reload|takeover          перечитать конфиг / выгрузиться
+switch --send "ctrl+shift" [--count 2]   отправить комбинацию (проверка)
+switch --selftest "rctrl" --count 2      слушать и отправить самому себе
+switch --consume                         слушать и прятать срабатывание
+switch --settle-ms 400                   ждать после Ctrl+V
+switch --spy-keys [--spy-ms 10000]       показывать нажатия у приложений
+switch --print-config | --print-log      путь к конфигу / журналу
+switch --init                            создать конфиг по умолчанию</code></pre>
+        </div>
+        <p class="mt-5 text-sm leading-relaxed text-muted">
+          Конфиг и журнал всегда лежат рядом с exe, поэтому несколько копий программы не мешают друг
+          другу: рабочая папка — это папка с <span class="font-mono">switch.exe</span>.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- приватность + ограничения -->
+  <section id="trust" class="py-16 md:py-24">
+    <div class="site-container grid gap-6 md:grid-cols-2">
+      <div class="card reveal p-7 md:p-9">
+        <p class="font-display text-xs tracking-[0.2em] uppercase text-mint-deep">Локально</p>
+        <h2 class="mt-3 font-display text-2xl font-bold">Ни одного сетевого запроса</h2>
+        <ul class="mt-6 space-y-3 text-[0.95rem] leading-relaxed text-muted">
+          <li class="flex gap-3"><span class="text-mint-deep" aria-hidden="true">✓</span><span>qexSwitcher не обращается в сеть, не отправляет текст и не собирает статистику нажатий.</span></li>
+          <li class="flex gap-3"><span class="text-mint-deep" aria-hidden="true">✓</span><span>Журнал пишется в файл рядом с exe и нужен только вам, чтобы увидеть, на каком шаге конвейер встал.</span></li>
+          <li class="flex gap-3"><span class="text-mint-deep" aria-hidden="true">✓</span><span>Исходники открыты, собирается обычной командой <span class="font-mono">cargo build --workspace --release</span>.</span></li>
+          <li class="flex gap-3"><span class="text-mint-deep" aria-hidden="true">✓</span><span>Буфер обмена возвращается таким, каким был, включая форматы, которых вы не видели.</span></li>
+        </ul>
+      </div>
+
+      <div class="card-dark reveal p-7 md:p-9">
+        <p class="font-display text-xs tracking-[0.2em] uppercase text-mint">Честно про 0.1.0</p>
+        <h2 class="mt-3 font-display text-2xl font-bold text-cream">Что пока не умеет</h2>
+        <ul class="mt-6 space-y-3 text-[0.95rem] leading-relaxed text-cream/75">
+          <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Только Windows: реализован один бэкенд ввода; macOS и Linux — в очереди, портирование Linux начато.</span></li>
+          <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Факт выделения определяется по изменению буфера после Ctrl+C, а не через UIA: поля с запретом копирования остаются без перекодировки.</span></li>
+          <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Служебные метки редакторов (<span class="font-mono">MSDEVLineSelect</span> и подобные) вернуть нельзя — их значение живёт в самой ручке, не в блоке памяти. На текст это не влияет.</span></li>
+          <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Вытеснение работающего экземпляра по <span class="font-mono">takeover</span> — пока сигнал в журнал.</span></li>
+          <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Windows 11 по умолчанию прячет значок трея в overflow-области лотка.</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- установка -->
+  <section id="install" class="bg-graphite py-16 text-cream md:py-24">
+    <div class="site-container">
+      <p class="font-display text-xs tracking-[0.2em] uppercase text-mint">Установка</p>
+      <h2 class="text-balance mt-3 max-w-[42rem] font-display text-3xl leading-tight font-bold md:text-[2.2rem]">
+        Положить в папку и запустить — установщика нет
+      </h2>
+
+      <div class="mt-12 grid gap-6 md:grid-cols-3">
+        <div class="card-dark reveal p-7">
+          <p class="font-display text-sm text-mint">Шаг 1</p>
+          <h3 class="mt-2 font-display text-lg font-bold text-cream">Скачать</h3>
+          <p class="mt-3 text-sm leading-relaxed text-cream/70">В разделе Releases репозитория — <span class="font-mono text-mint">switch.exe</span>. Нужны права на запись в папку, куда кладёте файл: конфиг и журнал создаются рядом.</p>
+        </div>
+        <div class="card-dark reveal p-7">
+          <p class="font-display text-sm text-mint">Шаг 2</p>
+          <h3 class="mt-2 font-display text-lg font-bold text-cream">Запустить</h3>
+          <p class="mt-3 text-sm leading-relaxed text-cream/70">Двойной клик не открывает никакого окна: программа собирается как GUI-процесс и появляется значком в трее. Левый клик по значку — пауза и возобновление.</p>
+        </div>
+        <div class="card-dark reveal p-7">
+          <p class="font-display text-sm text-mint">Шаг 3</p>
+          <h3 class="mt-2 font-display text-lg font-bold text-cream">Назначить хоткей</h3>
+          <p class="mt-3 text-sm leading-relaxed text-cream/70">Правый клик по значку → «Назначить одиночный хоткей»: откроется окно записи, которое само пришлёт сигнал работающему слушателю. Менять конфиг руками после этого не нужно.</p>
+        </div>
+      </div>
+
+      <div class="mt-10 flex flex-wrap items-center gap-4">
+        <a class="rounded-full bg-mint px-6 py-3.5 font-semibold text-graphite no-underline transition hover:bg-mint-soft" href="https://github.com/croupier/Switch/releases/latest">Скачать последнюю версию</a>
+        <a class="rounded-full border border-graphite-line px-6 py-3.5 font-semibold text-cream no-underline transition hover:border-mint hover:text-mint" href="https://github.com/croupier/Switch">Репозиторий и Wiki</a>
+      </div>
+      <p class="mt-6 text-sm text-cream/55">Автозапуска из коробки пока нет — следующий этап как раз про него. До него держите ярлык в папке «Автозагрузка».</p>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section id="faq" class="py-16 md:py-24">
+    <div class="site-container max-w-[52rem]">
+      <p class="font-display text-xs tracking-[0.2em] uppercase text-mint-deep">Вопросы</p>
+      <h2 class="mt-3 font-display text-3xl leading-tight font-bold md:text-[2.2rem]">Частое</h2>
+
+      <div class="card mt-9 divide-y divide-line">
+        <details data-faq-item class="px-6 py-5 md:px-8">
+          <summary class="flex cursor-pointer items-center gap-4 font-display text-[1.05rem] font-semibold">Это же Punto Switcher?
+            <svg class="faq-chevron ml-auto shrink-0 text-mint-deep" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </summary>
+          <div class="leading-relaxed text-muted"><p>По поведению — да, по происхождению — нет: код написан с нуля на Rust, поведение повторяет логику оригинала («перекодировать выделение, иначе последнее набранное слово») и его служебные мелочи. Отдельное поведение — решение на отпускании клавиш, из-за чего программа принципиально не мешает системным комбинациям.</p></div>
+        </details>
+
+        <details data-faq-item class="px-6 py-5 md:px-8">
+          <summary class="flex cursor-pointer items-center gap-4 font-display text-[1.05rem] font-semibold">Почему срабатывание на отпускании, а не на нажатии?
+            <svg class="faq-chevron ml-auto shrink-0 text-mint-deep" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </summary>
+          <div class="leading-relaxed text-muted"><p>На нажатии решение принимается, когда стрелка ещё не успела опуститься, и конвейер начинался поверх живой стрелки с автоповтором — это выглядело как «перескок на строку выше». На отпускании видно всю серию целиком: если в ней была посторонняя клавиша, серия не считается хоткеем. Цена — одинарное правило физически не может скрыть свои нажатия; скрытие доступно двойному правилу через <span class="font-mono">consume_hotkey</span>.</p></div>
+        </details>
+
+        <details data-faq-item class="px-6 py-5 md:px-8">
+          <summary class="flex cursor-pointer items-center gap-4 font-display text-[1.05rem] font-semibold">Он не собьёт мой системный переключатель раскладки?
+            <svg class="faq-chevron ml-auto shrink-0 text-mint-deep" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </summary>
+          <div class="leading-relaxed text-muted"><p>Если системная комбинация (например, левые Ctrl+Shift) совпадёт с вашим хоткеем, обе службы отреагируют на неё. Поэтому рекордер записывает клавиши по физическому коду и стороне, и можно выбрать свободную пару вроде <span class="font-mono">LShift+RShift</span> или назначить двойное нажатие отдельной клавишей.</p></div>
+        </details>
+
+        <details data-faq-item class="px-6 py-5 md:px-8">
+          <summary class="flex cursor-pointer items-center gap-4 font-display text-[1.05rem] font-semibold">Что с моим буфером обмена?
+            <svg class="faq-chevron ml-auto shrink-0 text-mint-deep" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </summary>
+          <div class="leading-relaxed text-muted"><p>Снимается полный набор форматов до вмешательств и восстанавливается после вставки. Если формат с содержимым (битмап, файлы, rich text) не читается даже через OLE, конвейер останавливается, не трогая ни буфер, ни текст — лучше пропуск, чем потеря.</p></div>
+        </details>
+
+        <details data-faq-item class="px-6 py-5 md:px-8">
+          <summary class="flex cursor-pointer items-center gap-4 font-display text-[1.05rem] font-semibold">Почему в терминале не работает?
+            <svg class="faq-chevron ml-auto shrink-0 text-mint-deep" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </summary>
+          <div class="leading-relaxed text-muted"><p>Сознательно: следующий шаг конвейера — Ctrl+C, а в консоли это убивает процесс. Окна консольных классов и процессы из стоп-листа пропускаются на гейте.</p></div>
+        </details>
+
+        <details data-faq-item class="px-6 py-5 md:px-8">
+          <summary class="flex cursor-pointer items-center gap-4 font-display text-[1.05rem] font-semibold">Как понять, что горячая клавиша дошла?
+            <svg class="faq-chevron ml-auto shrink-0 text-mint-deep" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </summary>
+          <div class="leading-relaxed text-muted"><p>По журналу <span class="font-mono">switch.log</span> рядом с exe: там каждая проверка, срабатывание и ошибка с миллисекундами. Для проверки действия из конфига в репозитории есть <span class="font-mono">stub.exe</span> — заглушка, которая видна в журнале как запущенный процесс.</p></div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section class="pb-16 md:pb-24">
+    <div class="site-container">
+      <div class="card reveal flex flex-wrap items-center gap-6 p-8 md:p-10">
+        <div>
+          <h2 class="font-display text-2xl font-bold">Значит, <span class="font-mono text-xl">ghbdtn</span> → <span class="font-mono text-xl">привет</span></h2>
+          <p class="mt-2 text-muted">Открытый код, без установки и без оплаты. Ошибка или идея — в issues репозитория.</p>
+        </div>
+        <div class="flex flex-wrap gap-3 md:ml-auto">
+          <a class="rounded-full bg-graphite px-6 py-3.5 font-semibold text-cream no-underline transition hover:bg-graphite-soft" href="https://github.com/croupier/Switch/releases/latest">Скачать</a>
+          <a class="rounded-full border border-line px-6 py-3.5 font-semibold text-ink no-underline transition hover:border-mint-deep hover:text-mint-deep" href="https://github.com/croupier/Switch/issues">Сообщить о проблеме</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="border-t border-graphite-line bg-graphite py-12 text-cream">
+  <div class="site-container flex flex-wrap items-start gap-10">
+    <div class="max-w-[24rem]">
+      <a href="./" class="flex items-center gap-2.5 text-cream no-underline">
+        <span class="brand-mark" aria-hidden="true">Q</span>
+        <span class="brand-word text-[0.95rem]">QEX</span>
+      </a>
+      <p class="mt-4 text-sm leading-relaxed text-cream/60">
+        qexSwitcher — продукт QEX: небольшие утилиты, которые пишутся с нуля и остаются под контролем
+        человека. Другие продукты — на qex.su.
+      </p>
+    </div>
+    <nav aria-label="Ссылки" class="text-sm">
+      <h2 class="font-display text-xs tracking-[0.2em] uppercase text-cream/45">Страница</h2>
+      <ul class="mt-4 space-y-2.5 text-cream/75">
+        <li><a class="hover:text-mint" href="#features">Что умеет</a></li>
+        <li><a class="hover:text-mint" href="#demo">Демо</a></li>
+        <li><a class="hover:text-mint" href="#config">Конфиг и CLI</a></li>
+        <li><a class="hover:text-mint" href="#trust">Локальность и ограничения</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Проект" class="text-sm">
+      <h2 class="font-display text-xs tracking-[0.2em] uppercase text-cream/45">Проект</h2>
+      <ul class="mt-4 space-y-2.5 text-cream/75">
+        <li><a class="hover:text-mint" href="https://github.com/croupier/Switch">Репозиторий</a></li>
+        <li><a class="hover:text-mint" href="https://github.com/croupier/Switch/releases/latest">Releases</a></li>
+        <li><a class="hover:text-mint" href="https://github.com/croupier/Switch/issues">Issues</a></li>
+        <li><a class="hover:text-mint" href="https://github.com/croupier/Switch/blob/master/docs/wiki/ru/content/Project%20Overview.md">Документация (Wiki)</a></li>
+      </ul>
+    </nav>
+  </div>
+  <div class="site-container mt-10 flex flex-wrap items-center gap-4 border-t border-graphite-line pt-6 text-xs text-cream/45">
+    <span>© 2026 QEX · qexSwitcher 0.1.0 для Windows 10–11</span>
+    <a class="ml-auto hover:text-mint" href="https://qex.su/">qex.su</a>
+  </div>
+</footer>
+</body>
+</html>
