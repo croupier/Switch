@@ -26,6 +26,8 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 
+use switch_core::journal::Journal;
+
 use windows::Win32::Foundation::{
     ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM,
 };
@@ -137,10 +139,16 @@ static RECEIVER: Mutex<Receiver> = Mutex::new(Receiver {
 ///
 /// Ручку потока храним в статике [`WORKER`] не для «джойна по смыслу», а чтобы [`shutdown`] мог
 /// дождаться снятия окна: без этого следующий экземпляр нашёл бы окном нашим же, уходящим.
-pub fn spawn(on_signal: impl Fn(Signal, u32) + Send + Sync + 'static) {
+///
+/// Журнал нужен затем, чтобы смерть приёмника стала видимой: без него `Reload`, `Pause` и `Resume`
+/// перестают доходить, а слушатель продолжает работать и молчать — по журналу это выглядит как
+/// сломанный хоткей.
+pub fn spawn(on_signal: impl Fn(Signal, u32) + Send + Sync + 'static, journal: Arc<Journal>) {
     let handler: Handler = Arc::new(on_signal);
     *HANDLER.lock().expect("handler lock poisoned") = Some(handler);
-    let worker = thread::Builder::new().name("switch-ipc".into()).spawn(run);
+    let worker = thread::Builder::new()
+        .name("switch-ipc".into())
+        .spawn(move || run(&journal));
     let mut slot = WORKER.lock().expect("worker lock poisoned");
     match worker {
         Ok(handle) => *slot = Some(handle),
@@ -188,7 +196,7 @@ fn clear_ids() {
 }
 
 /// Поставить окно и крутить его цикл сообщений, пока поток не попросят закрыть.
-fn run() {
+fn run(journal: &Journal) {
     let ids: [(u32, Signal); ALL.len()] = ALL.map(|signal| (signal.message_id(), signal));
     *IDS.lock().expect("ids lock poisoned") = Some(ids);
 
@@ -255,18 +263,38 @@ fn run() {
     }
 
     let mut msg = MSG::default();
-    // Возврат <= 0 — WM_QUIT: его постит себе же поток в обработчике WM_DESTROY, а из другого
-    // потока — [`shutdown`]. Окно снимем на выходе, иначе уходящий процесс остаётся «слушателем»
-    // для `FindWindowExW`.
-    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
-        unsafe {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+    // Ноль — WM_QUIT: его постит себе же поток в обработчике WM_DESTROY, а из другого потока —
+    // [`shutdown`]. Отрицательный код — отказ `GetMessageW`, то есть приёмник оглох сам по себе.
+    // Раньше оба случая выходили из цикла одинаково, и глухой приёмник не отличался от спокойного
+    // «никто не стучал»: слушатель перехватывал клавиши, а `Reload` не применялся без единой строки
+    // в журнале.
+    let pump_error = loop {
+        let got = unsafe { GetMessageW(&mut msg, None, 0, 0) };
+        if got.0 > 0 {
+            unsafe {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            continue;
         }
-    }
+        break if got.0 == 0 {
+            0
+        } else {
+            // Код ошибки читаем сразу: следующий вызов Windows его перетирает.
+            unsafe { GetLastError().0 }
+        };
+    };
     RECEIVER.lock().expect("receiver lock poisoned").thread_id = None;
     unsafe {
         let _ = DestroyWindow(hwnd);
+    }
+    if pump_error != 0 {
+        // Перезапуск не пытаемся: причина отказа — состояние очереди сообщений этого процесса, и
+        // второе окно того же класса из умирающего потока только запутало бы отправителя.
+        journal.line(&format!(
+            "ipc: цикл сообщений приёмника оборвался с ошибкой Windows {pump_error} — Reload, \
+             Pause и Resume сюда больше не дойдут, конфиг применяет только новый экземпляр"
+        ));
     }
 }
 

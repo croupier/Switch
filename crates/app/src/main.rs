@@ -641,36 +641,42 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         // Приёмник сигналов — там же, где и всё остальное, что видно без окна: режим записи
         // комбинации после сохранения конфига стучится именно сюда.
         let journal = Arc::clone(journal);
+        // Отдельная ручка на журнал: поток приёмника сам пишет в неё, когда глохнет, — иначе его
+        // смерть неотличима от «никто не стучал».
+        let journal_ipc = Arc::clone(&journal);
         let engine_ipc = Arc::clone(&engine);
-        switch_win::ipc::spawn(move |signal, from| {
-            journal.line(&format!("ipc: пришёл сигнал {signal:?} от pid {from}"));
-            match signal {
-                // Применяем перезапуском: точечно пересобирать пять мест состояния надёжнее
-                // выглядит только пока этих мест пять, а не пятнадцать.
-                switch_win::ipc::Signal::Reload => {
-                    RESTART.store(true, Ordering::SeqCst);
-                    journal.line("ipc: выхожу, новый экземпляр перечитает конфиг");
-                    // Тот же путь, что у пункта меню «Выход»: поток хука получает WM_QUIT,
-                    // backend.listen() возвращается, run() освобождает мьютекс экземпляра.
-                    switch_win::stop_listen();
-                }
-                // Вытеснение старым экземпляром — следующий шаг этого этапа.
-                switch_win::ipc::Signal::Takeover => {
-                    journal.line("ipc: вытеснение пока не применяется (шаг 3 этапа)");
-                }
-                // Окно настройки в фокусе — притупляемся. Pid 0 означает, что стукнула чужая
-                // программа (имя зарегистрированного сообщения может зарезолвить кто угодно), а без
-                // живого pid не за кем следить: такую паузу не снимет ни Resume, ни сторож.
-                switch_win::ipc::Signal::Pause => {
-                    if from == 0 {
-                        journal.line("ipc: pause без pid — чужой сигнал, паузу не ставим");
-                    } else {
-                        set_muted(&engine_ipc, &journal, true, from);
+        switch_win::ipc::spawn(
+            move |signal, from| {
+                journal.line(&format!("ipc: пришёл сигнал {signal:?} от pid {from}"));
+                match signal {
+                    // Применяем перезапуском: точечно пересобирать пять мест состояния надёжнее
+                    // выглядит только пока этих мест пять, а не пятнадцать.
+                    switch_win::ipc::Signal::Reload => {
+                        RESTART.store(true, Ordering::SeqCst);
+                        journal.line("ipc: выхожу, новый экземпляр перечитает конфиг");
+                        // Тот же путь, что у пункта меню «Выход»: поток хука получает WM_QUIT,
+                        // backend.listen() возвращается, run() освобождает мьютекс экземпляра.
+                        switch_win::stop_listen();
                     }
+                    // Вытеснение старым экземпляром — следующий шаг этого этапа.
+                    switch_win::ipc::Signal::Takeover => {
+                        journal.line("ipc: вытеснение пока не применяется (шаг 3 этапа)");
+                    }
+                    // Окно настройки в фокусе — притупляемся. Pid 0 означает, что стукнула чужая
+                    // программа (имя зарегистрированного сообщения может зарезолвить кто угодно), а без
+                    // живого pid не за кем следить: такую паузу не снимет ни Resume, ни сторож.
+                    switch_win::ipc::Signal::Pause => {
+                        if from == 0 {
+                            journal.line("ipc: pause без pid — чужой сигнал, паузу не ставим");
+                        } else {
+                            set_muted(&engine_ipc, &journal, true, from);
+                        }
+                    }
+                    switch_win::ipc::Signal::Resume => set_muted(&engine_ipc, &journal, false, 0),
                 }
-                switch_win::ipc::Signal::Resume => set_muted(&engine_ipc, &journal, false, 0),
-            }
-        });
+            },
+            journal_ipc,
+        );
     }
     // Обработчик вызывается из потока хука, поэтому движок и отправка событий в рабочий поток
     // спрятаны за `Arc<Mutex<..>>`. Возвращаемое `Control` говорит хуку, что делать с нажатием.
@@ -770,9 +776,8 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
                         worker_switch_layout,
                     );
                 }
-                Task::Busy => worker_journal.line(
-                    "пропуск: предыдущее срабатывание ещё выполняется — новое не ждём",
-                ),
+                Task::Busy => worker_journal
+                    .line("пропуск: предыдущее срабатывание ещё выполняется — новое не ждём"),
                 Task::Caps(fire) => deliver_caps(&worker_journal, fire),
                 Task::LatchCaps => deliver_latch(&worker_journal),
                 Task::Skipped(reason) => {
