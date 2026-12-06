@@ -165,7 +165,7 @@ graph LR
 | `gap_ms` | `u64` | Gap between injected presses. | 120 |
 | `hold_ms` | `u64` | Synthetic modifier hold duration. | 40 |
 | `linger_ms` | `u64` | Linger behavior between presses. | 700 |
-| `settle_ms` | `u6四位数` | Wait after Ctrl+V before restoring clipboard content. | 150 |
+| `settle_ms` | `u64` | Wait after Ctrl+V before restoring clipboard content. | 150 |
 | `help` | `bool` | Print help and exit. | `false` |
 | `print_config` | `bool` | Print located config path and exit. | `false` |
 | `print_log` | `bool` | Print log path and exit. | `false` |
