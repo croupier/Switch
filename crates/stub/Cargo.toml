@@ -9,6 +9,10 @@ switch-core.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true
 
+# Только для Windows: на Linux rc.exe нет, и ресурсы exe там не нужны.
+[target.'cfg(windows)'.build-dependencies]
+embed-resource.workspace = true
+
 [[bin]]
 name = "stub"
 path = "src/main.rs"

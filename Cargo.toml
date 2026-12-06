@@ -39,6 +39,8 @@ switch-win = { path = "crates/win" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
+# Ресурсы Windows для exe: иконка продукта и блок версии (см. assets/version-info-build.rs).
+embed-resource = "3"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 
 windows = { version = "0.62", features = [

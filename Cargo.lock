@@ -2901,6 +2901,7 @@ name = "switch-app"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "embed-resource",
  "serde",
  "serde_json",
  "switch-core",
@@ -2923,6 +2924,7 @@ dependencies = [
 name = "switch-stub"
 version = "0.1.0"
 dependencies = [
+ "embed-resource",
  "switch-core",
  "windows",
 ]

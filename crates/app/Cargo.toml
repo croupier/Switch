@@ -16,6 +16,10 @@ tray-icon = "0"
 # Поток трея крутит цикл сообщений Windows (GetMessageW) — сами вызовы берутся отсюда.
 windows.workspace = true
 
+# Только для Windows: на Linux rc.exe нет, и ресурсы exe там не нужны.
+[target.'cfg(windows)'.build-dependencies]
+embed-resource.workspace = true
+
 [[bin]]
 name = "switch"
 path = "src/main.rs"
