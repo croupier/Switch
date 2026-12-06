@@ -41,11 +41,35 @@ pub fn embed(name: &str, desc: &str) {
         .replace("@DESC@", desc)
         // rc.exe понимает и обратные слеши, но в строке ресурса их пришлось бы удваивать;
         // Win32 принимает прямые, поэтому путь отдаём в таком виде.
-        .replace("@ICON@", &icon.canonicalize().unwrap_or(icon).display().to_string().replace('\\', "/"));
+        .replace("@ICON@", &icon.canonicalize().unwrap_or(icon).display().to_string().replace('\\', "/"))
+        .replace("@MANIFEST@", &render_manifest(name, &verstr));
 
     let out = PathBuf::from(env::var("OUT_DIR").expect("нет OUT_DIR")).join(format!("{name}.rc"));
     fs::write(&out, rc).unwrap_or_else(|err| panic!("не записать {}: {err}", out.display()));
     embed_resource::compile(&out, embed_resource::NONE)
         .manifest_optional()
         .unwrap_or_else(|err| panic!("rc.exe не собрал ресурсы для {name}: {err}"));
+}
+
+/// Манифест для ресурса RT_MANIFEST: подставляет имя и версию в `assets/app.manifest`, пишет
+/// готовое в `OUT_DIR` и возвращает путь в виде, пригодном для строки rc-файла.
+///
+/// Подстановка нужна здесь, а не в rc-шаблоне: rc.exe раскрывает свои макросы только в тексте
+/// `.rc`, содержимое файла манифеста он передаёт как есть, а `assemblyIdentity version` обязан
+/// быть числом вида «0.2.0.0».
+fn render_manifest(name: &str, verstr: &str) -> String {
+    let crate_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("нет CARGO_MANIFEST_DIR"));
+    let src = crate_dir
+        .join("..")
+        .join("..")
+        .join("assets")
+        .join("app.manifest");
+    println!("cargo:rerun-if-changed={}", src.display());
+    let text = fs::read_to_string(&src)
+        .unwrap_or_else(|err| panic!("не прочесть {}: {err}", src.display()))
+        .replace("@NAME@", name)
+        .replace("@VERSTR@", verstr);
+    let out = PathBuf::from(env::var("OUT_DIR").expect("нет OUT_DIR")).join(format!("{name}.manifest"));
+    fs::write(&out, text).unwrap_or_else(|err| panic!("не записать {}: {err}", out.display()));
+    out.display().to_string().replace('\\', "/")
 }
