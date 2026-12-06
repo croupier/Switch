@@ -2,14 +2,16 @@
   Логика окна записи: две вкладки с одинаковой логикой, строка «сейчас установлено», крупный
   индикатор нажатого и три кнопки.
 
-  Данных с вебвью стороны нет намеренно: окно только показывает то, что отдаёт Rust, и просит его
-  сохранить. Клавиатуру слушает нативный низкий хук, а не события страницы, — иначе комбинации вида
-  «Win+…» и кнопки, которые перехватывает слушатель, до страницы бы не доходили. Пока запись не
-  начата, хука нет вовсе: страница получает обычные клавиши (Esc закрывает окно).
+  Нажатия слушает сама страница: `KeyboardEvent.code` — это ФИЗИЧЕСКАЯ клавиша, она не зависит ни от
+  раскладки, ни от Caps Lock, и сторона модификатора есть в её имени («ShiftLeft» / «ShiftRight»).
+  Подписи капсов и итоговую строку просим у Rust (команда `codes_to_spec`), чтобы имена клавиш жили
+  в одном месте — в ядре, где их уже покрывают тесты.
+
+  Нативный хук в этом процессе не ставится вовсе: по замеру этапа Windows ни разу не вошла в
+  процедуру такого хука, а работавший ниже слушатель тем временем глох.
 */
 
 const invoke = window.__TAURI__.core.invoke;
-const listen = window.__TAURI__.event.listen;
 
 const TAB_IDS = {
   hotkey: "tab-hotkey",
@@ -22,7 +24,7 @@ const HINTS = {
   "double-hotkey": 'нажмите «Записать», затем клавишу, которую будете нажимать дважды',
 };
 
-/* Текст, пока хук слушает нажатия. Про «держите» — способ добавить клавишу именно такой. */
+/* Текст, пока страница слушает нажатия. Про «держите» — способ добавить клавишу именно такой. */
 const HINT_ARMED =
   "держите нажатые клавиши, отпустите — готово; Esc отменит, Backspace уберёт последнюю";
 
@@ -53,13 +55,26 @@ let tab = "hotkey";
 const recorded = { hotkey: null, "double-hotkey": null };
 
 /*
-  Вкладка, на которой запись не завершилась событием `record-done` (`null` — хук снят), и флаг
-  «мы уже попросили прервать»: сигнал остановки асинхронный, и до него кнопка не должна ловить
-  повторные клики.
+  Вкладка, на которой запись ещё не завершена (`null` — слушателей страницы нет), набор кодов, их
+  подписи из ядра и промис последней подписи. `labels` держим специально: человек может отпустить
+  клавиши раньше, чем Rust успеет ответить на последнее нажатие, и завершение обязано дождаться этот
+  ответ, а не подписать пустоту.
 */
 let armed = null;
-let stopping = false;
+let pressed = [];
 let live = [];
+let labels = Promise.resolve();
+let asking = 0;
+
+/* Столько клавиш принимает ядро (`hotkey::MAX_TOKENS`); пятую показываем, но в набор не берём. */
+const MAX_KEYS = 4;
+
+/*
+  AltGr Chromium отдаёт парой: сначала фантомный «ControlLeft», через доли миллисекунды «AltRight» с
+  `key === "AltGraph"`. Если Ctrl нажат только что и стоит последним — это фантом, убираем его.
+*/
+const PHANTOM_CTRL_MS = 60;
+let lastCtrlAt = 0;
 
 function field() {
   return tab === "hotkey" ? state.hotkey : state.doubleHotkey;
@@ -129,11 +144,10 @@ function setStatus(text, warning = false) {
 
 function renderActions() {
   const recording = armed !== null;
-  nodes.record.textContent =
-    armed === tab ? (stopping ? "Ждите" : "Стоп") : recording ? "Ждите" : "Записать";
+  nodes.record.textContent = recording ? "Отмена" : "Записать";
   nodes.record.title = recording
     ? "прервать запись — набранное не сохраняется"
-    : "начать запись: клавиши перехватываются, пока комбинация не готова";
+    : "начать запись: страница слушает клавиши, пока комбинация не готова";
   nodes.save.disabled = !dirty() || recording;
   nodes.save.title = recording
     ? "сначала завершите запись"
@@ -153,88 +167,148 @@ function render() {
   renderActions();
 }
 
-async function selectTab(next) {
+function selectTab(next) {
   if (next === tab || !TAB_IDS[next]) return;
-  if (armed !== null) await stopRecording();
+  // Прерываем запись, иначе слушатели останутся висеть на другой вкладке, а человек продолжит
+  // набирать уже не то поле.
+  const wasRecording = armed !== null;
+  if (wasRecording) cancelRecording("смена вкладки");
   tab = next;
-  setStatus("");
+  // Причина прерывания дороже «чистого» кадра: без этой проверки она тут же стёрлась бы.
+  if (!wasRecording) setStatus("");
   render();
 }
 
-/* Кнопка «Записать» / «Стоп» и клик по индикатору. */
-async function toggleRecording() {
-  if (armed !== null) return stopRecording();
+/* Снять слушателей страницы: без них окно ведёт себя как обычная форма (Esc, таб, кнопки). */
+function detachKeys() {
+  document.removeEventListener("keydown", onPageKey, true);
+  document.removeEventListener("keyup", onPageKey, true);
+  window.removeEventListener("focus", onFocus);
+}
+
+/* Кнопка «Записать» / «Отмена» и клик по индикатору. */
+function toggleRecording() {
+  if (armed !== null) return cancelRecording("кнопка «Отмена»");
   armed = tab;
-  stopping = false;
+  pressed = [];
   live = [];
+  labels = Promise.resolve();
+  asking += 1;
   setStatus("");
   render();
-  try {
-    await invoke("record_start", { kind: tab });
-  } catch (error) {
-    armed = null;
-    stopping = false;
-    setStatus(String(error), true);
-    render();
-  }
+  document.addEventListener("keydown", onPageKey, true);
+  document.addEventListener("keyup", onPageKey, true);
+  window.addEventListener("focus", onFocus);
 }
 
-async function stopRecording() {
-  if (armed === null || stopping) return;
-  stopping = true;
-  render();
-  // Ответ команды тут не нужен: исход придёт событием `record-done`. Если вызов упал, клавиши
-  // всё равно перехватываются, и повторный клик по «Стоп» — единственный выход, поэтому ждём.
-  try {
-    await invoke("record_stop", { kind: armed });
-  } catch (error) {
-    setStatus(String(error), true);
-  }
-}
-
-/* Одно событие записи из Rust: { tab, event, key, combo }. */
-function onNote(payload) {
-  if (payload.tab !== armed) return;
-  if (payload.event === "key") live.push(payload.key);
-  else if (payload.event === "removed") live.pop();
-  else if (payload.event === "capped") setStatus("максимум 4 клавиши — лишние игнорируем", true);
-  renderCaps();
-}
-
-/* Итог записи: { tab, outcome, combo, error }. `aborted` — прервали мы (фокус, «Стоп», выход). */
-function onDone(payload) {
-  // Событие от уже забытой записи: игнорируем, иначе оно стёрло бы состояние новой.
-  if (payload.tab !== armed) return;
+/* Общий выход из записи: слушатели сняты, состояние набранного забыто. */
+function stopRecording(note, warning) {
+  detachKeys();
   armed = null;
-  stopping = false;
+  pressed = [];
   live = [];
-  if (payload.outcome === "done" && payload.tab !== tab) {
-    // Записали, пока человек уже переключился на другую вкладку: значение помним, показывать нечего.
-    recorded[payload.tab] = payload.combo;
-    render();
+  asking += 1;
+  if (note) setStatus(note, warning);
+  render();
+}
+
+function cancelRecording(reason) {
+  stopRecording(`запись прервана: ${reason}`, true);
+}
+
+/*
+  Вернулись в окно. Если на наборе осталась клавиша, которую отпустили без нас (уходили с зажатым
+  Shift), её нельзя продолжать помнить: следующая комбинация вышла бы на клавишу длиннее.
+
+  Прерывать запись на уходе из окна специально НЕ станем: у WebView2 активация уходит на дочернее
+  окно содержимого, и ложная «потеря фокуса» уже обрывала набор через полсекунды после старта (замер
+  2026-12-06). А перехвата клавиатуры за окном больше нет, так что и опасаться нечего.
+*/
+function onFocus() {
+  if (armed === null || pressed.length === 0) return;
+  pressed = [];
+  live = [];
+  asking += 1;
+  labels = Promise.resolve();
+  setStatus("клавиши, отпущенные без окна, забыли — набирайте заново", true);
+  render();
+}
+
+/*
+  Подписи набранных клавиш просим у ядра (команда `codes_to_spec`): оно одно знает, как назвать
+  клавишу, — тот же ответ попадёт в конфиг. Промис храним в `labels`, чтобы завершение записки
+  подождало последний ответ: клавиши отпускают быстрее, чем приходит IPC.
+*/
+function refreshLabels() {
+  const mine = ++asking;
+  if (pressed.length === 0) {
+    live = [];
+    labels = Promise.resolve();
+    renderCaps();
     return;
   }
-  switch (payload.outcome) {
-    case "done":
-      recorded[tab] = payload.combo;
-      setStatus("");
-      break;
-    case "cancelled":
-      setStatus("запись прервана (Esc)", true);
-      break;
-    case "aborted":
-      // Rust обязан прислать причину: «запись прервана» без неё означает и «нажали Стоп», и
-      // «окно ушло с переднего плана», и «сохранение раньше срока».
-      setStatus(payload.error ? `запись прервана: ${payload.error}` : "запись прервана", true);
-      break;
-    case "timeout":
-      // Rust различает «не нажимали» и «нам не отдали клавиатуру» — показываем его формулировку.
-      setStatus(payload.error || "нажатий не было", true);
-      break;
-    default:
-      setStatus(payload.error || "не удалось слушать клавиатуру", true);
+  labels = invoke("codes_to_spec", { codes: pressed }).then(
+    (spec) => {
+      if (mine !== asking) return;
+      live = spec.split("+");
+      renderCaps();
+    },
+    (error) => {
+      if (mine !== asking) return;
+      // Ядро не знает этой клавиши: не берём её в набор, остальное помним.
+      pressed.pop();
+      setStatus(String(error), true);
+      refreshLabels();
+    },
+  );
+}
+
+/* Одно событие страницы во время записи. */
+async function onPageKey(event) {
+  // Страница не должна реагировать: Tab иначе уводит фокус, Backspace — править поле.
+  event.preventDefault();
+  event.stopPropagation();
+
+  if (event.type === "keydown") {
+    if (event.key === "Escape") return cancelRecording("Esc");
+    if (event.repeat) return; // автоповтор удерживаемой клавиши — не новое нажатие
+    if (event.key === "Backspace") {
+      if (pressed.length === 0) return cancelRecording("Backspace без набранных клавиш");
+      pressed.pop();
+      return refreshLabels();
+    }
+    if (pressed.length >= MAX_KEYS) {
+      return setStatus(`максимум ${MAX_KEYS} клавиши — лишние игнорируем`, true);
+    }
+    if (event.code === "ControlLeft") lastCtrlAt = performance.now();
+    pressed.push(event.code);
+    if (
+      event.code === "AltRight" &&
+      event.key === "AltGraph" &&
+      pressed[pressed.length - 2] === "ControlLeft" &&
+      performance.now() - lastCtrlAt <= PHANTOM_CTRL_MS
+    ) {
+      // Фантомный Ctrl от AltGr: убираем его из набора; его отпускание не найдёт себя в списке
+      // и пройдёт молча.
+      pressed.splice(pressed.length - 2, 1);
+    }
+    return refreshLabels();
   }
-  render();
+
+  const at = pressed.indexOf(event.code);
+  if (at < 0) return; // отпущено то, что мы не брали (в том числе фантомный Ctrl)
+  pressed.splice(at, 1);
+  if (pressed.length > 0) return renderCaps();
+
+  // Все клавиши отпущены — комбинация готова. Ждём подпись последнего нажатия: человек отпускает
+  // быстрее, чем приходит IPC, и без ожидания итогом стала бы комбинация на клавишу короче.
+  const armedTab = armed;
+  await labels;
+  if (armed !== armedTab) return; // за время ожидания запись отменили
+  const ready = live.join("+");
+  if (!ready) return stopRecording("ни одной поддерживаемой клавиши — не записываем", true);
+  recorded[armedTab] = ready;
+  stopRecording(`набрано: ${ready} — нажмите «Сохранить»`);
 }
 
 function showConfirm(show) {
@@ -280,28 +354,21 @@ async function boot() {
   nodes.stay.addEventListener("click", () => showConfirm(false));
   nodes.leave.addEventListener("click", () => invoke("quit"));
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
+    // Во время записи Escape принадлежит индикатору: он отменяет набор, а не закрывает окно.
+    if (event.key === "Escape" && armed === null) {
       event.preventDefault();
       if (!dirty()) invoke("quit");
       else showConfirm(true);
     }
   });
 
-  await listen("record-note", (event) => onNote(event.payload));
-  await listen("record-done", (event) => onDone(event.payload));
-
   try {
     state = await invoke("read_state");
     tab = TAB_IDS[state.tab] ? state.tab : "hotkey";
     render();
-    // `--record`: окно открывается уже готовым слушать. Стартуем отсюда, а не из Rust, — хук
-    // обязан встать после хуков содержимого страницы, иначе он не увидит нажатий. Задержка не
-    // косметическая: замерено, что хук, поставленный в первые полсекунды после запуска окна, не
-    // вызывается вообще, а поставленный через несколько секунд ловит всё.
-    if (state.autoRecord) {
-      await new Promise((done) => setTimeout(done, 1500));
-      await toggleRecording();
-    }
+    // `--record`: окно сразу готово слушать. Слушатели страницы ставятся здесь же, поэтому ждать
+    // ничего не нужно — достаточно, чтобы окно было активно.
+    if (state.autoRecord) toggleRecording();
     if (state.warnings.length > 0) {
       setStatus(state.warnings.join(" · "), true);
     }

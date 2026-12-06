@@ -157,6 +157,9 @@ body {
   outline: 1px solid transparent;
   outline-offset: 6px;
   padding: 6px;
+  /* Индикатор — главное поле окна, и он не должен слипаться с подсказкой: общий gap панели (6px)
+     для этого слишком мал, а `outline-offset` уже добавляет 6px воздуха вокруг. */
+  margin-top: 12px;
   transition:
     outline-color 0.14s,
     background-color 0.14s;
@@ -167,7 +170,7 @@ body {
   outline-color: var(--graphite-line);
 }
 
-/* Запись идёт: хук перехватывает клавиатуру, и окно обязано это показывать без двусмысленностей. */
+/* Запись идёт: страница слушает клавиши, и окно обязано это показывать без двусмысленностей. */
 .caps.armed {
   background: rgba(124, 231, 178, 0.07);
   outline-color: var(--mint);
