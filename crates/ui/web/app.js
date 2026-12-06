@@ -76,6 +76,31 @@ const MAX_KEYS = 4;
 const PHANTOM_CTRL_MS = 60;
 let lastCtrlAt = 0;
 
+/*
+  Группа модификатора по физической клавише. `getModifierState` отвечает только про группу целиком
+  («держат ли вообще какой-нибудь Shift»), сторону она не различает — отсюда карта `code` → группа.
+
+  Нужна для шага 2: Chromium на Windows теряет кейап второй клавиши того же типа
+  (https://issues.chromium.org/40731126 — «there are mutiple "shift" keydown events but only one
+  keyup event»). Живой след человека 2026-12-06 19:44:54 ровно это и показал: кейдаун ShiftLeft,
+  кейдаун ShiftRight, кейап только ShiftLeft. Без сверки по состоянию список никогда не опустел бы,
+  и набор не завершился бы.
+*/
+const MODIFIER_GROUPS = {
+  ShiftLeft: "Shift",
+  ShiftRight: "Shift",
+  ControlLeft: "Control",
+  ControlRight: "Control",
+  AltLeft: "Alt",
+  AltRight: "Alt",
+  MetaLeft: "Meta",
+  MetaRight: "Meta",
+};
+
+function modifierGroup(code) {
+  return MODIFIER_GROUPS[code] ?? null;
+}
+
 function field() {
   return tab === "hotkey" ? state.hotkey : state.doubleHotkey;
 }
@@ -267,19 +292,22 @@ function refreshLabels() {
   Машина записи — ровно три шага, как их сформулировал человек 2026-12-06:
 
     1. снимаем кейдауны — в `pressed` попадает `event.code` каждой новой физической клавиши;
-    2. сверяем с кейапами — кейап убирает свой `code` из списка;
+    2. сверяем с кейапами — кейап убирает СВОЙ `code` из списка;
     3. сохраняем — как только список опустел (все отпущены), набор готов.
 
-  Порядок отпускания не важен: «LShift, RShift, отпустил RShift, отпустил LShift» и «…отпустил
-  LShift, потом RShift» дают один и тот же `LShift+RShift` — шаг 2 удаляет по `code`, а не с конца.
+  Порядок отпускания не важен: шаг 2 удаляет по `code`, а не последний элемент, поэтому
+  «LShift, RShift, отпустил LShift, потом RShift» и обратный порядок дают один и тот же набор.
 
-  Источник истины — список нажатых клавиш, а НЕ флаг `event.repeat`: он считает повтором любое
-  событие с тем же `event.key`, а у двух Shift он общий («Shift»), поэтому правый Shift, нажатый
-  с зажатым левым, терялся и набор выходил в одну клавишу (претензия 2026-12-06; при этом
-  «LCtrl+LShift» писался — там `key` разные). Blink на Windows вычисляет этот флаг по
-  `windows_key_code` и `key_identifier` — оба для двух Shift совпадают, а `code`/`location` он не
-  смотрит; известный отчёт — https://bugs.chromium.org/p/chromium/issues/detail?id=1326179,
-  MDN прямо советует для физической клавиатуры полагаться на `code`, а не на `key`.
+  Флаг `event.repeat` в решении не участвует. По спецификации UI Events повтор — это
+  «long depression of any single key», то есть одна и та же клавиша; библиотека практики
+  (keyboardjs, hotkeys-js, mousetrap) флаг не смотрит вовсе и ведёт список по `code`. А в WebView2
+  он ведёт себя иначе, чем в Chrome: https://github.com/MicrosoftEdge/WebView2Feedback/issues/4810 —
+  «the first bubble/capture handlers have `e.repeat` of `false` and then it gets set to true».
+  Почему у человека терялся второй Shift — вот этого по документам утверждать не станем: у Blink
+  флаг ставится из нативного KF_REPEAT по коду нажатия
+  (https://chromium.googlesource.com/chromium/src/+/refs/heads/main/ui/events/win/events_win_utils.cc),
+  а в открытых отчётах теряются в основном кейапы (https://issues.chromium.org/40731126). Разберёт
+  след `key_trace` ниже: он пишет, что именно приносит страница.
 */
 async function onPageKey(event) {
   // Страница не должна реагировать: Tab иначе уводит фокус, Backspace — править поле.
@@ -324,12 +352,17 @@ async function onPageKey(event) {
     return refreshLabels();
   }
 
+  // Шаг 2: убираем отпущенную клавишу. В списке её может и не быть — фантомный Ctrl от AltGr мы
+  // сами сняли на шаге 1, а бывает и обратный случай: кейап теряется целиком (MODIFIER_GROUPS).
   const at = pressed.indexOf(event.code);
-  // Шаг 2: отпущено то, чего в списке нет. Ожидаемо для фантомного Ctrl от AltGr — его кейдаун
-  // мы сами сняли на шаге 1. Больше таких событий измерено не было, поэтому клавишу из чужого
-  // кейапа не восстанавливаем: если он появится, его покажет след key_trace.
-  if (at < 0) return;
-  pressed.splice(at, 1);
+  if (at >= 0) pressed.splice(at, 1);
+
+  // Сверка по состоянию группы: если страница говорит, что ни одной клавиши этого типа уже не
+  // держат, снимаем со счёта всю группу — иначе потерянный кейап оставил бы зависший набор.
+  const group = modifierGroup(event.code);
+  if (group && !event.getModifierState(group)) {
+    pressed = pressed.filter((code) => modifierGroup(code) !== group);
+  }
   if (pressed.length > 0) return renderCaps();
 
   // Все клавиши отпущены — комбинация готова. Ждём подпись последнего нажатия: человек отпускает
@@ -369,6 +402,25 @@ async function save() {
   }
 }
 
+/*
+  Заново читаем настройки с диска и обновляем кадр. Требование человека 2026-12-06: «при каждом
+  сохранении состояние настроек должно обновляться», и то же самое про перечитывание — «сейчас
+  установлено» обязано показывать диск, а не снимок со старта окна: значение пока окно открыто
+  меняют другая вкладка, сохранение из этого окна или консоль. Вызываемся с `save` (там снимок
+  приходит вместе с ответом) и с фокуса окна.
+
+  Строку состояния не трогаем, если на вкладке уже лежит несохранённый набор: «набрано: … — нажмите
+  «Сохранить»» важнее служебной ошибки чтения.
+*/
+async function refreshState() {
+  try {
+    state = await invoke("read_state");
+    render();
+  } catch (error) {
+    if (recorded[tab] === null) setStatus(String(error), true);
+  }
+}
+
 async function boot() {
   for (const [name, id] of Object.entries(TAB_IDS)) {
     el(id).addEventListener("click", () => selectTab(name));
@@ -382,6 +434,8 @@ async function boot() {
     }
   });
   nodes.save.addEventListener("click", save);
+  // Конфиг перечитываем каждый раз, когда окно снова у фокуса, — см. [`refreshState`].
+  window.addEventListener("focus", refreshState);
   nodes.close.addEventListener("click", () => (dirty() ? showConfirm(true) : invoke("quit")));
   nodes.stay.addEventListener("click", () => showConfirm(false));
   nodes.leave.addEventListener("click", () => invoke("quit"));
