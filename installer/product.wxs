@@ -1,0 +1,89 @@
+<!--
+  MSI-установщик qexSwitcher для Windows. Схема WiX v4+ (в системе WiX 7.0.1 + WixToolset.UI.wixext).
+
+  Область установки — per-user: StandardDirectory LocalAppDataFolder даёт %LOCALAPPDATA%\qexSwitcher
+  (без «Programs» — этот сегмент Windows добавляет только для ProgramFiles), UAC не поднимается,
+  админские права не нужны. Это осознанный выбор, а не упрощение: продукт живёт в лотке у конкретного
+  человека, автозапуск пишется в HKCU, а машинная установка заставила бы просить админа при каждом
+  обновлении. Замер 2026-12-07: тихая установка кладёт 4 файла в %LOCALAPPDATA%\qexSwitcher, ярлык в
+  меню «Пуск» текущего пользователя, запись «Установка и удаление программ» — в
+  HKLM\...\Uninstall\{ProductCode} (для per-user Windows Installer пишет ARP именно туда), удаление
+  через msiexec /x снимает всё, включая HKCU\Software\QEX.
+
+  Файлы берутся из папки сборки, которую готовит installer/build.ps1: бинарники из target\release,
+  config.json создаёт сам switch.exe (ключ init), а не копия из репозитория — иначе в установщик
+  однажды попадёт чей-то рабочий конфиг с назначенными хоткеями и галками.
+
+  Состав пакета: switch.exe, switch-ui.exe, stub.exe, config.json. config.json помечен
+  NeverOverwrite — правки человека переживают ремонт и мажорное обновление.
+
+  Guid у компонент проставлены вручную и вечные, как UpgradeCode. Во-первых, WiX отказывает в
+  автогенерации компонент с несколькими версионированными файлами (error WIX0368: все три exe несут
+  версию в ресурсе). Во-вторых, меняющийся от сборки к сборке Guid заставил бы Windows считать
+  компоненты разными: старая версия не снималась бы, и в «Установка и удаление программ» копилась бы
+  мёртвая запись.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <!-- UpgradeCode вечный: он опознаёт продукт между версиями. ProductCode WiX генерирует сам на
+       каждую сборку, поэтому мажорное обновление (смена версии) снимает старую версию автоматически. -->
+  <Package Name="qexSwitcher"
+           Manufacturer="QEX"
+           Version="$(var.Version)"
+           UpgradeCode="e312c0fb-459c-4f97-9523-b55198e9ee51"
+           Scope="perUser"
+           InstallerVersion="500"
+           Language="1049">
+
+    <Icon Id="AppIcon.ico" SourceFile="$(var.RepoRoot)\crates\ui\icons\icon.ico" />
+    <!-- Без этой строки список «Установка и удаление программ» показывает общий значок документа:
+         MSI не сам связан с exe, и ресурс из switch.exe туда не наследуется. Замер 2026-12-07:
+         DisplayName/DisplayVersion/UninstallString в реестре проставляются, DisplayIcon остаётся
+         пустым — если Windows покажет нейтральный значок, лечить DisplayIcon путём к установленному
+         switch.exe. -->
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://switcher.qex.su" />
+    <SummaryInformation Description="qexSwitcher — переключатель раскладки по горячим клавишам"
+                        Keywords="install;switcher;раскладка" />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="AppFolder" Name="qexSwitcher">
+        <Component Id="Application" Bitness="always64" Guid="{0E326697-16E5-44DC-A0A6-286B3B417715}">
+          <File Source="$(var.Stage)\switch.exe" KeyPath="yes" />
+          <File Source="$(var.Stage)\switch-ui.exe" />
+          <File Source="$(var.Stage)\stub.exe" />
+          <!-- NeverOverwrite: при ремонте и мажорном обновлении файл не трогается, если он уже есть.
+               Именно поэтому config.json нельзя класть в ту же компоненту, что бинарники. -->
+        </Component>
+        <Component Id="Config" Bitness="always64" Guid="{AAF4AC87-28E5-45BC-9110-1BBB5E4B35B4}" NeverOverwrite="yes">
+          <!-- NeverOverwrite защищает файл от ремонта и от «Изменить»: существующий config.json
+               остаётся как есть. Мажорное обновление этого не гарантирует — там старая версия
+               снимается вместе с файлами, и поведение при отсутствующем конфиге — отдельный пункт
+               плана релиза (Этап 2.1). -->
+          <File Source="$(var.Stage)\config.json" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenu" Name="qexSwitcher">
+        <Component Id="Shortcut" Bitness="always64" Guid="{37361A25-84F4-451A-9855-3B1CAC77BDAE}">
+          <Shortcut Id="StartListener" Name="qexSwitcher" Description="слушатель горячих клавиш"
+                    Target="[AppFolder]switch.exe" WorkingDirectory="AppFolder" />
+          <RemoveFolder Id="RemoveAppMenu" On="uninstall" />
+          <RegistryValue Root="HKCU" Key="Software\QEX\qexSwitcher" Name="shortcut" Type="integer"
+                         Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Product" Title="qexSwitcher" Level="1" Display="expand">
+      <ComponentRef Id="Application" />
+      <ComponentRef Id="Config" />
+      <ComponentRef Id="Shortcut" />
+    </Feature>
+
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="AppFolder" />
+  </Package>
+</Wix>
