@@ -2,9 +2,7 @@ name: Deploy presentation site
 
 on:
   push:
-    # feat/site-landing — прогоночная ветка этапа: workflow должен существовать на ветке,
-    # с которой он запускается. После слияния этапа в master эта строка больше не нужна.
-    branches: [master, feat/site-landing, "release/**"]
+    branches: [master, "release/**"]
   workflow_dispatch:
 
 permissions:
