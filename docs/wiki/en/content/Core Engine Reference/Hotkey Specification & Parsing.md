@@ -208,7 +208,7 @@ flowchart TD
     OneChar -->|Yes| Letter{"ASCII letter?"}
     Letter -->|Yes| Char(["Return KeyId::Char(uppercase)"])
     Letter -->|No| DigitCheck{"ASCII digit?"}
-    DigitCheck -->|Yes| D([回返回 KeyId::Digit])
+    DigitCheck -->|Yes| D([Return KeyId::Digit])
     DigitCheck -->|No| Next
     OneChar -->|No| FunctionPrefix{"Starts with 'f'?"}
     FunctionPrefix -->|Yes| FunctionRange{"Number in 1..=24?"}
