@@ -29,9 +29,20 @@
 //! модификаторов. Страница собирает набор, Rust переводит его в нашу строку (`codes_to_spec` →
 //! `switch_core::hotkey::Spec::from_web_codes`), «Сохранить» пишет конфиг и поднимает слушателя
 //! сигналом перечитывания. Никакого второго процесса для записи больше не нужно.
+//!
+//! Почему окно притупляет слушателя по фокусу, а не на всё время своей жизни: страница не может
+//! перехватывать клавиатуру, и пока слушатель жив, любое срабатывание запускает впрыски
+//! (Ctrl+C, Ctrl+V, стрелки) в фокусное окно — в это самое окно записи. Замер 2026-12-06 по
+//! журналу: окно открыто в 18:59:51, в 19:01:40 `fired: rule=double_hotkey` и две попытки
+//! `Ctrl+C` поверх набираемой комбинации, а `recode: выделения нет` в конце. Хуже того, на время
+//! такого прохода в системе остаются логически зажатыми Ctrl и Shift, и Alt+Tab вместе с кликами по
+//! иконкам ведут себя неправильно. Поэтому: фокус у окна — слушатель замирает, фокус ушёл — снова
+//! работает.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use serde::Serialize;
 use switch_core::config;
@@ -310,6 +321,21 @@ fn advice(tab: Tab, parsed: &Spec) -> Option<String> {
     })
 }
 
+/// Выдержка перед «окно отпустило фокус». Столько же, сколько WebView2 шумит ложной деактивацией:
+/// активация уходит на дочернее окно содержимого и возвращается за доли секунды, а набор
+/// обрывался через 0.5–1.1 с (замер 2026-12-06). Без выдержки проснувшийся на мгновение слушатель
+/// успевал бы запустить перекодировку прямо под набираемой комбинацией.
+const BLUR_SETTLE_MS: u64 = 250;
+
+/// Поколение события фокуса. Отложенный «разбудить слушателя» сравнивает своё поколение с
+/// текущим: если за выдержку окно вернули себе, разбуживать нечего.
+static FOCUS_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// Что окно уже передало слушателю: `true` — пауза стоит. Нужно, чтобы не слать одно и то же при
+/// каждом шуме WebView2: слушатель повторный сигнал молча проигнорирует, но строку в журнал
+///пишет, а лишние строки потом приходится читать человеку.
+static PAUSE_SENT: AtomicBool = AtomicBool::new(false);
+
 #[cfg(windows)]
 fn notify_reload(_path: &Path) -> String {
     match switch_win::ipc::post(switch_win::ipc::Signal::Reload) {
@@ -325,6 +351,68 @@ fn notify_reload(_path: &Path) -> String {
     "на лету не применилось: перезапустите switch вручную".to_string()
 }
 
+/// Сказать слушателю «замри» (окно в фокусе) или «живи» (фокус ушёл).
+///
+/// `Pause` уходит сразу, `Resume` — только если за [`BLUR_SETTLE_MS`] окно не вернули себе:
+/// WebView2 шумит ложной деактивацией, а проснувшийся на мгновение слушатель успевает запустить
+/// перекодировку прямо под набираемой комбинацией.
+///
+/// Смена вкладки, «Сохранить» и перезапуск слушателя паузы не касаются: `Reload` передаёт её новой
+/// копии вместе с нашим pid.
+#[cfg(windows)]
+fn send_pause(ui: &Ui, on: bool) {
+    if PAUSE_SENT.swap(on, Ordering::SeqCst) == on {
+        return;
+    }
+    let signal = if on {
+        switch_win::ipc::Signal::Pause
+    } else {
+        switch_win::ipc::Signal::Resume
+    };
+    let verb = if on {
+        "перекодировка замерла"
+    } else {
+        "перекодировка снова работает"
+    };
+    match switch_win::ipc::post(signal) {
+        Ok(listener) => say(
+            ui,
+            &format!("ui: ipc: {signal:?} слушателю (pid {listener}) — {verb}"),
+        ),
+        // Слушателя нет — значит настраиваемся до запуска программы или после её выключения.
+        // Окно от этого не сломается, но в журнале должно быть видно, почему пауза не встала.
+        Err(err) => say(ui, &format!("ui: ipc: {signal:?} не прошёл — {err}")),
+    }
+}
+
+/// Не-Windows: сигналам ещё некуда идти, окно живёт само по себе.
+#[cfg(not(windows))]
+fn send_pause(ui: &Ui, on: bool) {
+    let _ = (ui, on);
+}
+
+/// Окно получило фокус или отдало его.
+fn on_focus(app: &AppHandle, focused: bool) {
+    let epoch = FOCUS_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    if focused {
+        send_pause(&app.state::<Ui>(), true);
+        return;
+    }
+    let app = app.clone();
+    // Нить на 250 мс вместо таймера внутри очереди окна: очередь занята webview, и держать в ней
+    // «подожди и проверь» — значит провоцировать тот самый ложный blur на себе.
+    let _ = std::thread::Builder::new()
+        .name("ui-blur-settle".into())
+        .spawn(move || {
+            std::thread::sleep(Duration::from_millis(BLUR_SETTLE_MS));
+            if FOCUS_GEN.load(Ordering::SeqCst) != epoch {
+                // Фокус вернулся — Pause уже ушёл, будить слушателя не надо.
+                return;
+            }
+            send_pause(&app.state::<Ui>(), false);
+        });
+}
+
 /// Закрыть окно по кнопке «Закрыть».
 ///
 /// Выход делаем через `AppHandle::exit`, а не `window.close()`: окно у нас одно, и `exit` гарантирует,
@@ -333,6 +421,9 @@ fn notify_reload(_path: &Path) -> String {
 #[tauri::command]
 fn quit(app: AppHandle) {
     say(&app.state::<Ui>(), "ui: quit: выход по кнопке «Закрыть»");
+    // Будим слушателя здесь, а не только по `Destroyed`: `AppHandle::exit` обязан гарантировать,
+    // что процесс умрёт целиком, а событие уничтожения окна при этом не обещано.
+    send_pause(&app.state::<Ui>(), false);
     app.exit(0);
 }
 
@@ -392,12 +483,29 @@ fn main() {
             save,
             quit
         ])
-        // Потеря фокуса — только запись в журнал: решение о наборе принимает страница, и решение
-        // о ней она же отменяет по «Отмена», Esc или смене вкладки.
+        .setup(|app| {
+            // Окно создаётся видимым и, как правило, сразу получает активацию — но гарантировать
+            // это нельзя (трей просит систему пустить его в передний план, а система может и
+            // отказать). Поэтому спрашиваем реальное состояние: `Focused(true` придёт позже, если
+            // активация задержится.
+            if app
+                .get_webview_window("main")
+                .is_some_and(|window| window.is_focused().unwrap_or(false))
+            {
+                send_pause(&app.state::<Ui>(), true);
+            }
+            Ok(())
+        })
+        // Фокус окна = «человек сейчас набирает комбинацию». Пока он в окне — слушатель замирает,
+        // ушёл из окна — работает как обычно.
         .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::Focused(false)) {
-                let app = window.app_handle().clone();
-                say(&app.state::<Ui>(), "ui: focus: окно деактивировано");
+            let app = window.app_handle().clone();
+            match event {
+                tauri::WindowEvent::Focused(focused) => on_focus(&app, *focused),
+                // Окно закрыли (крестик, Alt+F4, «Закрыть») — паузу снимаем сразу, не дожидаясь
+                // выдержки: фокуса у нас уже точно нет.
+                tauri::WindowEvent::Destroyed => send_pause(&app.state::<Ui>(), false),
+                _ => {}
             }
         })
         .run(tauri::generate_context!())
