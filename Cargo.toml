@@ -4,6 +4,16 @@ resolver = "3"
 # остаётся маленьким и без вебвью, а настройки человек правит в нормальном окне.
 members = ["crates/core", "crates/win", "crates/app", "crates/stub", "crates/ui"]
 
+# Окна настройки в сборке по умолчанию НЕТ, и это не косметика, а защита от тихой поломки:
+# и `switch-win`, и Tauri зависят от одного крейта `windows` 0.62, а Cargo объединяет его features
+# для всех пакетов одного запуска. Общий вызов `cargo build --release` добавляет к этому набору
+# `Win32_UI_Controls`, из-за чего в импортах `switch.exe` появляется `TaskDialogIndirect` из
+# comctl32 версии 6. Её в системе нет без манифеста Common-Controls, и слушатель умирает в
+# загрузчике с кодом 0xC0000139 (STATUS_ENTRYPOINT_NOT_FOUND) — без единой строки в журнале.
+# Замерено 2026-12-06: сборка `-p switch-app -p switch-stub` = 1 098 752 Б и работает, сборка
+# всего workspace = 1 103 360 Б и не стартует. Окно собирается явным `-p switch-ui`.
+default-members = ["crates/core", "crates/win", "crates/app", "crates/stub"]
+
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
