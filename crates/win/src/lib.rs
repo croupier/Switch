@@ -2,6 +2,7 @@
 
 pub mod clipboard;
 pub mod console;
+pub mod console_window;
 pub mod focus;
 pub mod hook;
 pub mod inject;

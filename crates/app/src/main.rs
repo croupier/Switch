@@ -924,6 +924,29 @@ impl Clipboard for LoggedClipboard<'_> {
     }
 }
 
+/// Токен окна записи: по нему работающий в фоне трей найдёт именно это окно консоли и поднимет
+/// его, если человек кликнет пункт меню второй раз. Трей передаёт токен аргументом, потому что
+/// окно принадлежит не нам: `cmd.exe` — отдельный процесс, и по своему pid окно не найти.
+///
+/// Без аргумента (запуск из своего терминала) — свой pid: подъём не нужен, но журнал показывает
+/// конкретное окно вместо «где-то в терминале».
+fn record_token() -> String {
+    #[cfg(windows)]
+    let fallback = switch_win::console_window::own_token;
+    #[cfg(not(windows))]
+    let fallback = || std::process::id().to_string();
+
+    let mut args = std::env::args();
+    while let Some(arg) = args.next() {
+        if arg == "--record-token" {
+            if let Some(token) = args.next() {
+                return token;
+            }
+        }
+    }
+    fallback()
+}
+
 /// --set-hotkey / --set-double-hotkey: спросить комбинацию с клавиатуры и записать её в конфиг.
 ///
 /// Порядок «показать текущее → записать → показать → спросить → сохранить» важен: пользователь
@@ -949,6 +972,18 @@ fn record_and_save(
     println!(
         "Esc или Backspace без нажатых клавиш отменяют, Ctrl+C прерывает: файл остаётся как был."
     );
+
+    // Метка окна пишем ДО подписки на клавиатуру: пока человек читает подсказку, трей уже может
+    // получить второй клик по пункту меню и обязан найти это окно, а не «любое окно терминала».
+    #[cfg(windows)]
+    {
+        let token = record_token();
+        let set = switch_win::console_window::set_title(&token);
+        journal.line(&format!(
+            "record: токен окна {token} заголовок={set}, окно: {}",
+            switch_win::console_window::describe(&token)
+        ));
+    }
 
     let mut backend = make_backend().map_err(|e| e.to_string())?;
     // `as_mut()` даёт `&mut dyn InputBackend` из `Box<dyn InputBackend>` — функция-обёртка

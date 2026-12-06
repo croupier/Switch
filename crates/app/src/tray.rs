@@ -57,7 +57,15 @@ const SET_DOUBLE_HOTKEY: &str = "switch.set-double-hotkey";
 
 /// Ребёнок открытого окна записи, чтобы второй клик не открыл второе окно: два рекордера читали
 /// бы одни и те же нажатия, и человек не понял бы, какой из них что записал.
-static RECORD: Mutex<Option<Child>> = Mutex::new(None);
+/// Живой ребёнок меню записи и маркер его окна.
+///
+/// Окно принадлежит не нам: мы запускаем `cmd.exe`, а рекордер — его ребёнок, поэтому pid-и
+/// разные и искать окно по pid бессмысленно. Маркер (`--record-token`) придумываем здесь же и
+/// передаём вниз: только так второй клик по пункту меню поднимет то же самое окно.
+static RECORD: Mutex<Option<(Child, String)>> = Mutex::new(None);
+
+/// Номер следующего окна записи: маркеры не должны повторяться, даже если pid перезаймут.
+static RECORD_SEQ: AtomicU32 = AtomicU32::new(0);
 
 // Иконка живёт в потоке трея. `TrayIcon` построен на `Rc` и не является `Send`, поэтому в
 // глобальный обработчик (`Fn + Send + Sync + 'static`) его не положить. Обработчик вызывается
@@ -210,7 +218,13 @@ pub fn quit() {
     }
 }
 
-/// Открыть окно консоли, где рекордер просит нажать комбинацию.
+/// Открыть окно, где рекордер просит нажать комбинацию.
+///
+/// Про окно надо понимать главное: оно НЕ наше. Наш процесс только прицеплен к консоли, а окно
+/// создаёт и показывает хост — верхний уровень принадлежит терминальному приложению, а не
+/// `cmd.exe`. `GetConsoleWindow()` из-под ConPTY отдаёт служебное невидимое окно псевдоконсоли,
+/// поэтому поднять его нельзя в принципе; окно записи ищем по маркеру в заголовке
+/// (`switch_win::console_window`) и поднимаем уже верхний уровень.
 ///
 /// Почему через `cmd.exe /c`, а не самим `switch.exe` с флагом `CREATE_NEW_CONSOLE`: замер
 /// 2026-12-06 (тот же `--stdio-probe`, файл `.sandbox/probe-last.txt`). GUI-ребёнок с
@@ -221,24 +235,26 @@ pub fn quit() {
 /// `chcp 65001` — чтобы итог записи и текст `pause` совпали с UTF-8 наших сообщений; `echo.` и
 /// `pause` — чтобы окно не закрылось в тот же миг, как рекордер отработал: там последняя строка
 /// про то, применился ли конфиг на лету.
-fn spawn_record(flag: &str, journal: &Journal) {
+fn spawn_record(flag: &str, journal: &Arc<Journal>) {
     const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
     let mut slot = RECORD.lock().expect("record child lock poisoned");
-    if let Some(child) = slot.as_mut() {
+    if let Some((child, token)) = slot.as_mut() {
         // `Some(child)` ниже по функции появляется только после удачного spawn, поэтому дождаться
         // здесь обязаны: отказ означает, что процесс исчез из-под нас (его убили или он завершился
         // между проверкой и этим моментом).
         match child.try_wait() {
-            // Окно ещё живо — значит рекордер ждёт нажатий или подтверждения.
+            // Окно ещё живо — значит рекордер ждёт нажатий или подтверждения. Второй клик по тому
+            // же пункту — не «пропускаем», а поднимаем это окно: человек кликнул именно за ним.
             Ok(None) => {
+                let steps = switch_win::console_window::raise(token);
                 journal.line(&format!(
-                    "tray: окно записи уже открыто ({flag}) — пункт пропущен"
+                    "tray: окно записи уже открыто ({flag}, токен {token}) — поднимаем: {steps}"
                 ));
                 balloon(
-                    "Окно записи уже открыто",
-                    "Рекордер ждёт нажатия в том окне. Нажми комбинацию или закрой окно (Ctrl+C), \
-                     потом повтори пункт меню.",
-                    true,
+                    "Окно записи поднято",
+                    "Рекордер ждёт нажатия в том же окне. Не видишь его — посмотри вкладку \
+                     терминала: окно принадлежит терминалу, а не нам.",
+                    false,
                     journal,
                 );
                 return;
@@ -265,6 +281,14 @@ fn spawn_record(flag: &str, journal: &Journal) {
             return;
         }
     };
+    // Маркер окна придумываем здесь и отдаём вниз вместе с командой: поднять окно сможет только
+    // тот, кто знает, какой заголовок искать. Формат — pid трея плюс счётчик попыток: pid сам по
+    // себе не отличает первое окно записи от второго после перезапуска.
+    let token = format!(
+        "{}-{}",
+        std::process::id(),
+        RECORD_SEQ.fetch_add(1, Ordering::SeqCst) + 1
+    );
     // Аргументы передаём по одному: `std` сам берет в кавычки путь, если в нём есть пробел, а
     // `&` и `>nul` остаются отдельными словами, которые разбирает cmd. Кавычки вокруг всего
     // выражения cmd понял бы иначе — его правила экранирования отличаются от CreateProcessW.
@@ -277,6 +301,8 @@ fn spawn_record(flag: &str, journal: &Journal) {
         std::ffi::OsStr::new("&"),
         exe.as_os_str(),
         std::ffi::OsStr::new(flag),
+        std::ffi::OsStr::new("--record-token"),
+        std::ffi::OsStr::new(&token),
         std::ffi::OsStr::new("&"),
         std::ffi::OsStr::new("echo."),
         std::ffi::OsStr::new("&"),
@@ -289,7 +315,7 @@ fn spawn_record(flag: &str, journal: &Journal) {
     match child {
         Ok(child) => {
             journal.line(&format!(
-                "tray: открыто окно записи {flag} (pid {})",
+                "tray: открыто окно записи {flag} (pid {}, токен {token})",
                 child.id()
             ));
             balloon(
@@ -299,7 +325,24 @@ fn spawn_record(flag: &str, journal: &Journal) {
                 false,
                 journal,
             );
-            *slot = Some(child);
+            // Окно терминала появляется не в тот же миг, и право выйти на передний план система
+            // нам не всегда отдаёт, поэтому подъём — отдельным потоком с ожиданием: цикл сообщений
+            // трея не должен спать три секунды.
+            let raise_token = token.clone();
+            *slot = Some((child, token));
+            drop(slot);
+            let journal_clone = journal.clone();
+            if let Err(err) = std::thread::Builder::new()
+                .name("switch-record-raise".into())
+                .spawn(move || {
+                    let steps = switch_win::console_window::raise_after_spawn(&raise_token);
+                    journal_clone.line(&format!(
+                        "tray: подъём окна записи (токен {raise_token}): {steps}"
+                    ));
+                })
+            {
+                journal.line(&format!("tray error: подъём окна записи не запущен: {err}"));
+            }
         }
         Err(err) => {
             journal.line(&format!("tray error: окно записи не открыто: {err}"));
