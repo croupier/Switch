@@ -45,6 +45,11 @@ const TAB_DOUBLE: &str = "double-hotkey";
 const EVENT_NOTE: &str = "record-note";
 const EVENT_DONE: &str = "record-done";
 
+/// Заголовок окна — обязан совпадать с `app.windows[0].title` в `tauri.conf.json`: по нему второй
+/// экземпляр ищет уже открытое окно, чтобы поднять его. Tauri заголовок берёт из конфига, поэтому
+/// читаем мы, а не задаём.
+const WINDOW_TITLE: &str = "qexSwitcher · запись хоткея";
+
 /// Вкладка, которую просит открыть трей.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -53,7 +58,7 @@ enum Tab {
 }
 
 impl Tab {
-    /// Идентикатор вкладки для вебвью (совпадает со значением `data-tab` в разметке).
+    /// Идентификатор вкладки для вебвью (совпадает со значением `data-tab` в разметке).
     fn as_str(self) -> &'static str {
         match self {
             Self::Single => TAB_SINGLE,
@@ -467,6 +472,23 @@ fn quit(app: AppHandle) {
 }
 
 fn main() {
+    // Окно одно на сессию. Трей тоже бережёт слот ребёнка, но слушатель после «Сохранить»
+    // перезапускает себя (сигнал Reload) и слот забывает: без охраны следующий клик поставил бы
+    // второе окно со вторым рекордером, и человек не понял бы, какое окно что записало.
+    //
+    // `let` обязателен: `if let Err(..)` выбросил бы Guard вместе со временным значением, и имя
+    // освободилось бы до создания окна.
+    #[cfg(windows)]
+    let _single = match switch_win::instance::acquire(switch_win::instance::SETTINGS) {
+        Ok(guard) => guard,
+        Err(_) => {
+            // Отказ = «такое окно уже есть». Поднимаем его и выходим: держать процесс, который
+            // вечно слушал бы клавиатуру, нельзя.
+            switch_win::window::raise_by_title(WINDOW_TITLE);
+            return;
+        }
+    };
+
     let (tab, path) = read_args();
     // `set` вернёт ошибку, если значение уже задано, — повториться здесь нечему, один процесс это
     // один запуск.

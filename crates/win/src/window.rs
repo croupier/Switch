@@ -1,4 +1,5 @@
-//! Сообщение-окно, которое становится владельцем содержимого буфера обмена.
+//! Сообщение-окно, которое становится владельцем содержимого буфера обмена, плюс поиск уже
+//! открытого окна по заголовку.
 //!
 //! `OpenClipboard` принимает окно; после `EmptyClipboard` именно оно считается владельцем данных,
 //! которым мы распорядились. Если передать `NULL`, Windows «привязывает буфер к текущей задаче»,
@@ -18,7 +19,8 @@ use std::sync::OnceLock;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, HWND_MESSAGE, RegisterClassW, WINDOW_STYLE, WNDCLASSW,
+    AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, FindWindowW, HWND_MESSAGE,
+    RegisterClassW, SW_RESTORE, SetForegroundWindow, ShowWindow, WINDOW_STYLE, WNDCLASSW,
 };
 use windows::core::PCWSTR;
 
@@ -112,4 +114,39 @@ fn class_registered() -> bool {
         // SAFETY: структура заполнена по полям.
         (unsafe { RegisterClassW(&template) }) != 0
     })
+}
+
+/// Поднять уже открытое окно с таким заголовком: `true` — окно найдено.
+///
+/// Нужен второму экземпляру окна настройки: мьютекс занят, нового окна не будет, и единственный
+/// вежливый исход — показать существующее, иначе клик по меню выглядит молчаливым отказом.
+///
+/// Ограничение, о котором стоит знать: Windows разрешает передать передний план только процессу,
+/// который сам сейчас на переднем плане или получил на это право. Поэтому окно может не выйти из-за
+/// чужого — тогда остаётся `SW_RESTORE` (из свёрнутого оно выходит всегда) и поиск по Alt+Tab.
+pub fn raise_by_title(title: &str) -> bool {
+    let title = wide(title);
+    // SAFETY: строка UTF-16 с завершающим нулём живёт до конца вызова; пустой указатель класса
+    // означает «искать по любому классу» — это документированное поведение FindWindowW, которое она
+    // отдаёт ошибкой, когда окна нет.
+    let Ok(hwnd) = (unsafe { FindWindowW(PCWSTR::null(), PCWSTR(title.as_ptr())) }) else {
+        return false;
+    };
+    // SAFETY: hwnd получен от системы для существующего верхнеуровневого окна нашего пользователя.
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_RESTORE);
+        SetForegroundWindow(hwnd).as_bool()
+    }
+}
+
+/// Разрешить процессу `pid` показать своё окно на переднем плане: `true` — разрешение выдано.
+///
+/// Нужен тому, кто запускает окно из фона (трей слушателя): без разрешения Windows вправе оставить
+/// новое окно под другими, и человек не увидит ни окна, ни отказа — только молчание по клику.
+/// Разрешение выдаётся конкретному идентификатору процесса и действует до следующей смены
+/// переднего плана, поэтому зовём его сразу после запуска ребёнка, до создания им окна.
+pub fn allow_foreground(pid: u32) -> bool {
+    // SAFETY: pid — идентификатор только что запущенного нами процесса; вызов ничего не читает из
+    // чужой памяти, а передаёт право.
+    unsafe { AllowSetForegroundWindow(pid).is_ok() }
 }

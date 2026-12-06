@@ -1,5 +1,6 @@
 //! Иконка в системном лотке: левый клик — пауза/возобновление, правый — меню из трёх пунктов:
-//! записать одинарный хоткей, записать двойной хоткей, выйти.
+//! назначить одиночный хоткей, назначить двойной хоткей, выйти. Первые два пункта открывают окно
+//! настройки (`switch-ui.exe`) на нужной вкладке.
 //!
 //! Трей нужен не «для красоты», а потому что с пререлиза программа стартует без окна: без
 //! иконки её нельзя ни выключить на время, ни остановить, только `taskkill`-ом.
@@ -21,7 +22,7 @@
 //! же миг, когда пришёл клик, и очередь событий исчезает как класс.
 
 use std::cell::RefCell;
-use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -55,7 +56,14 @@ const QUIT: &str = "switch.quit";
 const SET_HOTKEY: &str = "switch.set-hotkey";
 const SET_DOUBLE_HOTKEY: &str = "switch.set-double-hotkey";
 
-/// Ребёнок открытого окна записи, чтобы второй клик не открыл второе окно: два рекордера читали
+/// Идентификаторы вкладок окна настройки — те же строки, что принимает `switch-ui.exe --tab`.
+const TAB_SINGLE: &str = "hotkey";
+const TAB_DOUBLE: &str = "double-hotkey";
+
+/// Файл окна настройки в той же папке, что и слушатель.
+const UI_EXE: &str = "switch-ui.exe";
+
+/// Ребёнок открытого окна настройки, чтобы второй клик не открыл второе окно: два рекордера читали
 /// бы одни и те же нажатия, и человек не понял бы, какой из них что записал.
 static RECORD: Mutex<Option<Child>> = Mutex::new(None);
 
@@ -186,10 +194,13 @@ fn icon(off: bool) -> Result<Icon, String> {
 
 /// Запустить поток трея и запомнить его для [`quit`]. Ошибок не возвращаем принципиально:
 /// отсутствие иконки не повод не перехватывать клавиши, и причина всё равно уходит в журнал.
-pub fn spawn(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>) {
+///
+/// `config` — путь, который этот слушатель реально прочитал: окно обязано править тот же файл,
+/// иначе после «Сохранить» человек увидит в логе `reload: перечитываю`, а настройки там не те.
+pub fn spawn(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
     let worker = thread::Builder::new()
         .name("switch-tray".into())
-        .spawn(move || run(journal, engine));
+        .spawn(move || run(journal, engine, config));
     *WORKER.lock().expect("worker lock poisoned") = worker.ok();
 }
 
@@ -210,19 +221,20 @@ pub fn quit() {
     }
 }
 
-/// Открыть окно консоли, где рекордер просит нажать комбинацию.
+/// Открыть окно настройки (`switch-ui.exe`) на нужной вкладке.
 ///
-/// Почему через `cmd.exe /c`, а не самим `switch.exe` с флагом `CREATE_NEW_CONSOLE`: замер
-/// 2026-12-06 (тот же `--stdio-probe`, файл `.sandbox/probe-last.txt`). GUI-ребёнок с
-/// `CREATE_NEW_CONSOLE` остаётся без консоли — `console=false`, и `prepare_stdio` отправляет его
-/// вывод в `NUL`, то есть подсказок человек не увидел бы вовсе. Под `cmd /c` процесс цепляется к
-/// консоли родителя (`console=true`, `attached=true`, подменено 3 ручки) и печатает в окно.
+/// Почему не консоль с `--set-hotkey`, как было: окно консоли человек не видит (его поднимает
+/// Windows Terminal, и в нём же `pause` ждёт Enter), а назначаемая комбинация в этот момент уходит
+/// слушателю и запускает перекодировку. `switch-ui.exe` ставит СВОЙ низкий хук: хуки вызываются в
+/// обратном порядку установки, поэтому окно перехватывает нажатия первым, и сама комбинация
+/// остаётся записью, а не действием.
 ///
-/// `chcp 65001` — чтобы итог записи и текст `pause` совпали с UTF-8 наших сообщений; `echo.` и
-/// `pause` — чтобы окно не закрылось в тот же миг, как рекордер отработал: там последняя строка
-/// про то, применился ли конфиг на лету.
-fn spawn_record(flag: &str, journal: &Journal) {
-    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+/// Флаги создания процесса не нужны: у окна своя GUI-подсистема и своё окно, консоль ему не
+/// выделяем (замер `--stdio-probe` от 2026-12-06 нужен был только консольному рекордеру).
+///
+/// Окно ищется в папке самого `switch.exe`, а не по `PATH`: иначе из собранного стенда открылась бы
+/// копия программы из другого места, с другим конфигом.
+fn open_settings(tab: &str, config: &Path, journal: &Journal) {
     let mut slot = RECORD.lock().expect("record child lock poisoned");
     if let Some(child) = slot.as_mut() {
         // `Some(child)` ниже по функции появляется только после удачного spawn, поэтому дождаться
@@ -232,12 +244,12 @@ fn spawn_record(flag: &str, journal: &Journal) {
             // Окно ещё живо — значит рекордер ждёт нажатий или подтверждения.
             Ok(None) => {
                 journal.line(&format!(
-                    "tray: окно записи уже открыто ({flag}) — пункт пропущен"
+                    "tray: окно настройки уже открыто (вкладка {tab}) — пункт пропущен"
                 ));
                 balloon(
-                    "Окно записи уже открыто",
-                    "Рекордер ждёт нажатия в том окне. Нажми комбинацию или закрой окно (Ctrl+C), \
-                     потом повтори пункт меню.",
+                    "Окно настройки уже открыто",
+                    "Оно одно на программу: назначай комбинацию в том окне, оно поверх остальных. \
+                     Кнопка «Закрыть» в нём — выход.",
                     true,
                     journal,
                 );
@@ -246,66 +258,53 @@ fn spawn_record(flag: &str, journal: &Journal) {
             Ok(_) => *slot = None,
             Err(err) => {
                 journal.line(&format!(
-                    "tray error: состояние окна записи не узнать: {err}"
+                    "tray error: состояние окна настройки не узнать: {err}"
                 ));
                 *slot = None;
             }
         }
     }
-    let exe = match std::env::current_exe() {
-        Ok(exe) => exe,
-        Err(err) => {
-            journal.line(&format!("tray error: свой путь не узнать: {err}"));
-            balloon(
-                "Окно записи не открыто",
-                &format!("Свой путь не определить: {err}"),
-                true,
-                journal,
-            );
-            return;
-        }
+    let exe = match settings_exe(journal) {
+        Some(exe) => exe,
+        None => return,
     };
-    // Аргументы передаём по одному: `std` сам берет в кавычки путь, если в нём есть пробел, а
-    // `&` и `>nul` остаются отдельными словами, которые разбирает cmd. Кавычки вокруг всего
-    // выражения cmd понял бы иначе — его правила экранирования отличаются от CreateProcessW.
-    // Список собран из `&OsStr`, чтобы путь и строковые ключи встали в один вектор.
-    let parts: Vec<&std::ffi::OsStr> = vec![
-        std::ffi::OsStr::new("/c"),
-        std::ffi::OsStr::new("chcp"),
-        std::ffi::OsStr::new("65001"),
-        std::ffi::OsStr::new(">nul"),
-        std::ffi::OsStr::new("&"),
-        exe.as_os_str(),
-        std::ffi::OsStr::new(flag),
-        std::ffi::OsStr::new("&"),
-        std::ffi::OsStr::new("echo."),
-        std::ffi::OsStr::new("&"),
-        std::ffi::OsStr::new("pause"),
-    ];
-    let child = std::process::Command::new("cmd.exe")
-        .args(parts)
-        .creation_flags(CREATE_NEW_CONSOLE)
+    // Аргументы передаём по одному: `std` сам берет в кавычки путь, если в нём есть пробел.
+    // `--config` обязателен: окно правит ровно тот файл, который читает этот слушатель, а не
+    // соседний по умолчанию (человек мог запустить программу с другим конфигом).
+    let child = std::process::Command::new(&exe)
+        .arg("--tab")
+        .arg(tab)
+        .arg("--config")
+        .arg(config)
         .spawn();
     match child {
         Ok(child) => {
+            // Право на передний план отдаём сразу и конкретному pid: слушатель сам фоном, и без
+            // разрешения система вправе оставить новое окно под чужими — клик по меню тогда выглядит
+            // как «ничего не произошло».
+            if !switch_win::window::allow_foreground(child.id()) {
+                journal
+                    .line("tray: окну не выдано право на передний план (AllowSetForegroundWindow)");
+            }
             journal.line(&format!(
-                "tray: открыто окно записи {flag} (pid {})",
-                child.id()
+                "tray: открыто окно настройки (вкладка {tab}, pid {}, конфиг {})",
+                child.id(),
+                config.display()
             ));
             balloon(
-                "Окно записи открыто",
-                "Нажми в нём нужную комбинацию клавиш. Одиночную — для перекодировки, двойную — \
-                 если назначаешь её. Итог: «применено» или «отменено», окно закроется по Enter.",
+                "Окно настройки открыто",
+                "Нажми в нём «Записать», затем нужную комбинацию и «Сохранить». Слушатель \
+                 перечитает конфиг сам, перезапуск не нужен.",
                 false,
                 journal,
             );
             *slot = Some(child);
         }
         Err(err) => {
-            journal.line(&format!("tray error: окно записи не открыто: {err}"));
+            journal.line(&format!("tray error: окно настройки не открыто: {err}"));
             balloon(
-                "Окно записи не открыто",
-                &format!("cmd.exe не стартовал: {err}"),
+                "Окно настройки не открыто",
+                &format!("{} не стартовал: {err}", exe.display()),
                 true,
                 journal,
             );
@@ -313,7 +312,53 @@ fn spawn_record(flag: &str, journal: &Journal) {
     }
 }
 
-fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>) {
+/// Путь к окну настройки — рядом с этим exe. `None` означает, что человеку уже сказано почему.
+fn settings_exe(journal: &Journal) -> Option<PathBuf> {
+    let own = match std::env::current_exe() {
+        Ok(own) => own,
+        Err(err) => {
+            journal.line(&format!("tray error: свой путь не узнать: {err}"));
+            balloon(
+                "Окно настройки не открыто",
+                &format!("Свой путь не определить: {err}"),
+                true,
+                journal,
+            );
+            return None;
+        }
+    };
+    let Some(dir) = own.parent() else {
+        journal.line("tray error: у своего пути нет папки");
+        balloon(
+            "Окно настройки не открыто",
+            "Не понять, в какой папке лежит switch.exe",
+            true,
+            journal,
+        );
+        return None;
+    };
+    let ui = dir.join(UI_EXE);
+    if !ui.exists() {
+        journal.line(&format!(
+            "tray error: окно настройки не найдено: {}",
+            ui.display()
+        ));
+        balloon(
+            "Окно настройки не открыто",
+            &format!(
+                "Нет файла {} рядом со слушателем. Собери его командой `cargo build --release \
+                 -p switch-ui` и положи в ту же папку.",
+                ui.display()
+            ),
+            true,
+            journal,
+        );
+        return None;
+    }
+    Some(ui)
+}
+
+fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
     let menu = Menu::new();
     let items = [
         (SET_HOTKEY, "Назначить одиночный хоткей"),
@@ -389,6 +434,7 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>) {
     {
         let journal = Arc::clone(&journal);
         let quit = Arc::clone(&quit);
+        let config = config.clone();
         MenuEvent::set_event_handler(Some(Arc::new(move |event| {
             if event.id == QUIT {
                 quit.store(true, Ordering::SeqCst);
@@ -396,9 +442,9 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>) {
                 // иконка снимется, а слушатель остановим ниже через stop_listen().
                 unsafe { PostQuitMessage(0) };
             } else if event.id == SET_HOTKEY {
-                spawn_record("--set-hotkey", &journal);
+                open_settings(TAB_SINGLE, &config, &journal);
             } else if event.id == SET_DOUBLE_HOTKEY {
-                spawn_record("--set-double-hotkey", &journal);
+                open_settings(TAB_DOUBLE, &config, &journal);
             }
         })));
     }

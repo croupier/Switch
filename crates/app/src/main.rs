@@ -469,7 +469,11 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     // мелькнувшая и пропавшая, выглядит как сбой трея.
     #[cfg(windows)]
     if opts.selftest.is_none() {
-        tray::spawn(Arc::clone(journal), Arc::clone(&engine));
+        tray::spawn(
+            Arc::clone(journal),
+            Arc::clone(&engine),
+            loaded.path.clone(),
+        );
         // Приёмник сигналов — там же, где и всё остальное, что видно без окна: режим записи
         // комбинации после сохранения конфига стучится именно сюда.
         let journal = Arc::clone(journal);
