@@ -236,6 +236,12 @@ pub fn main() -> ExitCode {
     #[cfg(windows)]
     if RESTART.load(Ordering::SeqCst) {
         restart_self(&journal);
+    } else {
+        // Выход без перезапуска — это вытеснение новым экземпляром или пункт меню «Выход». Свою
+        // иконку и message-only окно снимаем здесь: `restart_self` делает это сам, а здесь иначе в
+        // лотке повисла бы мёртвая иконка, и человек принял бы её за работающую программу.
+        switch_win::ipc::shutdown();
+        tray::quit();
     }
     if let Err(err) = result {
         journal.line(&format!("error: {err}"));
@@ -323,6 +329,69 @@ fn restart_self(journal: &Journal) {
             );
         }
     }
+}
+
+/// Занять имя «боевого» слушателя, вытеснив работающую копию программы.
+///
+/// Зачем, а не просто «второй выходит»: человек обновил exe или конфиг и запускает его повторно.
+/// Прежний экземпляр держит мьютекс, поэтому новый отказывается слушать, а в лотке остаётся иконка
+/// процесса со СТАРЫМИ правилами. Со стороны это выглядит так, будто программа проигнорировала
+/// новую сборку, — и есть она, старая.
+///
+/// Порядок попыток сознательный: сначала штатная просьба ([`switch_win::ipc::Signal::Takeover`]),
+/// и только по истечении ожидания — [`switch_win::process::terminate`]. Вежливый путь дописывает
+/// журнал и снимает иконку, грубый оставляет мёртвую иконку до наведения курсора.
+///
+/// Принудительно снимаем только тот pid, которому писали: проверяем владельца окна слушателя ещё
+/// раз. Иначе при двух одновременных запусках проигравший убил бы победителя, уже держащего мьютекс.
+fn acquire_listener(journal: &Journal) -> Result<switch_win::instance::Guard, String> {
+    // Пауза между попытками занять имя и сколько их всего. 50 мс × 40 = две секунды на вежливый
+    // выход: за это время поток хука успевает получить WM_QUIT, дописать журнал и освободить ручку.
+    const STEP: Duration = Duration::from_millis(50);
+    const POLITE_TRIES: u32 = 40;
+    // Ещё секунда после TerminateProcess: система снимает процесс, но мьютекс освобождается не
+    // мгновенно, а гонять цикл без паузы смысла нет.
+    const FORCE_TRIES: u32 = 20;
+
+    match switch_win::instance::acquire(switch_win::instance::LISTENER) {
+        Ok(guard) => return Ok(guard),
+        Err(reason) => {
+            journal.line(&format!("takeover: {reason} — вытесняю работающий экземпляр"));
+        }
+    }
+
+    let pid = switch_win::ipc::post(switch_win::ipc::Signal::Takeover)
+        .map_err(|err| format!("второй экземпляр не запущен, и вытеснить некого: {err}"))?;
+    journal.line(&format!("takeover: прошу pid {pid} освободить имя слушателя"));
+
+    for _ in 0..POLITE_TRIES {
+        thread::sleep(STEP);
+        if let Ok(guard) = switch_win::instance::acquire(switch_win::instance::LISTENER) {
+            journal.line(&format!("takeover: pid {pid} вышел штатно, слушаю я"));
+            return Ok(guard);
+        }
+    }
+
+    if switch_win::ipc::owner() != Some(pid) {
+        return Err(format!(
+            "мьютекс слушателя занят не pid {pid} — вытеснять силой не буду, чтобы не снять \
+             победившую копию"
+        ));
+    }
+    journal.line(&format!(
+        "takeover: pid {pid} не вышел за {} мс — снимаю принудительно",
+        STEP.as_millis() as u64 * POLITE_TRIES as u64
+    ));
+    switch_win::process::terminate(pid)?;
+
+    for _ in 0..FORCE_TRIES {
+        thread::sleep(STEP);
+        if let Ok(guard) = switch_win::instance::acquire(switch_win::instance::LISTENER) {
+            journal.line(&format!("takeover: pid {pid} снят, имя свободно"));
+            return Ok(guard);
+        }
+    }
+    Err(format!("мьютекс слушателя так и не освободился (pid {pid})"))
 }
 
 /// Сколько жить сторожу паузы между проверками. Секунду: `OpenProcess` раз в секунду — не
@@ -545,10 +614,12 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     // там, где программа исправно слушает. Выше специально пропущены режимы, которые рассчитаны
     // на соседство: --set-hotkey, --spy-keys и --send.
     //
+    // Занятое имя — не повод выходить: человек обновил программу и запустил новый exe, а в лотке
+    // осталась иконка процесса со старыми правилами. Новый экземпляр вытесняет прежний.
+    //
     // Переменная с подчёркиванием в начале — не «мусор»: Guard должен жить до конца run(), а
     // освободить имя раньше времени значит разрешить ещё один запуск.
-    let _single_instance = switch_win::instance::acquire(switch_win::instance::LISTENER)
-        .map_err(|reason| format!("второй экземпляр не запускаем: {reason}"))?;
+    let _single_instance = acquire_listener(journal)?;
     journal.line("instance: слушатель единственный (мьютекс занят)");
 
     let mut rules = loaded.config.rules().map_err(|e| e.to_string())?;
@@ -686,9 +757,11 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
                         // backend.listen() возвращается, run() освобождает мьютекс экземпляра.
                         switch_win::stop_listen();
                     }
-                    // Вытеснение старым экземпляром — следующий шаг этого этапа.
+                    // Нас вытесняет новая копия программы: выходим без перезапуска — ребёнок уже на
+                    // подходе, и второй `restart_self` устроил бы гонку за мьютекс вместо очереди.
                     switch_win::ipc::Signal::Takeover => {
-                        journal.line("ipc: вытеснение пока не применяется (шаг 3 этапа)");
+                        journal.line("ipc: вытеснение — выхожу, слушать остаётся новый экземпляр");
+                        switch_win::stop_listen();
                     }
                     // Окно настройки в фокусе — притупляемся. Pid 0 означает, что стукнула чужая
                     // программа (имя зарегистрированного сообщения может зарезолвить кто угодно), а без

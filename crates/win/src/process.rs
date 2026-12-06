@@ -16,7 +16,8 @@
 
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Threading::{
-    GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    TerminateProcess,
 };
 
 /// Код выхода «процесс ещё работает» (`STILL_ACTIVE` из WinBase.h).
@@ -36,6 +37,28 @@ pub fn alive(pid: u32) -> bool {
     // Ручку закрываем в любом случае: процесс чужой, а счётчик объектов — наш.
     let _ = unsafe { CloseHandle(handle) };
     query.is_ok() && code == STILL_ACTIVE
+}
+
+/// Убить процесс по pid. Нужен как последняя попытка при вытеснении: новый экземпляр попросил
+/// старый штатно выгрузиться ([`crate::ipc::Signal::Takeover`]), тот не ответил за отведённое
+/// время, и имя слушателя продолжает занятым.
+///
+/// Почему это вообще допустимо: второй слушатель хуже мёртвого. Пока старый жив, новый не может
+/// занять мьютекс, и человек видит в трее иконку, которая слушает НЕ тот конфиг, который он только
+/// что сохранил. Принудительный снимок теряет небуферизованные строки журнала — поэтому [`terminate`]
+/// вызывается только после штатной просьбы, а не вместо неё.
+pub fn terminate(pid: u32) -> Result<(), String> {
+    if pid == 0 {
+        return Err("нет pid: сигнала от нашего слушателя не было".into());
+    }
+    let Ok(handle) = (unsafe { OpenProcess(PROCESS_TERMINATE, false, pid) }) else {
+        // Доступа нет, если процесс уже умер (pid отдан другому) или если он принадлежит другой
+        // учётной записи.
+        return Err(format!("OpenProcess({pid}): отказано в доступе или процесса нет"));
+    };
+    let killed = unsafe { TerminateProcess(handle, 1) };
+    let _ = unsafe { CloseHandle(handle) };
+    killed.map_err(|err| format!("TerminateProcess({pid}): {err}"))
 }
 
 #[cfg(test)]

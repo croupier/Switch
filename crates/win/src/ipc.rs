@@ -326,24 +326,39 @@ unsafe extern "system" fn wnd_proc(
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
+/// Кому принадлежит окно слушателя прямо сейчас. Нужен при вытеснении ([`Signal::Takeover`]):
+/// снять принудительно разрешено только тот процесс, которому мы слали просьбу. Если за время
+/// ожидания имя взял другой экземпляр (победитель гонки за мьютекс), его pid отличается, и убивать
+/// его нельзя — иначе новый слушатель лишился бы именно того, который уже работает.
+pub fn owner() -> Option<u32> {
+    let wide: Vec<u16> = CLASS.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: строка UTF-16 с нулём на конце, указатель жив до конца вызова.
+    let Ok(hwnd) = (unsafe { FindWindowExW(None, None, PCWSTR(wide.as_ptr()), PCWSTR::null()) })
+    else {
+        return None;
+    };
+    let mut pid = 0u32;
+    // SAFETY: читаем pid владельца найденного окна по указателю на локальную переменную.
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    (pid != 0).then_some(pid)
+}
+
 /// Послать сигнал работающему слушателю. Успех — pid получателя: человеку показывают именно его,
 /// а не свой собственный (отправитель и слушатель — разные процессы, и путаница в этой строке
 /// стоит потерянных минут при разборе). Ошибку возвращаем текстом: вызывающий — CLI, ему нужно
 /// напечатать, почему ничего не применилось.
 pub fn post(signal: Signal) -> Result<u32, String> {
+    let listener_pid = owner().ok_or_else(|| {
+        format!("слушатель не найден по классу {CLASS}: значит он не запущен (или запущен из другой учётной записи)")
+    })?;
+    // Найти окно и послать сообщение между этими двумя действиями окно класса может успеть умереть;
+    // PostMessageW тогда вернёт ошибку, и она уйдёт вызывающему текстом.
     let wide: Vec<u16> = CLASS.encode_utf16().chain(std::iter::once(0)).collect();
-    // SAFETY: строки UTF-16 с нулём на конце, указатели живы до конца вызова.
+    // SAFETY: строка UTF-16 с нулём на конце, указатель жив до конца вызова.
     let Ok(hwnd) = (unsafe { FindWindowExW(None, None, PCWSTR(wide.as_ptr()), PCWSTR::null()) })
     else {
-        return Err(format!(
-            "слушатель не найден по классу {CLASS}: значит он не запущен (или запущен из другой \
-             учётной записи)"
-        ));
+        return Err(format!("слушатель умер, пока мы ему писали (pid {listener_pid})"));
     };
-    let mut listener_pid = 0u32;
-    // SAFETY: читаем pid владельца найденного окна; указатель на локальную переменную жив до
-    // конца вызова.
-    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut listener_pid)) };
     // pid отправителя в lParam — чтобы в журнале слушателя было видно, кто дёрнул конфиг.
     let from = std::process::id() as usize;
     // SAFETY: PostMessageW только кладёт сообщение в очередь чужого потока.
