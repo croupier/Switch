@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Установка qexSwitcher на Windows 10–11</title>
-<meta name="description" content="Как поставить qexSwitcher: скачать из Releases архив qexSwitcher-…-win-x64.zip, распаковать в папку с правами на запись, запустить switch.exe, назначить хоткей в окне настройки, которое поднимает трей, проверить срабатывание по журналу switch.log. Автозапуск ярлыком и разбор частых отказов.">
+<meta name="description" content="Как поставить qexSwitcher: MSI-установщик qexSwitcher-…-win-x64.msi (per-user, без прав администратора) или архив qexSwitcher-…-win-x64.zip в папку с правами на запись; запуск switch.exe, хоткей в окне настройки, которое поднимает трей, проверка срабатывания по журналу switch.log. Автозапуск ярлыком и разбор частых отказов.">
 <link rel="canonical" href="https://switcher.qex.su/install.html">
 <meta name="theme-color" content="#10171c">
 <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
@@ -17,11 +17,11 @@
 <meta property="og:locale" content="ru_RU">
 <meta property="og:url" content="https://switcher.qex.su/install.html">
 <meta property="og:title" content="Установка qexSwitcher на Windows 10–11">
-<meta property="og:description" content="Два файла из Releases, хоткей в окне настройки, проверка по журналу. Без обращений наружу.">
+<meta property="og:description" content="MSI или архив из Releases, хоткей в окне настройки, проверка по журналу. Без обращений наружу.">
 <meta property="og:image" content="https://switcher.qex.su/assets/og-image.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Установка qexSwitcher на Windows 10–11">
-<meta name="twitter:description" content="Архив qexSwitcher-…-win-x64.zip из Releases: switch.exe и switch-ui.exe в одном комплекте, запуск без окна, хоткей в окне настройки, проверка по switch.log.">
+<meta name="twitter:description" content="MSI per-user или архив qexSwitcher-…-win-x64.zip: switch.exe и switch-ui.exe одним комплектом, запуск без окна, хоткей в окне настройки, проверка по switch.log.">
 <meta name="twitter:image" content="https://switcher.qex.su/assets/og-image.png">
 <script src="./assets/site.js" defer></script>
 </head>
@@ -53,14 +53,17 @@
     <div class="site-container max-w-[52rem] py-16 md:py-20">
       <p class="state-chip mb-6">Windows 10 · Windows 11 · x64</p>
       <h1 class="text-balance font-display text-[2rem] leading-[1.14] font-bold sm:text-[2.4rem]">
-        Установка в четыре действия, <span class="text-mint">без установщика</span>
+        Установка: <span class="text-mint">MSI</span> или архив без установщика
       </h1>
       <p class="text-balance mt-6 text-lg leading-relaxed text-cream/80">
-        Слушатель — один файл <span class="font-mono text-mint">switch.exe</span> (1 200 640 Б в версии
-        0.1.0), рядом кладётся <span class="font-mono text-mint">switch-ui.exe</span> (9 400 832 Б) с
-        окном настройки; оба — в архиве релиза, отдельными файлами мы их не выкладываем. Ни записей
-        в реестре, ни служб, ни автообновления: конфиг и журнал создаются рядом с exe, и удаление —
-        это «выключить и стереть папку».
+        С 0.2.0 есть <span class="font-mono text-mint">qexSwitcher-…-win-x64.msi</span> (2 719 744 Б):
+        per-user, без запроса прав администратора, файлы в
+        <span class="font-mono text-mint">%LOCALAPPDATA%\qexSwitcher</span>, ярлык в меню «Пуск» и
+        запись в «Установке и удалении программ». Тот же комплект лежит вторым файлом релиза —
+        <span class="font-mono text-mint">qexSwitcher-…-win-x64.zip</span>: слушатель
+        <span class="font-mono text-mint">switch.exe</span> (1 103 872 Б), окно настройки
+        <span class="font-mono text-mint">switch-ui.exe</span> (8 659 456 Б), заглушка и конфиг.
+        Служб и автообновления нет в обоих случаях: конфиг и журнал живут рядом с exe.
       </p>
       <div class="mt-9 flex flex-wrap items-center gap-3">
         <a class="rounded-full bg-mint px-6 py-3.5 font-semibold text-graphite no-underline shadow-[0_10px_30px_-12px_rgba(124,231,178,0.7)] transition hover:bg-mint-soft" href="https://github.com/croupier/Switch/releases/latest">Скачать для Windows</a>
@@ -74,7 +77,7 @@
     <div class="site-container grid gap-6 md:grid-cols-3">
       <div class="card reveal p-7">
         <h2 class="font-display text-lg font-bold">Что нужно</h2>
-        <p class="mt-3 text-sm leading-relaxed text-muted">Windows 10 или 11 любой редакции, 64 бита. .NET, Visual C++ редистрибьютор и установщик не требуются: бинарник статически связан с рантаймом Rust.</p>
+        <p class="mt-3 text-sm leading-relaxed text-muted">Windows 10 или 11 любой редакции, 64 бита. Сам слушатель ни к чему не привязан: ни .NET, ни Visual C++ редистрибьютор не нужны, бинарник статически связан с рантаймом Rust. Для MSI требуется только Windows Installer (он есть везде), а окно настройки поднято на WebView2 — он присутствует в актуальных Windows вместе с Edge.</p>
       </div>
       <div class="card reveal p-7">
         <h2 class="font-display text-lg font-bold">Куда класть</h2>
@@ -82,7 +85,7 @@
       </div>
       <div class="card reveal p-7">
         <h2 class="font-display text-lg font-bold">Что ещё в архиве</h2>
-        <p class="mt-3 text-sm leading-relaxed text-muted"><span class="font-mono">switch-ui.exe</span> (9 400 832 Б) — окно настройки, его по пункту меню поднимает трей; без него назначить хоткей можно только командой <span class="font-mono">--set-hotkey</span>. <span class="font-mono">stub.exe</span> (198 144 Б) лежит там же и нужен только для проверки: он запускается как «действие по срабатыванию» и оставляет след в журнале. <span class="font-mono">config.json</span> в архиве — со значениями по умолчанию, его правят вместо создания руками. Слушатель, окно и заглушка едут одним архивом нарочно: трей ищет <span class="font-mono">switch-ui.exe</span> рядом с собой, а конфиг и журнал привязаны к папке exe.</p>
+        <p class="mt-3 text-sm leading-relaxed text-muted"><span class="font-mono">switch-ui.exe</span> (8 659 456 Б) — окно настройки, его по пункту меню поднимает трей; без него назначить хоткей можно только командой <span class="font-mono">--set-hotkey</span>. <span class="font-mono">stub.exe</span> (205 312 Б) лежит там же и нужен только для проверки: он запускается как «действие по срабатыванию» и оставляет след в журнале. <span class="font-mono">config.json</span> в архиве — со значениями по умолчанию, его правят вместо создания руками. Слушатель, окно и заглушка едут одним комплектом нарочно: трей ищет <span class="font-mono">switch-ui.exe</span> рядом с собой, а конфиг и журнал привязаны к папке exe.</p>
       </div>
     </div>
   </section>
@@ -97,8 +100,9 @@
         <li class="card reveal flex gap-5 p-7 md:gap-7">
           <span class="font-display text-2xl font-bold text-mint-deep">1</span>
           <div>
-            <h3 class="font-display text-lg font-bold">Скачать и распаковать в свою папку</h3>
-            <p class="mt-2.5 leading-relaxed text-muted">В разделе Releases последней сборки — архив <span class="font-mono">qexSwitcher-…-win-x64.zip</span> и архив исходников. Распакуйте весь архив в одну постоянную папку: путь к конфигу и журналу привязан к месту, где лежит exe, а трей ищет окно настройки рядом со собой. Перенос файлов означает перенос всего комплекта. Запускать изнутри архива нельзя: из архива Windows даёт процессу временную папку, и конфиг через минуту станет не нужен.</p>
+            <h3 class="font-display text-lg font-bold">Установить MSI или распаковать архив</h3>
+            <p class="mt-2.5 leading-relaxed text-muted">Путь первый — <span class="font-mono">qexSwitcher-…-win-x64.msi</span>: двойной клик, папка не спрашивается (ставится в <span class="font-mono">%LOCALAPPDATA%\qexSwitcher</span> для вашего пользователя), прав администратора установщик не просит. Дальше — пункт «qexSwitcher» в меню «Пуск» или запуск <span class="font-mono">switch.exe</span> из этой папки. Снимается штатно через «Установку и удаление программ»; после удаления рядом с exe может остаться только журнал.</p>
+            <p class="mt-2.5 leading-relaxed text-muted">Путь второй — <span class="font-mono">qexSwitcher-…-win-x64.zip</span>: распакуйте весь архив в одну постоянную папку, куда у вас есть права на запись. Путь к конфигу и журналу привязан к месту, где лежит exe, а трей ищет окно настройки рядом со собой, поэтому перенос файлов — это перенос всего комплекта. Запускать изнутри архива нельзя: из архива Windows даёт процессу временную папку, и конфиг через минуту станет не нужен. Два пути можно смешать, но работать будет один слушатель: экземпляры держат общий мьютекс, второй выходит сразу.</p>
           </div>
         </li>
 
@@ -163,7 +167,7 @@
         </div>
       </div>
 
-      <p class="mt-8 text-sm leading-relaxed text-cream/55">Строки выше — настоящий фрагмент журнала рабочей сборки 0.1.0; путь к конфигу и набор правил у вас будут свои.</p>
+      <p class="mt-8 text-sm leading-relaxed text-cream/55">Строки выше — настоящий фрагмент журнала рабочей сборки; путь к конфигу и набор правил у вас будут свои.</p>
     </div>
   </section>
 
@@ -172,12 +176,12 @@
     <div class="site-container max-w-[56rem]">
       <p class="font-display text-xs tracking-[0.2em] uppercase text-mint-deep">Автозапуск</p>
       <h2 class="text-balance mt-3 font-display text-3xl leading-tight font-bold md:text-[2.1rem]">Своего автозапуска пока нет — ярлык справляется</h2>
-      <p class="mt-5 leading-relaxed text-muted">Это честная граница версии 0.1.0: запись в автозагрузку — отдельный этап, и он ещё не сделан. До него держите ярлык в папке автозагрузки вашей учётной записи.</p>
+      <p class="mt-5 leading-relaxed text-muted">Честная граница версии 0.2.0: MSI кладёт ярлык в меню «Пуск», но в автозагрузку не пишет — запись в <span class="font-mono">HKCU\...\Run</span> это отдельный этап, он следующий. До него держите ярлык в папке автозагрузки вашей учётной записи.</p>
 
       <ol class="mt-9 space-y-4 text-muted">
         <li class="card p-6"><span class="font-display text-sm text-mint-deep">1.</span> Нажмите <span class="font-mono">Win+R</span>, введите <span class="font-mono">shell:startup</span>, Enter — откроется папка автозагрузки.</li>
         <li class="card p-6"><span class="font-display text-sm text-mint-deep">2.</span> В ней создайте ярлык на <span class="font-mono">switch.exe</span>: правый клик → «Создать» → «Ярлык», путь — к вашему exe.</li>
-        <li class="card p-6"><span class="font-display text-sm text-mint-deep">3.</span> Откройте свойства ярлика и заполните «Рабочая папка» — каталог, где лежит exe. Без неё конфиг и журнал уедут в Documents.</li>
+        <li class="card p-6"><span class="font-display text-sm text-mint-deep">3.</span> «Рабочую папку» в свойствах заполнять не нужно: конфиг и журнал привязаны к папке, где лежит сам exe (<span class="font-mono">config_dir()</span> берёт путь процесса), а не к текущему каталогу запуска.</li>
       </ol>
 
       <p class="mt-8 text-sm leading-relaxed text-muted/85">Планировщик задач и служба не нужны: программе хватает запуска от вашего пользователя, потому что хук клавиатуры ставится на ваш же сеанс.</p>
@@ -305,7 +309,7 @@ switch --send "ctrl+shift" [--count 2]   отправить комбинацию
     </nav>
   </div>
   <div class="site-container mt-10 flex flex-wrap items-center gap-4 border-t border-graphite-line pt-6 text-xs text-cream/45">
-    <span>© 2026 QEX · qexSwitcher 0.1.0 для Windows 10–11 · <a class="hover:text-mint" href="https://github.com/croupier/Switch/blob/master/LICENSE">MIT</a></span>
+    <span>© 2026 QEX · qexSwitcher 0.2.0 для Windows 10–11 · <a class="hover:text-mint" href="https://github.com/croupier/Switch/blob/master/LICENSE">MIT</a></span>
     <a class="ml-auto hover:text-mint" href="https://qex.su/">qex.su</a>
   </div>
 </footer>

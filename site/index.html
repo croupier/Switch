@@ -31,7 +31,7 @@
   "name": "qexSwitcher",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "Windows 10, Windows 11",
-  "softwareVersion": "0.1.0",
+  "softwareVersion": "0.2.0",
   "license": "https://opensource.org/licenses/MIT",
   "url": "https://switcher.qex.su/",
   "codeRepository": "https://github.com/croupier/Switch",
@@ -84,14 +84,14 @@
   <section class="hero-glow grid-pattern text-cream">
     <div class="site-container grid items-center gap-12 py-16 md:grid-cols-[1.05fr_0.95fr] md:py-24">
       <div>
-        <p class="state-chip mb-6">Windows · версия 0.1.0 · слушатель 1.2 МБ</p>
+        <p class="state-chip mb-6">Windows · версия 0.2.0 · слушатель 1.1 МБ</p>
         <h1 class="text-balance max-w-[34rem] font-display text-[2.05rem] leading-[1.12] font-bold sm:text-[2.5rem] md:text-[2.9rem]">
           Набрали <span class="text-mint">ghbdtn</span>? Хоткей — и там <span class="text-mint">привет</span>
         </h1>
         <p class="text-balance mt-6 max-w-[34rem] text-lg leading-relaxed text-cream/80">
           qexSwitcher ловит текст не в той раскладке и чинит его одной комбинацией клавиш — в любом
-          окне, где вы печатаете. Это аналог Punto Switcher, написанный с нуля на Rust: без установки,
-          без окна, живёт значком в трее.
+          окне, где вы печатаете. Это аналог Punto Switcher, написанный с нуля на Rust: MSI для
+          установки или архив без установки, окна у программы нет, живёт значком в трее.
         </p>
         <div class="mt-9 flex flex-wrap items-center gap-3">
           <a class="rounded-full bg-mint px-6 py-3.5 font-semibold text-graphite no-underline shadow-[0_10px_30px_-12px_rgba(124,231,178,0.7)] transition hover:bg-mint-soft" href="#install">Поставить за минуту</a>
@@ -410,13 +410,14 @@ switch --init                            создать конфиг по умо
       </div>
 
       <div class="card-dark reveal p-7 md:p-9">
-        <p class="font-display text-xs tracking-[0.2em] uppercase text-mint">Честно про 0.1.0</p>
+        <p class="font-display text-xs tracking-[0.2em] uppercase text-mint">Честно про 0.2.0</p>
         <h2 class="mt-3 font-display text-2xl font-bold text-cream">Что пока не умеет</h2>
         <ul class="mt-6 space-y-3 text-[0.95rem] leading-relaxed text-cream/75">
           <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Только Windows: реализован один бэкенд ввода; macOS и Linux — в очереди, портирование Linux начато.</span></li>
           <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Факт выделения определяется по изменению буфера после Ctrl+C, а не через UIA: поля с запретом копирования остаются без перекодировки.</span></li>
           <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Служебные метки редакторов (<span class="font-mono">MSDEVLineSelect</span> и подобные) вернуть нельзя — их значение живёт в самой ручке, не в блоке памяти. На текст это не влияет.</span></li>
           <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Вытеснение работающего экземпляра по <span class="font-mono">takeover</span> — пока сигнал в журнал.</span></li>
+          <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Своего автозапуска нет: MSI ставит ярлык в меню «Пуск», но в автозагрузку не пишет. До этого пункта — ярлык в <span class="font-mono">shell:startup</span>.</span></li>
           <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Windows 11 по умолчанию прячет значок трея в overflow-области лотка.</span></li>
         </ul>
       </div>
@@ -573,7 +574,7 @@ switch --init                            создать конфиг по умо
     </nav>
   </div>
   <div class="site-container mt-10 flex flex-wrap items-center gap-4 border-t border-graphite-line pt-6 text-xs text-cream/45">
-    <span>© 2026 QEX · qexSwitcher 0.1.0 для Windows 10–11 · <a class="hover:text-mint" href="https://github.com/croupier/Switch/blob/master/LICENSE">MIT</a></span>
+    <span>© 2026 QEX · qexSwitcher 0.2.0 для Windows 10–11 · <a class="hover:text-mint" href="https://github.com/croupier/Switch/blob/master/LICENSE">MIT</a></span>
     <a class="ml-auto hover:text-mint" href="https://qex.su/">qex.su</a>
   </div>
 </footer>
