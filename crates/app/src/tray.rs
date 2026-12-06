@@ -1,5 +1,5 @@
 //! Иконка в системном лотке: левый клик — пауза/возобновление, правый — меню из пяти пунктов:
-//! назначить одиночный хоткей, назначить двойной хоткей, две галочки раскладки («Менять раскладку
+//! назначить одиночный хоткей, назначить двойной хоткей, три галочки («Менять раскладку
 //! по Caps» и «Менять раскладку при перекодировке»), выйти. Первые два пункта открывают окно
 //! настройки (`switch-ui.exe`) на нужной вкладке, галочки правят `config.json` на месте.
 //!
@@ -66,6 +66,7 @@ const SET_DOUBLE_HOTKEY: &str = "switch.set-double-hotkey";
 /// переименование поля настройки.
 const CAPS_LAYOUT: &str = "caps_switches_layout";
 const RECODE_LAYOUT: &str = "recode_switches_layout";
+const SMART_REPLACE: &str = "smart_replace";
 
 /// Идентификаторы вкладок окна настройки — те же строки, что принимает `switch-ui.exe --tab`.
 const TAB_SINGLE: &str = "hotkey";
@@ -87,7 +88,7 @@ thread_local! {
     static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
 }
 
-/// Два пункта-галочки меню одним списком.
+/// Три пункта-галочки меню одним списком.
 ///
 /// Перечисление нужно, чтобы у пункта было ровно одно место, где живут его id, имя поля конфига и
 /// надпись: четыре строки ниже (id, поле, подпись, чтение значения) расходятся иначе незаметно, а
@@ -98,18 +99,21 @@ enum Flag {
     Caps,
     /// «Менять раскладку при перекодировке» — конвейер перекодировки трогает раскладку или нет.
     Recode,
+    /// «Умная замена» — расширять выделение до пробела и править только латинские куски.
+    Smart,
 }
 
 impl Flag {
-    /// Оба пункта в том порядке, в котором они стоят в меню: сначала про Caps (его человек ищет),
-    /// потом про перекодировку.
-    const ALL: [Flag; 2] = [Flag::Caps, Flag::Recode];
+    /// Все пункты в том порядке, в котором они стоят в меню: сначала про Caps (его человек ищет),
+    /// потом про перекодировку, затем умная замена.
+    const ALL: [Flag; 3] = [Flag::Caps, Flag::Recode, Flag::Smart];
 
     /// Идентификатор пункта — он же имя поля `config.json`.
     fn field(self) -> &'static str {
         match self {
             Self::Caps => CAPS_LAYOUT,
             Self::Recode => RECODE_LAYOUT,
+            Self::Smart => SMART_REPLACE,
         }
     }
 
@@ -117,6 +121,7 @@ impl Flag {
         match self {
             Self::Caps => "Менять раскладку по Caps",
             Self::Recode => "Менять раскладку при перекодировке",
+            Self::Smart => "Умная замена",
         }
     }
 
@@ -126,6 +131,7 @@ impl Flag {
         match self {
             Self::Caps => cfg.caps_switches_layout,
             Self::Recode => cfg.recode_switches_layout,
+            Self::Smart => cfg.smart_replace,
         }
     }
 
@@ -144,6 +150,12 @@ impl Flag {
             (Self::Recode, false) => "Перекодировка подменяет только символы: раскладка остаётся \
                                       той, что была."
                 .to_string(),
+            (Self::Smart, true) => "Без выделения слово расширяется до пробела, и латиница \
+                                    правится только рядом с кириллицей: «моя k.,jdm» → «моя любовь»."
+                .to_string(),
+            (Self::Smart, false) => "Перекодировка берёт ровно выделение или одно последнее слово: \
+                                    расширение до пробела и умный разбор фразы выключены."
+                .to_string(),
         }
     }
 }
@@ -156,7 +168,7 @@ impl Flag {
 /// трея (оконная процедура), поэтому локаль потока — законный способ достать пункт, тот же приём,
 /// что и с [`TRAY`].
 struct Flags {
-    items: [CheckMenuItem; 2],
+    items: [CheckMenuItem; 3],
 }
 
 impl Flags {
@@ -164,6 +176,7 @@ impl Flags {
         match flag {
             Flag::Caps => &self.items[0],
             Flag::Recode => &self.items[1],
+            Flag::Smart => &self.items[2],
         }
     }
 
@@ -506,14 +519,14 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
         }
         check_items.push(item);
     }
-    // Вектор здесь заведомо из двух элементов (`Flag::ALL` именно такой), и `unwrap` нужен, чтобы
+    // Вектор здесь заведомо из трёх элементов (`Flag::ALL` именно такой), и `unwrap` нужен, чтобы
     // `Flags` хранил массив, а не вектор: индексы пунктов соответствуют порядку перечисления.
     FLAGS.with(|slot| {
         *slot.borrow_mut() = Some(Flags {
             items: check_items
                 .try_into()
                 .ok()
-                .expect("два пункта — два элемента"),
+                .expect("три пункта — три элемента"),
         })
     });
     if let Err(err) = menu.append(&PredefinedMenuItem::separator()) {
@@ -595,12 +608,14 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
                 toggle_flag(&journal, &config, Flag::Caps);
             } else if event.id == RECODE_LAYOUT {
                 toggle_flag(&journal, &config, Flag::Recode);
+            } else if event.id == SMART_REPLACE {
+                toggle_flag(&journal, &config, Flag::Smart);
             }
         })));
     }
     journal.line(&format!(
         "tray: иконка в трее (левый клик — вкл/выкл, правый — меню: одиночный хоткей, двойной \
-         хоткей, галочки раскладки; конфиг {})",
+         хоткей, галочки раскладки и умная замена; конфиг {})",
         config.display()
     ));
     THREAD_ID.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);

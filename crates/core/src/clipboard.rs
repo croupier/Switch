@@ -12,7 +12,7 @@
 use std::time::Duration;
 
 use crate::input::BackendError;
-use crate::recode::recode;
+use crate::recode::{recode, recode_smart};
 
 /// Тип содержимого буфера. Его снимают по перечню форматов **до** снимка байт: от типа зависит,
 /// что вообще имеет смысл копировать и чем потом восстанавливать буфер. Ядро тип не вычисляет —
@@ -151,6 +151,10 @@ pub enum Outcome {
     /// Копирование сработало, но в тексте нет ни одного символа из таблицы: вставка ничего бы не
     /// изменила, поэтому оставляем как есть — пользователь только что сам скопировал этот текст.
     NothingToRecode(String),
+    /// Умное расширение дошло до перевода строки: набор зашёл на строку выше, а вставка через
+    /// перевод строки переписала бы чужую. Такое бывает, когда каретка стоит в начале строки, а
+    /// редактор выделяет «слово» вместе с предыдущей строкой.
+    CrossedLine(String),
 }
 
 /// Короткий вид строки для журнала: длинные выделения в логи не просим.
@@ -188,8 +192,24 @@ impl std::fmt::Display for Outcome {
                 "перекодировать нечего: «{}» остался как есть",
                 preview(text, 40)
             ),
+            Self::CrossedLine(text) => write!(
+                f,
+                "расширение дошло до предыдущей строки («{}») — не трогали, чтобы не переносить текст",
+                preview(text, 40)
+            ),
         }
     }
+}
+
+/// Сколько раз максимум расширить выделение на слово в умном режиме. Замер живого набора
+/// «моя k.,jdm»: 4 тапа до пробела. Десять — с запасом на фразу из коротких слов; больше не нужно,
+/// потому что дальше человек уже читает чужую строку, а не своё опечаточное слово.
+const MAX_EXPAND: usize = 10;
+
+/// Есть ли в набранном граница между словами. Пробел и тап — да; перевод строки тоже, но его
+/// ловит отдельная проверка ниже: через него вставка перескочила бы на чужую строку.
+fn has_word_gap(text: &str) -> bool {
+    text.chars().any(char::is_whitespace)
 }
 
 /// Полная схема: снимок → Ctrl+C → дождаться изменения → перекодировать → положить текст →
@@ -207,16 +227,27 @@ impl std::fmt::Display for Outcome {
 ///
 /// `word_fallback` — разрешение выделить последнее слово самому. Рабочий поток даёт его обоим
 /// правилам: одиночному и двойному, потому что человек ждёт от двойного нажатия того же результата,
-/// а не молчания (см. `deliver` в `crates/app/src/main.rs`). Выделение пробуем
-/// ровно один раз, снимок буфера при этом
-/// остаётся **один** на весь проход: второй снимок зафиксировал бы буфер уже испорченным первой
+/// а не молчания (см. `deliver` в `crates/app/src/main.rs`). Снимок буфера при этом остаётся
+/// **один** на весь проход: второй снимок зафиксировал бы буфер уже испорченным первой
 /// попыткой (Ctrl+C без выделения в редакторах кода кладёт строку целиком), и восстановить
 /// содержимое пользователя было бы нечем.
+///
+/// `smart` — умная замена (галочка трея). Меняет две вещи:
+///
+/// 1. Без выделения тапаем «выделить слово» не один раз, а пока в набранном не появится граница
+///    слова или пока буфер не перестанет расти (упёрлись в начало строки). Так «моя k.,jdm»
+///    берётся целиком за 4 тапа, а не одним словом.
+/// 2. Перекодировывает [`recode_smart`] вместо [`recode`]: латинские куски правятся только рядом с
+///    кириллицей, поэтому уже набранное правильно слово «моя» не превращается в «любя».
+///
+/// Выделение самого человека расширять нельзя — человек выделил ровно то, что просил, и лишние
+/// тапы переписали бы соседние слова.
 pub fn recode_selection(
     clipboard: &mut dyn Clipboard,
     keys: &mut dyn Hotkeys,
     settle: Duration,
     word_fallback: bool,
+    smart: bool,
 ) -> Result<Outcome, BackendError> {
     let before = clipboard.peek()?;
     let backup = clipboard.snapshot()?;
@@ -225,34 +256,67 @@ pub fn recode_selection(
     }
 
     let mut baseline = before.text;
-    let mut word_attempted = false;
+    // Сколько раз мы сами расширили выделение. Ноль — работает выделение пользователя.
+    let mut taps = 0usize;
+    // Последнее содержимое, набранное нашими тапами: на нём и встаём, когда буфер перестал расти.
+    let mut ours: Option<String> = None;
+
     let copied = loop {
         keys.copy()?;
-        // Чем закончилась эта попытка: `break` — текстом выделения, иначе — готовым исходом
-        // «выделения нет», который мы вернём, если право на выделение слова уже исчерпано.
+        // Чем закончилась эта попытка: `break` — текстом выделения, иначе — исходом «выделения
+        // нет» / «строка целиком», который мы вернём, если сами ещё ничего не успели выделить.
         let failure = match clipboard.wait_change(&baseline)? {
             None => Outcome::NoSelection,
             // Отдельная проверка, а не «буфер не изменился»: строка без выделения приходит новым
             // текстом, и наивное сравнение принимает её за выделение. Отличает её метка line-copy
             // из платформенного слоя.
-            Some(after) => match after.text {
-                None => Outcome::NoSelection,
-                Some(text) if after.whole_line => Outcome::WholeLine(text),
-                Some(text) => break text,
+            Some(after) => match (after.text, after.whole_line) {
+                (None, _) => Outcome::NoSelection,
+                (Some(text), true) => Outcome::WholeLine(text),
+                (Some(text), false) => {
+                    if taps == 0 {
+                        break text;
+                    }
+                    ours = Some(text.clone());
+                    // Умный режим: граница слова слева ещё не найдена — тапаем дальше.
+                    if smart && taps < MAX_EXPAND && !has_word_gap(&text) {
+                        baseline = Some(text);
+                        keys.select_word()?;
+                        taps += 1;
+                        continue;
+                    }
+                    break text;
+                }
             },
         };
-        if word_fallback && !word_attempted {
+        if word_fallback && taps == 0 {
             keys.select_word()?;
-            word_attempted = true;
-            // Сравниваем вторую попытку с тем, что в буфере теперь: первая уже могла положить туда
-            // строку целиком, и против старой базы любое содержимое выглядело бы «изменилось».
+            taps = 1;
+            // Сравниваем следующую попытку с тем, что в буфере теперь: первая уже могла положить
+            // туда строку целиком, и против старой базы любое содержимое выглядело бы «изменилось».
             baseline = clipboard.peek()?.text;
             continue;
+        }
+        // Буфер перестал расти, а пробела так и не появилось: значит каретка у начала строки и
+        // набранное выше — всё слово целиком. Оно и идёт в перекодировку (в однословной строке
+        // пробела нет по построению). `ours` заполняется только после нашего тапа, поэтому
+        // отдельной проверки на `taps` здесь нет.
+        if let Some(text) = ours.filter(|_| matches!(failure, Outcome::NoSelection)) {
+            break text;
         }
         return Ok(failure);
     };
 
-    let recoded = recode(&copied);
+    // Наши тапы дошли до чужой строки: вставка вернула бы перевод строки туда, где его не было.
+    if taps > 0 && copied.contains('\n') {
+        return Ok(Outcome::CrossedLine(copied));
+    }
+
+    let recoded = if smart {
+        recode_smart(&copied)
+    } else {
+        recode(&copied)
+    };
     if recoded == copied {
         return Ok(Outcome::NothingToRecode(copied));
     }
@@ -297,6 +361,11 @@ mod tests {
         /// сравнения: первая попытка уже успела испортить буфер, и на старой базе вторая дал бы
         /// ложное «изменилось».
         after_word: Option<String>,
+        /// Очередь содержимого буфера для попыток, начиная со второй: так тестируется умное
+        /// расширение, где каждое «выделить слово» приносит всё больше текста. `None` в очереди —
+        /// «буфер не изменился», то есть каретка упёрлась в начало строки. Когда очередь пуста,
+        /// работает [`Fake::after_word`].
+        words: Vec<Option<String>>,
         /// Метка «скопирована строка целиком» для второй попытки; у первой своё поле [`Fake::whole_line`].
         word_whole_line: bool,
         /// Форматы, которые «не удалось прочесть». Встать конвейер обязан только на тех из них,
@@ -323,6 +392,7 @@ mod tests {
                 whole_line: false,
                 after_copy: None,
                 after_word: None,
+                words: Vec::new(),
                 word_whole_line: false,
                 lost: Vec::new(),
                 lost_content: Vec::new(),
@@ -384,6 +454,8 @@ mod tests {
             // мы попросили выделить сами; их содержимое и метки в тесте задаются раздельно.
             let (copied, whole_line) = if self.waits == 1 {
                 (self.after_copy.clone(), self.whole_line)
+            } else if !self.words.is_empty() {
+                (self.words.remove(0), self.word_whole_line)
             } else {
                 (self.after_word.clone(), self.word_whole_line)
             };
@@ -434,7 +506,7 @@ mod tests {
         cb.after_copy = Some("ghbdtn".to_string());
         let mut keys = Keys::new();
 
-        let out = recode_selection(&mut cb, &mut keys, SETTLE, false).unwrap();
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, false, false).unwrap();
         assert_eq!(
             out,
             Outcome::Done {
@@ -462,7 +534,7 @@ mod tests {
         cb.after_copy = Some("ghbdtn yt".to_string());
         let mut keys = Keys::new();
         assert!(matches!(
-            recode_selection(&mut cb, &mut keys, SETTLE, true).unwrap(),
+            recode_selection(&mut cb, &mut keys, SETTLE, true, false).unwrap(),
             Outcome::Done { .. }
         ));
         assert_eq!(keys.calls, vec!["copy".to_string(), "paste".to_string()]);
@@ -478,7 +550,7 @@ mod tests {
         let mut keys = Keys::new();
 
         assert!(matches!(
-            recode_selection(&mut cb, &mut keys, SETTLE, false).unwrap(),
+            recode_selection(&mut cb, &mut keys, SETTLE, false, false).unwrap(),
             Outcome::Done { .. }
         ));
         assert_eq!(cb.text.as_deref(), Some("что-то до"));
@@ -491,7 +563,7 @@ mod tests {
         let mut keys = Keys::new();
 
         assert!(matches!(
-            recode_selection(&mut cb, &mut keys, SETTLE, false).unwrap(),
+            recode_selection(&mut cb, &mut keys, SETTLE, false, false).unwrap(),
             Outcome::Done { .. }
         ));
         // Снимок был пустым — значит и после восстановления буфер пуст, а не с нашим текстом.
@@ -505,7 +577,7 @@ mod tests {
         cb.after_copy = None;
         let mut keys = Keys::new();
 
-        let out = recode_selection(&mut cb, &mut keys, SETTLE, false).unwrap();
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, false, false).unwrap();
         assert_eq!(out, Outcome::NoSelection);
         assert_eq!(cb.text.as_deref(), Some("старый буфер"));
         assert!(
@@ -526,7 +598,7 @@ mod tests {
         cb.whole_line = true;
         let mut keys = Keys::new();
 
-        let out = recode_selection(&mut cb, &mut keys, SETTLE, false).unwrap();
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, false, false).unwrap();
         assert_eq!(out, Outcome::WholeLine("ghbdtn\r\n".into()));
         // Буфер не трогали МЫ: в нём честно лежит строка, которую туда положил Ctrl+C пользователя.
         // Возвращать «старый буфер» было бы порчей — этого шага в журнале не было.
@@ -547,7 +619,7 @@ mod tests {
         cb.after_copy = Some("должно быть недостижимо".into());
         let mut keys = Keys::new();
 
-        let out = recode_selection(&mut cb, &mut keys, SETTLE, false).unwrap();
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, false, false).unwrap();
         assert_eq!(out, Outcome::NotRestorable(vec!["CF_BITMAP".into()]));
         // Снимок снять успели, а вот нажатия и записи в буфер — нет.
         assert_eq!(cb.calls, vec!["peek", "snapshot"]);
@@ -564,7 +636,7 @@ mod tests {
         cb.after_copy = Some("ghbdtn".into());
         let mut keys = Keys::new();
 
-        let out = recode_selection(&mut cb, &mut keys, SETTLE, false).unwrap();
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, false, false).unwrap();
         assert_eq!(
             out,
             Outcome::Done {
@@ -589,7 +661,7 @@ mod tests {
         cb.after_copy = Some("ghbdtn".into());
         let mut keys = Keys::new();
 
-        let out = recode_selection(&mut cb, &mut keys, SETTLE, false).unwrap();
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, false, false).unwrap();
         assert_eq!(
             out,
             Outcome::Done {
@@ -606,7 +678,7 @@ mod tests {
         cb.after_copy = Some("12345 !?".to_string());
         let mut keys = Keys::new();
 
-        let out = recode_selection(&mut cb, &mut keys, SETTLE, false).unwrap();
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, false, false).unwrap();
         assert_eq!(out, Outcome::NothingToRecode("12345 !?".into()));
         // Пользователь только что скопировал этот текст: не откатываем его обратно в «старый буфер».
         assert_eq!(cb.text.as_deref(), Some("12345 !?"));
@@ -621,7 +693,7 @@ mod tests {
         cb.after_word = Some("ghbdtn".into());
         let mut keys = Keys::new();
 
-        let out = recode_selection(&mut cb, &mut keys, SETTLE, true).unwrap();
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, false).unwrap();
         assert_eq!(
             out,
             Outcome::Done {
@@ -664,7 +736,7 @@ mod tests {
         cb.after_word = Some("ghbdtn".into());
         let mut keys = Keys::new();
 
-        let out = recode_selection(&mut cb, &mut keys, SETTLE, true).unwrap();
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, false).unwrap();
         assert_eq!(
             out,
             Outcome::Done {
@@ -688,7 +760,7 @@ mod tests {
         cb.word_whole_line = true;
         let mut keys = Keys::new();
 
-        let out = recode_selection(&mut cb, &mut keys, SETTLE, true).unwrap();
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, false).unwrap();
         assert_eq!(out, Outcome::NoSelection);
         // Буфер не тронут нашим set/restore: в нём лежит честная копия строки пользователя.
         assert_eq!(cb.text.as_deref(), Some("мама мыла раму\r\n"));
@@ -708,7 +780,7 @@ mod tests {
         cb.after_word = None;
         let mut keys = Keys::new();
 
-        let out = recode_selection(&mut cb, &mut keys, SETTLE, true).unwrap();
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, false).unwrap();
         assert_eq!(out, Outcome::NoSelection);
         assert_eq!(
             keys.calls,
@@ -742,5 +814,146 @@ mod tests {
         // Длинное выделение в журнал целиком не пишем.
         let long = Outcome::NothingToRecode("x".repeat(60)).to_string();
         assert!(long.contains("… (всего 60)"), "{long}");
+    }
+
+    /// Сценарий пользователя: набрано «моя k.,jdm», выделения нет. Каждый тап «выделить слово»
+    /// приносит слева ещё кусок, пробел появляется на четвёртом — и перекодируется только
+    /// латинский кусок, а «моя» остаётся как было.
+    #[test]
+    fn smart_mode_expands_until_a_space_and_keeps_the_cyrillic_word() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = None;
+        cb.words = vec![
+            Some("jdm".into()),
+            Some(".jdm".into()),
+            Some("k.,jdm".into()),
+            Some("моя k.,jdm".into()),
+        ];
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, true).unwrap();
+        assert_eq!(
+            out,
+            Outcome::Done {
+                from: "моя k.,jdm".into(),
+                to: "моя любовь".into()
+            },
+            "{out:?}"
+        );
+        let words = keys.calls.iter().filter(|c| **c == "word").count();
+        assert_eq!(words, 4, "четыре тапа до пробела: {:?}", keys.calls);
+        assert_eq!(cb.text.as_deref(), Some("старый буфер"), "буфер возвращён");
+    }
+
+    /// Пробела в строке нет вовсе — одно слово. Расширение останавливается на том, что буфер
+    /// перестал расти, и в перекодировку уходит набранное, а не «выделения нет».
+    #[test]
+    fn smart_mode_stops_where_the_selection_stops_growing() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = None;
+        // После второго тапа редактор уже не может расширить выделение: каретка в начале строки.
+        cb.words = vec![Some("ghbdtn".into()), None];
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, true).unwrap();
+        assert_eq!(
+            out,
+            Outcome::Done {
+                from: "ghbdtn".into(),
+                to: "привет".into()
+            },
+            "{out:?}"
+        );
+        assert_eq!(
+            keys.calls,
+            vec![
+                "copy".to_string(),
+                "word".to_string(),
+                "copy".to_string(),
+                "word".to_string(),
+                "copy".to_string(),
+                "paste".to_string()
+            ],
+            "третий Ctrl+C ничего не принёс — вставка по тому, что уже выделено"
+        );
+    }
+
+    /// Галочка выключена — старое поведение: ровно одно выделение слова, никакого расширения.
+    #[test]
+    fn plain_mode_never_expands_beyond_one_word() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = None;
+        cb.after_word = None;
+        // Очередь заполнена намеренно: в неё не должны заходить дальше первого элемента, и по её
+        // остатку это видно.
+        cb.words = vec![Some("k.,jdm".into()), Some("моя k.,jdm".into())];
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, false).unwrap();
+        assert_eq!(
+            out,
+            Outcome::Done {
+                from: "k.,jdm".into(),
+                to: "любовь".into()
+            },
+            "{out:?}"
+        );
+        assert_eq!(
+            keys.calls,
+            vec![
+                "copy".to_string(),
+                "word".to_string(),
+                "copy".to_string(),
+                "paste".to_string()
+            ]
+        );
+        assert_eq!(cb.words.len(), 1, "второй тап не был востребован");
+    }
+
+    /// Выделение человека священно: в умном режиме мы его не расширяем, даже там нет пробела.
+    #[test]
+    fn smart_mode_does_not_touch_the_users_own_selection() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = Some("k.,jdm".into());
+        cb.words = vec![Some("моя k.,jdm".into())];
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, true).unwrap();
+        assert_eq!(
+            out,
+            Outcome::Done {
+                from: "k.,jdm".into(),
+                to: "любовь".into()
+            },
+            "{out:?}"
+        );
+        assert!(!keys.calls.contains(&"word".to_string()), "{:?}", keys.calls);
+    }
+
+    /// Расширение перескочило на строку выше: вставка через перевод строки переписала бы чужое,
+    /// поэтому встаём на этом исходе.
+    #[test]
+    fn smart_mode_refuses_to_paste_across_a_newline() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = None;
+        cb.words = vec![Some("прошлая строка\nk.,jdm".into())];
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, true).unwrap();
+        assert_eq!(
+            out,
+            Outcome::CrossedLine("прошлая строка\nk.,jdm".into()),
+            "{out:?}"
+        );
+        assert_eq!(
+            cb.text.as_deref(),
+            Some("прошлая строка\nk.,jdm"),
+            "возврат снимка — только на успешном пути; здесь мы ничего не записывали"
+        );
+        assert!(
+            !keys.calls.contains(&"paste".to_string()),
+            "{:?}",
+            keys.calls
+        );
     }
 }

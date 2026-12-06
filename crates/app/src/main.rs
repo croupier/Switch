@@ -848,7 +848,7 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
 
     journal.line(
         "listen: ожидание клавиш (в трее: левый клик — пауза/включить, правый — меню: одиночный \
-         хоткей, двойной хоткей, две галочки раскладки, Выход; в консоли ещё и Ctrl+C)",
+         хоткей, двойной хоткей, три галочки, Выход; в консоли ещё и Ctrl+C)",
     );
     let worker_journal = Arc::clone(journal);
     let worker_actions = Arc::clone(&actions);
@@ -860,6 +860,8 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     // перечитывание конфига у нас делается перезапуском процесса (см. `Signal::Reload`), поэтому
     // рабочий поток не может разойтись с движком.
     let worker_switch_layout = loaded.config.recode_switches_layout;
+    // Галочка трея «Умная замена» — по той же причине читается один раз при старте.
+    let worker_smart = loaded.config.smart_replace;
     let worker = thread::spawn(move || {
         while let Ok(task) = rx.recv() {
             match task {
@@ -875,6 +877,7 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
                         worker_hold,
                         worker_settle,
                         worker_switch_layout,
+                        worker_smart,
                     );
                 }
                 Task::Busy => worker_journal
@@ -952,6 +955,7 @@ fn deliver(
     hold_ms: u64,
     settle_ms: u64,
     switch_layout_after: bool,
+    smart: bool,
 ) {
     let keys = fire
         .keys
@@ -984,7 +988,7 @@ fn deliver(
     // минуту перекодировало слово. Для человека это выглядело как «двойное нажатие не работает»,
     // тем более что второе нажатие ещё и спрятано (`consume`). Теперь оба способа значат одно:
     // перекодировать выделение, а без него — последнее набранное слово.
-    match run_recode(journal, hold_ms, settle_ms, true) {
+    match run_recode(journal, hold_ms, settle_ms, true, smart) {
         Ok(outcome) => {
             journal.line(&format!("recode: {outcome}"));
             println!("перекодировка: {outcome}");
@@ -1110,6 +1114,7 @@ fn run_recode(
     hold_ms: u64,
     settle_ms: u64,
     word_fallback: bool,
+    smart: bool,
 ) -> Result<RecodeOutcome, String> {
     let Some(clipboard) = make_clipboard() else {
         return Err("буфер обмена на этой платформе ещё не подключён".into());
@@ -1128,6 +1133,7 @@ fn run_recode(
         &mut keys,
         Duration::from_millis(settle_ms),
         word_fallback,
+        smart,
     )
     .map_err(|err| err.to_string())
 }
@@ -1782,7 +1788,7 @@ qexSwitcher — переключатель раскладки по горячи�
 Esc до первого нажатия и Ctrl+C отменяют без записи в файл.
 
 Меню правого клика по иконке: «Назначить одиночный хоткей», «Назначить двойной хоткей», галочки
-«Менять раскладку по Caps» и «Менять раскладку при перекодировке», «Выход».
+«Менять раскладку по Caps», «Менять раскладку при перекодировке» и «Умная замена», «Выход».
 Пункты записи поднимают окно настройки `switch-ui.exe` (лежит рядом с switch.exe, окно одно) на
 нужной вкладке; там рекордер показывает каждую нажатую клавишу, а после сохранения сам сигналит
 слушателю — тот выходит и поднимается заново с новым конфигом. Нет `switch-ui.exe` — в журнале
@@ -1853,6 +1859,9 @@ f1-f24, num0-num9, space, enter, numenter, tab, esc, стрелки и проч�
   recode_switches_layout галочка трея «Менять раскладку при перекодировке»: выключена — перекодировка
                          подменяет только символы в буфере и не трогает системный переключатель
                          раскладок (по умолчанию true, как у Punto Switcher)
+  smart_replace          галочка трея «Умная замена»: без выделения выделение расширяется тапами до
+                         пробела (или до начала строки), а латиница правится только рядом с кириллицей,
+                         поэтому «моя k.,jdm» → «моя любовь» (по умолчанию true)
   action / double_action program + args + env, запускается по срабатыванию
 "
 }
