@@ -133,7 +133,8 @@ pub trait Hotkeys {
     /// раз и получить исходную раскладку, или сразу скопировать результат.
     ///
     /// `steps` считается ядром ([`caret_steps`]), способ нажатия — забота платформы: стрелка с
-    /// зажатым Shift, а не перетаскивание мышью, потому что мышь требует координат окна.
+    /// зажатым Shift, а не перетаскивание мышью, потому что мышь требует координат окна. Ядро
+    /// оставляет этот способ для многословного выделения: для одного слова достаточно [`Hotkeys::select_word`].
     fn select_back(&mut self, steps: usize) -> Result<(), BackendError>;
 }
 
@@ -153,6 +154,16 @@ pub fn caret_steps(text: &str) -> usize {
         steps += 1;
     }
     steps
+}
+
+/// Одно ли в тексте слово — то есть есть ли в нём хоть один пробел или перевод строки.
+///
+/// Нужен, чтобы выбрать способ возврата выделения: одно слово возвращаем одним нажатием «назад на
+/// слово», всё многословное — шагами стрелки. Знаки препинания считаем частью слова: они не мешают
+/// аккорду встать к началу выделения, а пробел мешает, потому что за ним редактор остановится
+/// раньше нужного места.
+pub fn is_single_word(text: &str) -> bool {
+    !text.is_empty() && !text.chars().any(char::is_whitespace)
 }
 
 /// Чем закончился конвейер. Каждый вариант — отдельная строка в журнале, потому что пользователю
@@ -295,10 +306,23 @@ pub fn recode_selection(
     // у выделения — первый символ.
     std::thread::sleep(settle);
 
-    // Вставка съедает выделение: каретка оказывается в её конце. Возвращаем выделение назад на
-    // столько позиций, занял вставленный текст, — иначе второй хоткей уже не переключает раскладку
-    // обратно, а ищет выделение там, где его нет.
-    keys.select_back(caret_steps(&recoded))?;
+    // Вставка съедает выделение: каретка оказывается в её конце. Возвращаем выделение — иначе
+    // второй хоткей уже не переключает раскладку обратно, а ищет выделение там, где его нет.
+    //
+    // Одно слово возвращаем ОДНИМ нажатием «назад на слово» — тем же аккордом, что и фолбэк выше.
+    // Посимвольные «стрелки» для него избыточны: каретка стоит сразу за вставленным словом, а перед
+    // ним по построению пробел или начало строки, значит граница слова совпадает с началом
+    // выделения. Главное — одно событие ввода вместо N: человек перестает видеть, как выделение
+    // расползается по букве.
+    //
+    // Платим за это точностью в редком случае: если исходное выделение было ЧАСТЬЮ слова, аккорд
+    // выделит его целиком, а не ровно скопированный кусок. Многословное выделение аккордом не
+    // восстановить вообще, поэтому для него остаются шаги стрелкой.
+    if word_fallback && is_single_word(&recoded) {
+        keys.select_word()?;
+    } else {
+        keys.select_back(caret_steps(&recoded))?;
+    }
 
     clipboard.restore()?;
 
@@ -311,7 +335,8 @@ pub fn recode_selection(
 #[cfg(test)]
 mod tests {
     use super::{
-        Backup, BufferKind, Clipboard, Hotkeys, Outcome, Peek, caret_steps, recode_selection,
+        Backup, BufferKind, Clipboard, Hotkeys, Outcome, Peek, caret_steps, is_single_word,
+        recode_selection,
     };
     use crate::input::BackendError;
     use std::time::Duration;
@@ -512,6 +537,50 @@ mod tests {
     }
 
     #[test]
+    fn one_word_comes_back_with_the_chord_and_many_words_with_arrows() {
+        // Возврат выделения после вставки: одно слово — аккорд «назад на слово» (одно событие
+        // ввода), многословное — шаги стрелкой, потому что аккорд встал бы на границу слова и
+        // недобрал бы или добрал лишнее.
+        let mut one = Fake::new(Some("старый буфер"));
+        one.after_copy = Some("ghbdtn".to_string());
+        let mut keys = Keys::new();
+        assert!(matches!(
+            recode_selection(&mut one, &mut keys, SETTLE, true).unwrap(),
+            Outcome::Done { .. }
+        ));
+        assert_eq!(
+            keys.calls,
+            vec!["copy".to_string(), "paste".to_string(), "word".to_string()]
+        );
+
+        let mut many = Fake::new(Some("старый буфер"));
+        many.after_copy = Some("ghbdtn yt".to_string());
+        let mut keys = Keys::new();
+        assert!(matches!(
+            recode_selection(&mut many, &mut keys, SETTLE, true).unwrap(),
+            Outcome::Done { .. }
+        ));
+        assert_eq!(
+            keys.calls,
+            vec![
+                "copy".to_string(),
+                "paste".to_string(),
+                // «привет нь» = 6 позиций + пробел + 2.
+                "select:9".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn is_single_word_only_about_whitespace() {
+        assert!(is_single_word("привет"));
+        assert!(is_single_word("привет,"));
+        assert!(!is_single_word(""));
+        assert!(!is_single_word("привет мир"));
+        assert!(!is_single_word("привет\nмир"));
+    }
+
+    #[test]
     fn html_alongside_text_is_not_a_reason_to_refuse() {
         // Реальный случай из журнала: браузер кладёт HTML Format вместе с текстом. Буфер полный —
         // значит worked, а не отказ.
@@ -679,9 +748,10 @@ mod tests {
                 "word".to_string(),
                 "copy".to_string(),
                 "paste".to_string(),
-                "select:6".to_string(),
+                "word".to_string(),
             ],
-            "второй Ctrl+C — уже после выделения слова"
+            "второй Ctrl+C — уже после выделения слова; выделение возвращаем тем же аккордом, \
+             потому что перекодировано одно слово"
         );
         // Второй peek — перенумерация базы сравнения между попытками, не лишний снимок.
         assert_eq!(
