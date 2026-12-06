@@ -140,7 +140,19 @@ fn main() -> ExitCode {
     let final_event = if CANCELLED.load(Ordering::SeqCst) {
         Event::Cancel
     } else {
-        record_ipc::from_recorded(&outcome)
+        match &outcome {
+            // «Хук не вызван ни разу» — это не «человек ничего не нажимал», а «нам не отдали
+            // клавиатуру». Разница видна только по счётчику вызовов процедуры хука, а он живёт
+            // здесь, в процессе-рекордере, поэтому уезжает в окно текстом внутри `timeout`.
+            Recorded::TimedOut if switch_win::hook::call_count() == 0 => {
+                let (exit, err, from, to) = switch_win::hook::pump_state();
+                Event::Timeout(Some(format!(
+                    "хук не вызван ни разу, цикл жил {} мс (выход {exit}, ошибка {err})",
+                    to.saturating_sub(from)
+                )))
+            }
+            other => record_ipc::from_recorded(other),
+        }
     };
     emit_final(&journal, &final_event);
     match outcome {
@@ -218,8 +230,21 @@ fn watchdog(journal: Arc<Journal>, limit_ms: u64) {
         return;
     }
     journal.line(&format!("rec: сторож: прошло {limit_ms} мс, снимаем хук"));
-    // Именно `timeout`, а не `cancel`: человек не отменял, нажатий не было.
-    shutdown(&journal, &Event::Timeout, "лимит ожидания");
+    // Именно `timeout`, а не `cancel`: человек не отменял, нажатий не было. Ноль вызовов процедуры
+    // хука добавляем в текст: «не нажимали» и «нам не отдали клавиатуру» надо различать глазами.
+    let blind = switch_win::hook::call_count() == 0;
+    shutdown(
+        &journal,
+        &Event::Timeout(Some(format!(
+            "нажатий не было за {limit_ms} мс{}",
+            if blind {
+                ", хук не вызван ни разу"
+            } else {
+                ""
+            }
+        ))),
+        "лимит ожидания",
+    );
 }
 
 /// Остановить слушателя и закончить процесс. Никогда не возвращается.

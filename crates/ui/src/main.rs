@@ -16,15 +16,23 @@
 //! новое, сохранить в своё поле (`hotkey` или `double_hotkey`) и предупредить слушателя сигналом
 //! перечитывания. Отличается только поле конфига и подсказка под индикатором.
 //!
-//! Почему клавиатуру слушает низкий хук, а не страница: вебвью получает события только когда
-//! окно в фокусе и не видит часть комбинаций (`Win+…`, кнопки, которые уже съел слушатель).
-//! `WH_KEYBOARD_LL` ставится этим процессом позже, чем у слушателя, а вызываются хуки в обратном
-//! порядке установки — значит окно съедает нажатия первым, и назначаемая комбинация не запускает
-//! действие. Пока запись не начата, хука нет вовсе: клавиши идут всем, как обычно.
+//! Почему комбинацию слушает не это окно: низкий хук клавиатуры (`WH_KEYBOARD_LL`), поставленный
+//! процессом на Tauri, не вызывается вообще, и пока он стоит — цепочка низких хуков не отдаёт
+//! события никому ниже. Замер 2026-12-06: инъекции проходят (`SendInput` rc=1), счётчик вызовов
+//! нашей процедуры хука 0 при 13 независимых снимках, а слушатель-наблюдатель ниже по цепи глух всё
+//! время, пока живо окно, и снова слышит клавиши после его убийства.
+//!
+//! Поэтому запись ведёт отдельный процесс без вебвью — `switch-record.exe` рядом с этим exe. Он
+//! ставит хук (хуки вызываются в обратном порядке установки, значит рекордер съедает нажатия раньше
+//! слушателя, и назначаемая комбинация не запускает перекодировку), пишет в свой `stdout` по строке
+//! протокола на событие, а из своего `stdin` читает команду отмены. Окно эти строки только читает и
+//! показывает. Пока запись не начата, процесса-рекордера нет вовсе: клавиши идут всем, как обычно.
 
+use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -32,7 +40,8 @@ use switch_core::config;
 use switch_core::engine::RuleKind;
 use switch_core::hotkey::Spec;
 use switch_core::journal::Journal;
-use switch_core::record::{self, Capture, Note};
+use switch_core::record;
+use switch_core::record_ipc::{self, Event};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Ключ запуска: какую вкладку открыть. Значения совпадают с идентификаторами вкладок в разметке,
@@ -215,7 +224,7 @@ fn read_state() -> Result<Snapshot, String> {
 /// Состояние записи в этом процессе.
 ///
 /// Два флага, а не одно состояние: `recording` защищает от второй одновременной подписки на
-/// клавиатуру (хук в процессе один), а `aborted` отличает «человек дописал комбинацию» от «мы
+/// клавиатуру (ребёнок поднимается один), а `aborted` отличает «человек дописал комбинацию» от «мы
 /// сами прервали запись» — во втором случае итог выбрасывается, даже если рекордер что-то успел
 /// набрать.
 #[derive(Default)]
@@ -225,10 +234,26 @@ struct Ui {
     /// Почему запись прервана — текст того же вызова, что поставил `aborted`. Страница обязана
     /// показать причину: «запись прервана» без неё означает и «вы сами нажали Стоп», и «окно
     /// ушло с переднего плана», и «сработало сохранение», а чинить нужно именно причину.
-    aborted_reason: std::sync::Mutex<Option<String>>,
+    aborted_reason: Mutex<Option<String>>,
+    /// Процесс-рекордер текущей записи. `None` — записи нет: ещё не начиналась или уже завершилась.
+    ///
+    /// Хранится именно здесь, а не только в нити читателя пайпа: отменить запись могут из другого
+    /// места (потеря фокуса, «Стоп», «Сохранить», «Закрыть»), и всем им нужен один и тот же способ
+    /// остановить ребёнка. `take()` из слота делает остановку одновладеющей — кто первый забрал,
+    /// тот и убивает, второй увидит `None` и ничего не сделает повторно.
+    recorder: Mutex<Option<Recorder>>,
     /// След окна настройки — см. [`open_journal`]. `None`, если файл не открылся: окно обязано
     /// работать и без журнала, человеку нечего пугать отказом записи в чужую папку.
     journal: Option<Arc<Journal>>,
+}
+
+/// Наш ребёнок, слушающий клавиатуру: процесс плюс незанятая читателем ручка его `stdin`.
+///
+/// `stdout` в слоте не живёт: его целиком забирает нить [`pump_child`], и держать его здесь значит
+/// спорить за пайп между двумя потоками ради пользы, которой нет — окно из пайпа только читает.
+struct Recorder {
+    child: Child,
+    stdin: ChildStdin,
 }
 
 /// Журнал окна: `switch-ui.log` рядом с исполняемым файлом — там же, где лежит `config.json`.
@@ -265,30 +290,21 @@ struct NoteMsg {
 }
 
 impl NoteMsg {
-    fn new(note: &Note, tab: &'static str) -> NoteMsg {
-        let mut msg = NoteMsg {
-            tab,
-            event: "",
-            key: None,
-            combo: None,
+    /// Промежуточное событие записи. `None` для строк, которые окну показывать нечего (`ready`), и
+    /// для финальных — у них своё сообщение, `DoneMsg`.
+    fn new(event: &Event, tab: &'static str) -> Option<NoteMsg> {
+        let (name, key) = match event {
+            Event::Key(label) => ("key", Some(label.clone())),
+            Event::Removed(label) => ("removed", Some(label.clone())),
+            Event::Capped => ("capped", None),
+            _ => return None,
         };
-        match note {
-            Note::Key(key) => {
-                msg.event = "key";
-                msg.key = Some(key.display());
-            }
-            Note::Removed(key) => {
-                msg.event = "removed";
-                msg.key = Some(key.display());
-            }
-            Note::Capped => msg.event = "capped",
-            Note::Finished(spec) => {
-                msg.event = "finished";
-                msg.combo = Some(spec.clone());
-            }
-            Note::Cancelled => msg.event = "cancelled",
-        }
-        msg
+        Some(NoteMsg {
+            tab,
+            event: name,
+            key,
+            combo: None,
+        })
     }
 }
 
@@ -304,56 +320,65 @@ struct DoneMsg {
 }
 
 impl DoneMsg {
-    fn new(
-        outcome: record::Recorded,
-        aborted: bool,
-        tab: &'static str,
-        reason: Option<String>,
-        calls: u64,
-    ) -> DoneMsg {
-        if aborted {
+    /// Финальная строка протокола → итог для страницы.
+    ///
+    /// Собственная причина прерывания всегда важнее того, что вернул рекордер: окно отменило запись
+    /// по потере фокуса, и «запись прервана: окно потеряло фокус» объясняет человеку случившееся, а
+    /// голодное «отменено» — нет.
+    fn from_event(event: &Event, ui: &Ui, tab: &'static str) -> DoneMsg {
+        let reason = ui.aborted_reason.lock().ok().and_then(|slot| slot.clone());
+        if ui.aborted.load(Ordering::SeqCst) || reason.is_some() {
             return DoneMsg {
                 tab,
                 outcome: "aborted",
                 combo: None,
-                // Причина из `cancel_recording`: без неё страница обязана была бы показывать
-                // одно слово на четыре разных случая.
-                error: reason,
+                error: reason.or_else(|| Some("запись прервана окном".to_string())),
             };
         }
-        match outcome {
-            record::Recorded::Done(spec) => DoneMsg {
+        match event {
+            Event::Done(spec) => DoneMsg {
                 tab,
                 outcome: "done",
-                combo: Some(spec),
+                combo: Some(spec.clone()),
                 error: None,
             },
-            record::Recorded::Cancelled => DoneMsg {
+            Event::Cancel => DoneMsg {
                 tab,
                 outcome: "cancelled",
                 combo: None,
                 error: None,
             },
-            record::Recorded::TimedOut => DoneMsg {
+            Event::Timeout(diag) => DoneMsg {
                 tab,
                 outcome: "timeout",
                 combo: None,
-                // Ноль вызовов хука за две минуты — это не «человек ничего не нажимал», а «нам не
-                // отдали клавиатуру». Без этой разницы оба случая выглядят одной строкой, и искать
-                // причину приходится вслепую.
-                error: (calls == 0).then(|| {
-                    "слушатель клавиатуры не получил ни одного нажатия — попробуйте записать ещё раз"
-                        .to_string()
-                }),
+                error: Some(
+                    diag.clone()
+                        .unwrap_or_else(|| "нажатий не было".to_string()),
+                ),
             },
-            record::Recorded::Failed(err) => DoneMsg {
+            Event::Error(text) => DoneMsg {
                 tab,
                 outcome: "failed",
                 combo: None,
-                error: Some(err),
+                error: Some(text.clone()),
+            },
+            other => DoneMsg {
+                tab,
+                outcome: "failed",
+                combo: None,
+                error: Some(format!("рекордер прислал не финальную строку: {other:?}")),
             },
         }
     }
+}
+
+/// Финальная ли строка протокола? После неё читать пайп больше не зачем — процесс выходит.
+fn is_final(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Done(_) | Event::Cancel | Event::Timeout(_) | Event::Error(_)
+    )
 }
 
 /// Ответ «можно ли вообще слушать клавиатуру из этого окна». Вне Windows окна настройки пока нет:
@@ -363,115 +388,264 @@ fn start_impl(_app: &AppHandle, _ui: &Ui, _tab: Tab) -> Result<(), String> {
     Err("окно настройки умеет слушать клавиатуру пока только в Windows".to_string())
 }
 
-/// Запуск записи: отдельная нить, потому что `record::record` блокируется до конца записи, а
-/// поток Tauri должен продолжать обслуживать окно.
+/// Сколько миллисекунд ребёнку держать перехват, если человек ничего не нажал.
+///
+/// Рекордер спрашивает себя сам, но значение выбирает окно: у него есть «Записать»/«Стоп» и оно же
+/// отвечает за то, что клавиатура вернулась systemе. 30 с — запас на раздумья, и одновременно
+/// потолок, после которого никто не обязан сидеть без ввода.
+#[cfg(windows)]
+const RECORDER_LIMIT_MS: u64 = 30_000;
+
+/// Имя процесса-рекордера — рядом с этим exe (там же лежат `config.json` и `switch-ui.log`).
+#[cfg(windows)]
+const RECORDER_EXE: &str = "switch-record.exe";
+
+/// Запуск записи: поднимаем `switch-record.exe` и читаем его `stdout` в отдельной нити.
+///
+/// Нить нужна, потому что чтение пайпа блокируется до конца записи, а поток Tauri должен
+/// продолжать обслуживать окно.
 #[cfg(windows)]
 fn start_impl(app: &AppHandle, ui: &Ui, tab: Tab) -> Result<(), String> {
     // `swap` вместо проверки: два клика подряд могут прийти из разных потоков вебвью, и «проверил
-    // потом поставил» пропустило бы второй хук. Второй — ошибка, хук в процессе один.
+    // потом поставил» подняло бы второго рекордера — а двое с `Consume` значит чья-то комбинация
+    // ушла не туда.
     if ui.recording.swap(true, Ordering::SeqCst) {
-        say(ui, "ui: record: уже идёт — второй хук не ставим");
+        say(ui, "ui: record: уже идёт — второго рекордера не поднимаем");
         return Err("запись уже идёт".to_string());
     }
     ui.aborted.store(false, Ordering::SeqCst);
     if let Ok(mut slot) = ui.aborted_reason.lock() {
         *slot = None;
     }
+    let label = tab.as_str();
+
+    let mut child = match spawn_recorder(ui) {
+        Ok(child) => child,
+        Err(err) => {
+            // Без процесса записи смысл кнопки «Записать» теряется, и сказать это надо сразу:
+            // иначе человек жмёт, ничего не происходит, а вина лежит на «запись прервана».
+            ui.recording.store(false, Ordering::SeqCst);
+            say(ui, &format!("ui: record: {err}"));
+            return Err(err);
+        }
+    };
+    // Обе ручки забираем до того, как положить процесс в слот: нить читателя владеет `stdout`, а
+    // слот — процессом и `stdin`.
+    let Some(stdin) = child.stdin.take() else {
+        ui.recording.store(false, Ordering::SeqCst);
+        let _ = child.kill();
+        return Err("рекордер запустился, но его stdin не стал пайпом".to_string());
+    };
+    let Some(stdout) = child.stdout.take() else {
+        ui.recording.store(false, Ordering::SeqCst);
+        let _ = child.kill();
+        return Err("рекордер запустился, но его stdout не стал пайпом".to_string());
+    };
+    let pid = child.id();
+    if let Ok(mut slot) = ui.recorder.lock() {
+        *slot = Some(Recorder { child, stdin });
+    }
+    say(
+        ui,
+        &format!("ui: record: рекордер pid {pid} поднят (вкладка {label})"),
+    );
 
     let handle = app.clone();
-    let label = tab.as_str();
-    std::thread::spawn(move || {
-        let ui = handle.state::<Ui>();
-        let journal = ui.journal.clone();
-        // Логируем и шлём событием из одного места: иначе расхождение между журналом и кадром
-        // пришлось бы искать вслепую.
-        let say = |msg: String| {
-            if let Some(journal) = &journal {
-                journal.line(&msg);
-            }
-        };
-        // Идентификатор потока в первой же строке: из журнала должно быть видно, что хук ставит и
-        // крутит цикл именно этот поток, а сигнал остановки уходит туда же.
-        say(format!(
-            "ui: record: поток {} слушает клавиши (вкладка {label})",
-            switch_win::hook::current_thread_id()
-        ));
-        let mut backend = switch_win::hook::KeyboardHook::new();
-        // Счётчик вызовов хук-процедуры — единственный способ отличить «событий не было» от
-        // «события были, но до рекордера не дошли». Без него оба случая выглядят как пустой журнал.
-        let calls_before = switch_win::hook::call_count();
-        // `Capture::Consume`: нажатия записи не должны дойти ни до приложений (человек жмёт
-        // Ctrl+Shift не для того, чтобы печатать), ни до слушателя (иначе назначаемая комбинация в
-        // тот же момент запустила бы перекодировку).
-        let outcome = record::record(&mut backend, stop_hook, Capture::Consume, &mut |note| {
-            say(note_line(&note));
-            let _ = handle.emit(EVENT_NOTE, NoteMsg::new(&note, label));
-        });
-        let aborted = ui.aborted.load(Ordering::SeqCst);
-        let calls = switch_win::hook::call_count().saturating_sub(calls_before);
-        // «Хук вызван 0 раз» сам по себе не отвечает на вопрос, почему: цикл сообщений мог умереть
-        // сразу, а мог молча отработать весь таймаут. Границы его жизни это разделяют.
-        let (exit, err, from, to) = switch_win::hook::pump_state();
-        let why = match exit {
-            0 => "цикл не завершался",
-            1 => "WM_QUIT",
-            2 => "ошибка GetMessageW",
-            3 => "хук не установлен",
-            _ => "неизвестно",
-        };
-        say(format!(
-            "ui: record: итог {outcome:?} (aborted={aborted}), хук вызван {calls} раз, цикл жил {} мс, выход: {why}{}",
-            to.saturating_sub(from),
-            if err == 0 {
-                String::new()
-            } else {
-                format!(", GetLastError {err}")
-            }
-        ));
-        // Флаг снимаем до события: страница по «record-done» может сразу начать новую запись.
-        ui.recording.store(false, Ordering::SeqCst);
-        let reason = ui.aborted_reason.lock().ok().and_then(|slot| slot.clone());
-        if let Some(reason) = &reason {
-            say(format!("ui: record: причина прерывания: {reason}"));
-        }
-        let _ = handle.emit(
-            EVENT_DONE,
-            DoneMsg::new(outcome, aborted, label, reason, calls),
-        );
-    });
+    std::thread::spawn(move || pump_child(&handle, label, stdout));
     Ok(())
 }
 
-/// Строка журнала про событие записи: по ней видно, какие клавиши реально дошли до хука, и где
-/// набор свернули.
-fn note_line(note: &Note) -> String {
-    match note {
-        Note::Key(key) => format!("ui: record: +{}", key.display()),
-        Note::Removed(key) => format!("ui: record: -{} (Backspace)", key.display()),
-        Note::Capped => "ui: record: лимит клавиш, лишние игнорируем".to_string(),
-        Note::Finished(spec) => format!("ui: record: набрано {spec}"),
-        Note::Cancelled => "ui: record: отмена (Esc или Backspace на пустом)".to_string(),
+/// Поднять процесс-рекордер с пайпами на `stdin`/`stdout`.
+///
+/// `stderr` в `null`: у рекордера там только зеркало журнала на ручном запуске из консоли, и
+/// смешивать его с потоком протокола незачем.
+#[cfg(windows)]
+fn spawn_recorder(ui: &Ui) -> Result<Child, String> {
+    let exe = std::env::current_exe().map_err(|err| format!("окно не знает путь к себе: {err}"))?;
+    let path = exe
+        .parent()
+        .ok_or("не удалось найти папку рядом с switch-ui.exe")?
+        .join(RECORDER_EXE);
+    if !path.exists() {
+        return Err(format!(
+            "нет процесса записи: {}\nположите switch-record.exe рядом со switch-ui.exe",
+            path.display()
+        ));
+    }
+    say(
+        ui,
+        &format!(
+            "ui: record: поднимаю {} (лимит {RECORDER_LIMIT_MS} мс)",
+            path.display()
+        ),
+    );
+    Command::new(&path)
+        .arg("--limit")
+        .arg(RECORDER_LIMIT_MS.to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("рекордер не запустился: {err}"))
+}
+
+/// Строка журнала про событие из пайпа: по ней видно, какие клавиши реально дошли до хука
+/// рекордера, и где набор свернули.
+fn event_line(event: &Event) -> String {
+    match event {
+        Event::Ready { pid } => format!("ui: record: рекордер слушает (pid {pid})"),
+        Event::Key(label) => format!("ui: record: +{label}"),
+        Event::Removed(label) => format!("ui: record: -{label} (Backspace)"),
+        Event::Capped => "ui: record: лимит клавиш, лишние игнорируем".to_string(),
+        Event::Done(spec) => format!("ui: record: набрано {spec}"),
+        Event::Cancel => "ui: record: отмена (Esc или Backspace на пустом)".to_string(),
+        Event::Timeout(diag) => format!(
+            "ui: record: нажатий не было{}",
+            diag.as_ref().map(|t| format!(": {t}")).unwrap_or_default()
+        ),
+        Event::Error(text) => format!("ui: record: ошибка рекордера: {text}"),
     }
 }
 
-/// Снять хук с потока, который его поставил. `fn()` без аргументов — то, что ждёт
-/// `switch_core::record::record` в параметре `stop`.
+/// Читать `stdout` рекордера до конца и превращать строки протокола в события страницы.
+///
+/// Отдельная нить, потому что чтение блокируется: `read_line` спит до следующей строки, а их может
+/// не быть несколько секунд (человек думает над комбинацией).
 #[cfg(windows)]
-fn stop_hook() {
-    switch_win::hook::quit();
+fn pump_child(app: &AppHandle, label: &'static str, stdout: ChildStdout) {
+    let ui = app.state::<Ui>();
+    let mut reader = std::io::BufReader::new(stdout);
+    let mut final_event: Option<Event> = None;
+    // Буфер на один вызов: `read_line` дописывает в существующую строку, и новый `String` на каждую
+    // строку протокола был бы лишней аллокацией в цикле.
+    let mut line = String::new();
+    loop {
+        line.clear();
+        match reader.read_line(&mut line) {
+            // EOF: рекордер закрыл пайп, то есть умер или сам завершился.
+            Ok(0) => break,
+            Ok(_) => {
+                let raw = line.trim_end_matches(['\r', '\n']);
+                match Event::decode(raw) {
+                    None => say(&ui, &format!("ui: record: строка не из протокола: {raw:?}")),
+                    Some(event) => {
+                        say(&ui, &event_line(&event));
+                        if is_final(&event) {
+                            final_event = Some(event);
+                            break;
+                        }
+                        if let Some(msg) = NoteMsg::new(&event, label) {
+                            let _ = app.emit(EVENT_NOTE, msg);
+                        }
+                    }
+                }
+            }
+            // Ошибка чтения — это обрыв пайпа (или убийство ребёнка снаружи), а не «человек молчит».
+            Err(err) => {
+                say(&ui, &format!("ui: record: чтение пайпа оборвалось: {err}"));
+                break;
+            }
+        }
+    }
+    reap(&ui);
+    // Флаг снимаем до события: страница по «record-done» может сразу начать новую запись.
+    ui.recording.store(false, Ordering::SeqCst);
+    let done = match final_event {
+        Some(event) => DoneMsg::from_event(&event, &ui, label),
+        None => DoneMsg {
+            tab: label,
+            outcome: "failed",
+            combo: None,
+            // Рекордер закрыл пайп, ничего не сообщив: без этой строки окно осталось бы с
+            // горящим индикатором и без объяснения.
+            error: Some(
+                ui.aborted_reason
+                    .lock()
+                    .ok()
+                    .and_then(|slot| slot.clone())
+                    .map(|reason| format!("рекордер закрыт без итога ({reason})"))
+                    .unwrap_or_else(|| {
+                        "рекордер закрылся без итога — смотрите switch-record.log рядом с окном"
+                            .to_string()
+                    }),
+            ),
+        },
+    };
+    let _ = app.emit(EVENT_DONE, done);
 }
 
+/// Забрать процесс рекордера из слота и дождаться его выхода.
 #[cfg(windows)]
-fn hook_is_up() -> bool {
-    switch_win::hook::is_listening()
+fn reap(ui: &Ui) {
+    let Some(mut recorder) = take_recorder(ui) else {
+        // Слот уже забрал тот, кто отменял запись, — он и дожидается процесс.
+        return;
+    };
+    for _ in 0..50 {
+        match recorder.child.try_wait() {
+            Ok(Some(status)) => {
+                say(ui, &format!("ui: record: рекордер завершился: {status}"));
+                return;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(err) => {
+                say(
+                    ui,
+                    &format!("ui: record: не удалось дождаться рекордера: {err}"),
+                );
+                return;
+            }
+        }
+    }
+    say(
+        ui,
+        "ui: record: рекордер жив спустя 1 с после закрытия пайпа — убиваем",
+    );
+    let _ = recorder.child.kill();
+    let _ = recorder.child.wait();
 }
 
-#[cfg(not(windows))]
-fn stop_hook() {}
+/// Остановить запись, инициированную окном, и не оставить перехвата клавиатуры после себя.
+///
+/// Порядок вежливый и затем жёсткий, и оба шага обязательны: строка `cancel` плюс закрытый `stdin`
+/// дают рекордеру самому снять хук и написать итог (это нормально ~4 мс), а `kill` — гарантия на
+/// случай, если процесс завис. Пока ребёнок жив, жив и его низкий хук, то есть у человека нет
+/// клавиатуры; полагаться на то, что он «сам когда-нибудь выйдет», нельзя.
+#[cfg(windows)]
+fn stop_recorder(ui: &Ui) {
+    let Some(mut recorder) = take_recorder(ui) else {
+        say(
+            ui,
+            "ui: record: рекордера в слоте уже нет — останавливать нечего",
+        );
+        return;
+    };
+    let _ = writeln!(recorder.stdin, "{}", record_ipc::CMD_CANCEL);
+    let _ = recorder.stdin.flush();
+    // Закрытие пайпа — вторая половина того же сигнала: если команда не прочитана (поток разорван),
+    // рекордер увидит `EOF` и выйдет сам.
+    drop(recorder.stdin);
+    for _ in 0..25 {
+        if matches!(recorder.child.try_wait(), Ok(Some(_))) {
+            say(ui, "ui: record: рекордер вышел по отмене");
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    say(
+        ui,
+        "ui: record: рекордер не вышел за 500 мс — убиваем процесс",
+    );
+    let _ = recorder.child.kill();
+    let _ = recorder.child.wait();
+}
 
-#[cfg(not(windows))]
-fn hook_is_up() -> bool {
-    false
+/// Забрать слот рекордера, отдав `None`, если записи нет.
+///
+/// Замок может быть и отравлен (нит reader паникует с ним в руках) — это не повод оставлять процесс
+/// без хозяина: считаем, что слота нет, и дальше решает сторож самого рекордера.
+fn take_recorder(ui: &Ui) -> Option<Recorder> {
+    ui.recorder.lock().ok().and_then(|mut slot| slot.take())
 }
 
 /// Наше ли окно сейчас под передним планом и что там вообще — `(наше, описание)`.
@@ -500,37 +674,33 @@ fn foreground(_window: &tauri::Window) -> (bool, String) {
     (true, "не-Windows: запись не ведётся".to_string())
 }
 
-/// Прервать запись: итог будет выброшен, хук снят.
+/// Прервать запись: итог будет выброшен, рекордер остановлен.
 ///
-/// Повтор нужен из-за гонки при старте: `HOOK_THREAD` выставляется сразу после `SetWindowsHookExW`,
-/// а очередь сообщений потока появляется только с первым `GetMessageW`. Попадание в паузу значит,
-/// что единственный сигнал остановки потерян и клавиатура останется перехваченной.
+/// Занимается этим [`stop_recorder`] — то есть процесс ребёнка, а не наш поток: хук держит он, и
+/// только выход процесса снимает перехват гарантированно.
 ///
 /// `reason` пишется в журнал: «запись прервана» для человека означает одно и то же, а причины
 /// бывают разные, и чинить надо причину.
 fn cancel_recording(app: &AppHandle, reason: &str) {
-    // Флаги ставим внутри блока: `State` — только одалживание данных Tauri, и нам важно отпустить
-    // его до сна в цикле повторов.
-    {
-        let ui = app.state::<Ui>();
-        if !ui.recording.load(Ordering::SeqCst) {
-            return;
-        }
-        say(&ui, &format!("ui: record: прерываем ({reason})"));
-        ui.aborted.store(true, Ordering::SeqCst);
-        if let Ok(mut slot) = ui.aborted_reason.lock() {
-            *slot = Some(reason.to_string());
-        }
+    let ui = app.state::<Ui>();
+    // Занятость смотрим и по флагу, и по слоту. По одному флагу нельзя: `save` снимает его сам,
+    // прежде чем позвать отмену, и тогда окно отпустила бы ребёнка с живым хуком.
+    let busy = ui.recording.load(Ordering::SeqCst)
+        || ui
+            .recorder
+            .lock()
+            .map(|slot| slot.is_some())
+            .unwrap_or(false);
+    if !busy {
+        return;
     }
-    // Поток хука обычно просыпается с первого сигнала; 200 мс — потолок, после которого остаётся
-    // положиться на общий таймаут рекордера.
-    for _ in 0..10 {
-        stop_hook();
-        if !hook_is_up() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
+    say(&ui, &format!("ui: record: прерываем ({reason})"));
+    ui.aborted.store(true, Ordering::SeqCst);
+    if let Ok(mut slot) = ui.aborted_reason.lock() {
+        *slot = Some(reason.to_string());
     }
+    #[cfg(windows)]
+    stop_recorder(&ui);
 }
 
 /// Начать запись комбинации для вкладки `kind`.

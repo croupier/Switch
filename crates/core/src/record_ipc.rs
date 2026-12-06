@@ -39,8 +39,10 @@ pub enum Event {
     Done(String),
     /// Отмена (Esc, Backspace на пустом или команда окна).
     Cancel,
-    /// Ни одной клавиши за отведённое время.
-    Timeout,
+    /// Ни одной клавиши за отведённое время. В данных — диагностика рекордера, если он успел её
+    /// собрать: «нажатий не было» и «нам не отдали клавиатуру» для человека выглядят одинаково, и
+    /// различает их именно счётчик вызовов процедуры хука.
+    Timeout(Option<String>),
     /// Ошибка слушателя: хук не встал, поток упал. Текст — что именно сказала ОС.
     Error(String),
 }
@@ -55,7 +57,8 @@ impl Event {
             Event::Capped => "capped".to_string(),
             Event::Done(spec) => format!("done\t{spec}"),
             Event::Cancel => "cancel".to_string(),
-            Event::Timeout => "timeout".to_string(),
+            Event::Timeout(None) => "timeout".to_string(),
+            Event::Timeout(Some(text)) => format!("timeout\t{text}"),
             Event::Error(text) => format!("error\t{text}"),
         }
     }
@@ -83,7 +86,7 @@ impl Event {
             "capped" => Some(Event::Capped),
             "done" if !data.is_empty() => Some(Event::Done(data.to_string())),
             "cancel" => Some(Event::Cancel),
-            "timeout" => Some(Event::Timeout),
+            "timeout" => Some(Event::Timeout((!data.is_empty()).then(|| data.to_string()))),
             "error" => Some(Event::Error(data.to_string())),
             _ => None,
         }
@@ -113,7 +116,7 @@ pub fn from_recorded(recorded: &Recorded) -> Event {
     match recorded {
         Recorded::Done(spec) => Event::Done(spec.clone()),
         Recorded::Cancelled => Event::Cancel,
-        Recorded::TimedOut => Event::Timeout,
+        Recorded::TimedOut => Event::Timeout(None),
         Recorded::Failed(err) => Event::Error(err.clone()),
     }
 }
@@ -135,7 +138,8 @@ mod tests {
             Event::Capped,
             Event::Done("LShift+RShift".to_string()),
             Event::Cancel,
-            Event::Timeout,
+            Event::Timeout(None),
+            Event::Timeout(Some("хук не вызван ни разу".to_string())),
             Event::Error("SetWindowsHookExW(WH_KEYBOARD_LL) отказался".to_string()),
         ];
         for event in events {
@@ -198,7 +202,7 @@ mod tests {
             from_recorded(&Recorded::Done("LShift".to_string())),
             Event::Done("LShift".to_string())
         );
-        assert_eq!(from_recorded(&Recorded::TimedOut), Event::Timeout);
+        assert_eq!(from_recorded(&Recorded::TimedOut), Event::Timeout(None));
         assert_eq!(
             from_recorded(&Recorded::Failed("нет хука".to_string())),
             Event::Error("нет хука".to_string())
