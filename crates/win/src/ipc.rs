@@ -111,9 +111,26 @@ static IDS: Mutex<Option<[(u32, Signal); ALL.len()]>> = Mutex::new(None);
 /// Нить приёмника: по ней [`shutdown`] стучится в цикл сообщений, когда процесс решает выйти.
 static WORKER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
-/// Идентификатор потока с циклом сообщений. `PostQuitMessage` работает только «из себя», а нас
-/// просят выйти из другого потока, поэтому нужен именно id (тот же приём, что в `hook::quit`).
-static THREAD_ID: Mutex<Option<u32>> = Mutex::new(None);
+/// Состояние приёмника: id потока, который качает очередь сообщений, и просьба выйти, если она
+/// пришла раньше.
+///
+/// `PostQuitMessage` работает только «из себя», а нас просят выйти из другого потока, поэтому нужен
+/// именно id (тот же приём, что в `hook::quit`). Флаг `quit` — для просьбы «до окна»: между
+/// `CreateWindowExW` и первым `GetMessageW` очереди сообщений у потока ещё нет, `PostThreadMessageW`
+/// уходит в пустоту, а `join()` ждёт поток, который никогда не сядет в цикл.
+///
+/// Оба поля лежат под одним замком нарочно: выбор «стучать в id или выставить флаг» и выбор «сесть
+/// в цикл или разойтись» должны исключать друг друга. Иначе возможен перекос, при котором уходящий
+/// не застал id, а приёмник не застал флаг, — и процесс зависает в `shutdown` вместо выхода.
+struct Receiver {
+    thread_id: Option<u32>,
+    quit: bool,
+}
+
+static RECEIVER: Mutex<Receiver> = Mutex::new(Receiver {
+    thread_id: None,
+    quit: false,
+});
 
 /// Запустить приёмник сигналов. Вызывать один раз на процесс: окно с таким классом в системе
 /// должно быть одно, иначе отправитель будет слать сообщения в первое попавшееся.
@@ -141,7 +158,17 @@ pub fn spawn(on_signal: impl Fn(Signal, u32) + Send + Sync + 'static) {
 /// выходом процесса: пока окно живо, `FindWindowExW` в другой копии находит именно его, и сигнал
 /// уходит в умирающий процесс.
 pub fn shutdown() {
-    if let Some(id) = THREAD_ID.lock().expect("thread id lock poisoned").take() {
+    let id = {
+        let mut state = RECEIVER.lock().expect("receiver lock poisoned");
+        match state.thread_id.take() {
+            Some(id) => Some(id),
+            None => {
+                state.quit = true;
+                None
+            }
+        }
+    };
+    if let Some(id) = id {
         // SAFETY: PostThreadMessageW только кладёт сообщение в очередь нашего потока.
         unsafe {
             let _ = PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0));
@@ -154,13 +181,19 @@ pub fn shutdown() {
     *HANDLER.lock().expect("handler lock poisoned") = None;
 }
 
+/// Снять таблицы приёмника. Нужен на ранних выходах [`run`], когда окна так и не стало: мёртвые
+/// пары «id → сигнал» в статике выглядели бы как живой приёмник для любого, кто успеет их прочесть.
+fn clear_ids() {
+    *IDS.lock().expect("ids lock poisoned") = None;
+}
+
 /// Поставить окно и крутить его цикл сообщений, пока поток не попросят закрыть.
 fn run() {
     let ids: [(u32, Signal); ALL.len()] = ALL.map(|signal| (signal.message_id(), signal));
     *IDS.lock().expect("ids lock poisoned") = Some(ids);
-    *THREAD_ID.lock().expect("thread id lock poisoned") = Some(unsafe { GetCurrentThreadId() });
 
     let Ok(module) = (unsafe { GetModuleHandleW(None) }) else {
+        clear_ids();
         return;
     };
     let wide: Vec<u16> = CLASS.encode_utf16().chain(std::iter::once(0)).collect();
@@ -175,6 +208,7 @@ fn run() {
     if unsafe { RegisterClassW(&class) } == 0
         && unsafe { GetLastError() } != ERROR_CLASS_ALREADY_EXISTS
     {
+        clear_ids();
         return;
     }
 
@@ -196,8 +230,29 @@ fn run() {
             None,
         )
     }) else {
+        clear_ids();
         return;
     };
+
+    // Id потока публикуем только здесь: с этого момента очередь сообщений у потока реально есть,
+    // и `shutdown` стучится в неё не впустую. Публикация выше оставляла его заполненным, если
+    // отказал GetModuleHandleW, RegisterClassW или CreateWindowExW: shutdown() постил WM_QUIT в
+    // несуществующую очередь, а потом ждал `join()` потока, который никогда не запускал цикл —
+    // перезапуск по Reload вместо выхода вешал весь процесс.
+    {
+        let mut state = RECEIVER.lock().expect("receiver lock poisoned");
+        if state.quit {
+            // Попросили выйти, пока мы только поднимали окно: снимаем его и выходим, не садясь в
+            // цикл — иначе нас некому остановить.
+            drop(state);
+            unsafe {
+                let _ = DestroyWindow(hwnd);
+            }
+            clear_ids();
+            return;
+        }
+        state.thread_id = Some(unsafe { GetCurrentThreadId() });
+    }
 
     let mut msg = MSG::default();
     // Возврат <= 0 — WM_QUIT: его постит себе же поток в обработчике WM_DESTROY, а из другого
@@ -209,7 +264,7 @@ fn run() {
             DispatchMessageW(&msg);
         }
     }
-    *THREAD_ID.lock().expect("thread id lock poisoned") = None;
+    RECEIVER.lock().expect("receiver lock poisoned").thread_id = None;
     unsafe {
         let _ = DestroyWindow(hwnd);
     }
