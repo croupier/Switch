@@ -212,6 +212,28 @@ fn has_word_gap(text: &str) -> bool {
     text.chars().any(char::is_whitespace)
 }
 
+/// Границы `[начало, конец)` последнего слова в набранном. Хвостовые пробелы в слово не входят:
+/// иначе перекодировка получила бы пустой кусок и молча ничего не сделала бы. `None` — текст
+/// состоит из одних пробелов.
+fn last_token(text: &str) -> Option<(usize, usize)> {
+    let mut done: Option<(usize, usize)> = None;
+    let mut start: Option<usize> = None;
+    for (i, ch) in text.char_indices() {
+        if ch.is_whitespace() {
+            // Присваиваем только когда слово реально закрылось: второй пробел подряд обнулил бы
+            // уже найденное слово, и «a  » осталось бы без токена.
+            if let Some(s) = start.take() {
+                done = Some((s, i));
+            }
+        } else if start.is_none() {
+            start = Some(i);
+        }
+    }
+    // Незакрытый токен на момент конца строки и есть последний: проверять его ПЕРВЫМ, иначе `or`
+    // вернёт `done` — слово, которое закончилось на первом пробеле слева.
+    start.map(|s| (s, text.len())).or(done)
+}
+
 /// Полная схема: снимок → Ctrl+C → дождаться изменения → перекодировать → положить текст →
 /// Ctrl+V → подождать `settle` → вернуть снимок.
 ///
@@ -239,6 +261,9 @@ fn has_word_gap(text: &str) -> bool {
 ///    берётся целиком за 4 тапа, а не одним словом.
 /// 2. Перекодировывает [`recode_smart`] вместо [`recode`]: латинские куски правятся только рядом с
 ///    кириллицей, поэтому уже набранное правильно слово «моя» не превращается в «любя».
+/// 3. Если расширение всё-таки захватило соседнее слева слово, переписывается только ПОСЛЕДНЕЕ
+///    слово, остальное возвращается в точности как скопировано. Пробел слева означает, что человек
+///    набрал предыдущее слово раньше и сам решит, нужно ли его править.
 ///
 /// Выделение самого человека расширять нельзя — человек выделил ровно то, что просил, и лишние
 /// тапы переписали бы соседние слова.
@@ -312,10 +337,22 @@ pub fn recode_selection(
         return Ok(Outcome::CrossedLine(copied));
     }
 
-    let recoded = if smart {
-        recode_smart(&copied)
-    } else {
-        recode(&copied)
+    let recoded = match (smart, taps > 0) {
+        // Наши тапы пересекли границу слова: по ТЗ делим набранное по пробелу и переписываем
+        // только последнее слово, всё слева остаётся байт в байт. Иначе двухсловную латиницу
+        // («dsvsvs sdfsf») `recode_smart` считал бы однородной и пускал в обычный `recode` —
+        // слились бы оба слова.
+        (true, true) => match last_token(&copied) {
+            Some((start, end)) => {
+                let mut out = String::from(&copied[..start]);
+                out.push_str(&recode_smart(&copied[start..end]));
+                out.push_str(&copied[end..]);
+                out
+            }
+            None => copied.clone(),
+        },
+        (true, false) => recode_smart(&copied),
+        (false, _) => recode(&copied),
     };
     if recoded == copied {
         return Ok(Outcome::NothingToRecode(copied));
@@ -338,7 +375,7 @@ pub fn recode_selection(
 
 #[cfg(test)]
 mod tests {
-    use super::{Backup, BufferKind, Clipboard, Hotkeys, Outcome, Peek, recode_selection};
+    use super::{Backup, BufferKind, Clipboard, Hotkeys, Outcome, Peek, last_token, recode_selection};
     use crate::input::BackendError;
     use std::time::Duration;
 
@@ -928,6 +965,102 @@ mod tests {
             "{out:?}"
         );
         assert!(!keys.calls.contains(&"word".to_string()), "{:?}", keys.calls);
+    }
+
+    /// Оба слова набраны латиницей: `recode_smart` считает текст однородным и совпадает с обычным
+    /// `recode`, поэтому без правила «не трогаем первое» слились бы оба слова. Здесь важно, что
+    /// слева от пробела остаётся ровно то, что человек набрал сам.
+    #[test]
+    fn smart_mode_recodes_only_the_last_word_when_both_are_latin() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = None;
+        cb.words = vec![Some("kjrfkmyj".into()), Some("ghbdtn kjrfkmyj".into())];
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, true).unwrap();
+        assert_eq!(
+            out,
+            Outcome::Done {
+                from: "ghbdtn kjrfkmyj".into(),
+                to: "ghbdtn локально".into()
+            },
+            "{out:?}"
+        );
+    }
+
+    /// Слово на пустой строке: пробела нет вовсе, тапы упираются в начало строки. В перекодировку
+    /// уходит оно целиком — правило «последнее слово» не должно съедать одиночный набор.
+    #[test]
+    fn smart_mode_recodes_a_single_word_when_the_line_starts_with_it() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = None;
+        cb.words = vec![
+            Some("jdm".into()),
+            Some(".jdm".into()),
+            Some("k.,jdm".into()),
+            None,
+        ];
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, true).unwrap();
+        assert_eq!(
+            out,
+            Outcome::Done {
+                from: "k.,jdm".into(),
+                to: "любовь".into()
+            },
+            "{out:?}"
+        );
+    }
+
+    /// Выделение самого человека — объём работы, который он выбрал сам: здесь перекодировка идёт
+    /// по всему выделенному, без «только последнее слово».
+    #[test]
+    fn smart_mode_recodes_the_whole_user_selection() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = Some("ghbdtn kjrfkmyj".into());
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, true).unwrap();
+        assert_eq!(
+            out,
+            Outcome::Done {
+                from: "ghbdtn kjrfkmyj".into(),
+                to: "привет локально".into()
+            },
+            "{out:?}"
+        );
+        assert!(!keys.calls.contains(&"word".to_string()), "{:?}", keys.calls);
+    }
+
+    /// В набранном только пробелы — перекодировать нечего, и вставка не должна случиться.
+    #[test]
+    fn smart_mode_skips_text_without_a_single_letter() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = None;
+        cb.words = vec![Some("   ".into())];
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, true).unwrap();
+        assert_eq!(out, Outcome::NothingToRecode("   ".into()), "{out:?}");
+        assert!(
+            !keys.calls.contains(&"paste".to_string()),
+            "{:?}",
+            keys.calls
+        );
+    }
+
+    /// Границы последнего слова: хвостовые пробелы в слово не входят, ведущие — тоже.
+    #[test]
+    fn last_token_skips_surrounding_spaces() {
+        assert_eq!(last_token("моя k.,jdm"), Some((7, 13)));
+        assert_eq!(last_token("k.,jdm "), Some((0, 6)));
+        assert_eq!(last_token("  k.,jdm"), Some((2, 8)));
+        assert_eq!(last_token("k.,jdm"), Some((0, 6)));
+        assert_eq!(last_token("   "), None);
+        assert_eq!(last_token("a  "), Some((0, 1)));
+        assert_eq!(last_token("a  b"), Some((3, 4)));
+        assert_eq!(last_token("моя  любовь"), Some((8, 20)));
     }
 
     /// Расширение перескочило на строку выше: вставка через перевод строки переписала бы чужое,
