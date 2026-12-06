@@ -130,6 +130,57 @@ pub fn recode(text: &str) -> String {
         .collect()
 }
 
+/// Умная замена: в тексте, где смешались кириллица и латиница, перекодируем только те слова,
+/// которые состоят из символов «чужой» раскладки.
+///
+/// Нужна затем, что [`recode`] работает посимвольно и в обе стороны: на «моя k.,jdm» он превратил
+/// бы уже правильное «моя» в «bdf» и вернул бы текст хуже исходного. Здесь направление выбирается
+/// один раз на весь вызов — если в строке есть и кириллица, и латиница, чиним латиницу (человек
+/// бил по русским клавишам с английской раскладкой), а кириллические слова не трогаем.
+///
+/// Однонаправленность — осознанная граница: смешанный текст в сторону RU→EN («Ivan мир hello») не
+/// обслуживается, потому что отличить опечатку от осознанного английского слова по одному выделению
+/// нельзя. Если алфавит в тексте один, поведение совпадает с [`recode`] полностью — включая чистую
+/// кириллицу, где нужен именно обратный ход.
+pub fn recode_smart(text: &str) -> String {
+    let has_cyrillic = text.chars().any(is_cyrillic);
+    let has_latin = text.chars().any(|c| c.is_ascii_alphabetic());
+    if !(has_cyrillic && has_latin) {
+        return recode(text);
+    }
+
+    // Разбиваем на чередующиеся цепочки пробелов и слов, не теряя ни одного пробела: результат
+    // вставляется в поле пользователя, и «моя  любовь» с двумя пробелами обязан остаться с двумя.
+    let mut out = String::with_capacity(text.len());
+    let mut run = String::new();
+    let mut run_ws = false;
+    for c in text.chars() {
+        let ws = c.is_whitespace();
+        if !run.is_empty() && ws != run_ws {
+            out.push_str(&recode_run(&run, run_ws));
+            run.clear();
+        }
+        run_ws = ws;
+        run.push(c);
+    }
+    out.push_str(&recode_run(&run, run_ws));
+    out
+}
+
+/// Один сегмент умной замены: пробелы как есть, слово перекодируем, только если в нём есть символ
+/// из таблицы и нет ни одной кириллической буквы.
+fn recode_run(run: &str, ws: bool) -> String {
+    if ws {
+        return run.to_string();
+    }
+    let in_set = run.chars().any(|c| table().contains_key(&c));
+    let has_cyrillic = run.chars().any(is_cyrillic);
+    if !in_set || has_cyrillic {
+        return run.to_string();
+    }
+    recode(run)
+}
+
 /// Пары «en ↔ ru», которые в замену сознательно не попали: оба символа не кириллица, и один и
 /// тот же символ был бы целью сразу с двух клавиш. Нужен и человеку, и тесту, чтобы молчание по
 /// этим клавишам было документированным решением.
@@ -154,6 +205,37 @@ mod tests {
         // «ghbdtn» — это «привет», если бить те же клавиши с русской раскладкой.
         assert_eq!(recode("ghbdtn"), "привет");
         assert_eq!(recode("привет"), "ghbdtn");
+    }
+
+    #[test]
+    fn smart_recode_leaves_already_correct_words() {
+        // Тот самый случай из ТЗ: второе слово набито по английской раскладке, первое правильное.
+        assert_eq!(recode_smart("моя k.,jdm"), "моя любовь");
+        assert_eq!(recode_smart("k.,jdm моя"), "любовь моя");
+    }
+
+    #[test]
+    fn smart_recode_of_single_alphabet_matches_plain() {
+        // Один алфавит в тексте — умная замена обязана вести себя ровно как обычная: одно слово в
+        // строке без пробела и чистая кириллица (обратный ход) не должны теряться.
+        assert_eq!(recode_smart("k.,jdm"), "любовь");
+        assert_eq!(recode_smart("ghbdtn"), "привет");
+        assert_eq!(recode_smart("привет"), "ghbdtn");
+        assert_eq!(recode_smart(""), "");
+    }
+
+    #[test]
+    fn smart_recode_keeps_whitespaces_and_letterless_runs() {
+        assert_eq!(recode_smart("моя\tk.,jdm\n"), "моя\tлюбовь\n");
+        assert_eq!(recode_smart("моя  k.,jdm"), "моя  любовь");
+        assert_eq!(recode_smart("2026 г k.,jdm"), "2026 г любовь");
+    }
+
+    #[test]
+    fn smart_recode_recodes_any_latin_run_next_to_cyrillic() {
+        // Ограничение, а не ошибка: отличить осознанное английское слово от опечатки по одному
+        // выделению нельзя, поэтому «love» рядом с кириллицой тоже уедет в русскую раскладку.
+        assert_eq!(recode_smart("моя love"), "моя дщму");
     }
 
     #[test]
