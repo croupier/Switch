@@ -7,6 +7,8 @@ pub mod hook;
 pub mod inject;
 pub mod instance;
 pub mod ipc;
+/// Эмуляция системного переключателя раскладки (нужна движку для Caps-тапа и перекодировки).
+pub mod layout;
 pub mod vk;
 pub mod window;
 

@@ -1,0 +1,311 @@
+//! Раскладка клавиатуры: переключение тем же способом, каким это настроено в самой Windows.
+//!
+//! Зачем отдельный модуль, а не вызов `ActivateKeyboardLayout` прямо в рабочем потоке: нам важно
+//! не «поставить нужный HKL», а воспроизвести действие человека, который жмёт свою комбинацию
+//! переключателя. Система при этом сама решает, какой язык следующий, что делать с раскладкой на
+//! одно окно vs на весь поток ввода и куда поставить индикатор. Прямая активация обходила бы
+//! настройки пользователя (у него `HKCU\Keyboard Layout\Toggle\Hotkey = 1`, то есть левые Alt+Shift)
+//! и оставляла бы фокус на прежнем языке у других окон.
+//!
+//! Поэтому механизм один — эмуляция системного переключателя: читаем из реестра, какая комбинация
+//! назначена, и отправляем её через `SendInput`. Ничего не кэшируем между вызовами: человек вправе
+//! сменить переключатель в панели управления, и следующая попытка прочтёт новое значение.
+//!
+//! ⚠️ Ограничение, о котором обязан знать владелец проекта: этот модуль отправляет синтетические
+//! нажатия модификаторов (только их, и только по явной команде движка). Живая проверка — исключи-
+//! тельное право человека; автотесты здесь покрывают чистый разбор значения реестра и никогда не
+//! доходят до `SendInput`.
+
+use std::thread::sleep;
+use std::time::Duration;
+
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, GetKeyboardLayout, GetKeyboardLayoutList, INPUT, INPUT_0, INPUT_KEYBOARD,
+    KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC,
+    MapVirtualKeyW, SendInput, VIRTUAL_KEY,
+};
+use windows::core::PCWSTR;
+
+/// Современное место, куда Windows пишет выбор пользователя: `HKCU\Keyboard Layout\Toggle`,
+/// параметр `Hotkey` (REG_SZ "1"…"5"). Измерено на машине владельца проекта 2026-12-06: ключ есть,
+/// `Hotkey = 1`, `Language Hotkey = 1`, имён с NUL внутри нет.
+const TOGGLE_SUBKEY: &str = r"Keyboard Layout\Toggle";
+const TOGGLE_VALUE: &str = "Hotkey";
+/// Запасное место из справочника реестра: `HKCU\Control\Keyboard Layout`, а имя параметра содержит
+/// NUL — «Toggle\0Hotkey». На машине проекта самого ключа нет, поэтому читаем его только если
+/// современный параметр не найден.
+const LEGACY_SUBKEY: &str = r"Control\Keyboard Layout";
+const LEGACY_VALUE: &str = "Toggle\0Hotkey";
+
+// VK-коды модификаторов. Держим их именованными константами, чтобы список комбинаций читался без
+// справочника: 0x10 Shift, 0x11 Ctrl, 0x12 Alt, 0x14 Caps Lock, 0xA5 правый Alt (он же AltGr).
+const VK_SHIFT: u16 = 0x10;
+const VK_CONTROL: u16 = 0x11;
+const VK_MENU: u16 = 0x12;
+const VK_CAPITAL: u16 = 0x14;
+const VK_RMENU: u16 = 0xA5;
+
+/// Системный дефолт переключателя: левые Alt+Shift. Применяем, когда параметр в реестре отсутствует
+/// (значит, пользователь ничего не менял) или когда значение нам незнакомо.
+pub const DEFAULT_CHORD: [u16; 2] = [VK_MENU, VK_SHIFT];
+
+/// Разобрать значение параметра переключателя в набор нажатий.
+///
+/// Каждое внутреннее перечисление — одна клавиша комбо; порядок в списке = порядок прижатия
+/// (отпускаем в обратном). Возвращаем `None` для неизвестных значений, чтобы вызывающий честно
+/// написал в журнале про запасной вариант, а не молча переключал не тем.
+///
+/// Значения «3» и «5» здесь сознательно НЕ разобраны: достоверного соответствия у нас нет, а
+/// догадка стоила бы того, что человек с ненастроенным переключателем получил бы в приложение
+/// правый Alt. Такие значения уходят в запасной Alt+Shift и видны в журнале.
+fn hotkey_codes(raw: &str) -> Option<Vec<u16>> {
+    let chord: &[u16] = match raw.trim() {
+        // Left ALT + SHIFT
+        "1" => &DEFAULT_CHORD[..],
+        // LEFT CTRL + SHIFT
+        "2" => &[VK_CONTROL, VK_SHIFT],
+        // Caps Lock как переключатель языка
+        "4" => &[VK_CAPITAL],
+        _ => return None,
+    };
+    Some(chord.to_vec())
+}
+
+/// Прочитать строковый параметр REG_SZ. `None` — ключа или значения нет, тип другой, либо данные
+/// не влезли в буфер.
+fn read_string(subkey: &str, value_name: &str) -> Option<String> {
+    let key: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
+    // Legacy-имя содержит NUL в середине ("Toggle\0Hotkey"), поэтому кодируем его вручную и передаём
+    // точную длину — обычный C-указатель на такой строке оборвался бы на "Toggle".
+    let value: Vec<u16> = value_name.encode_utf16().collect();
+    let mut buf = [0u16; 16];
+    let mut size = std::mem::size_of_val(&buf) as u32;
+    unsafe {
+        // RegGetValueW сам открывает и закрывает ключ — меньше шансов оставить висячий HKEY.
+        let status = RegGetValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(value.as_ptr()),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut _),
+            Some(&mut size),
+        );
+        if status.is_err() {
+            return None;
+        }
+        // size возвращает длину в байтах вместе с завершающим NUL.
+        let chars = (size as usize / 2).saturating_sub(1);
+        String::from_utf16(&buf[..chars.min(buf.len())]).ok()
+    }
+}
+
+/// Найденная настройка переключателя: чем нажимать и откуда это взялось.
+///
+/// `note` обязана попасть в журнал: по замеру 2026-12-06 на машине проекта параметр лежит в
+/// современном ключе, а legacy-ключа `Control\Keyboard Layout` вообще нет. Если на другой машине
+/// окажется иначе, человек увидит источник строкой журнала, а не последствиями неверной клавиши.
+struct Toggle {
+    chord: Vec<u16>,
+    note: String,
+}
+
+/// Комбинация, которой система переключает раскладку на этой машине.
+///
+/// Отдельная функция ради тестируемости: разбор значения реестра не требует ни реестра, ни ввода.
+fn toggle_chord() -> Toggle {
+    for (subkey, name, label) in [
+        (TOGGLE_SUBKEY, TOGGLE_VALUE, r"Keyboard Layout\Toggle"),
+        (LEGACY_SUBKEY, LEGACY_VALUE, r"Control\Keyboard Layout"),
+    ] {
+        let Some(raw) = read_string(subkey, name) else {
+            continue;
+        };
+        match hotkey_codes(&raw) {
+            Some(chord) => {
+                return Toggle {
+                    chord,
+                    note: format!("{label}\\{name} = {raw}"),
+                };
+            }
+            None => {
+                return Toggle {
+                    chord: DEFAULT_CHORD.to_vec(),
+                    note: format!(
+                        "{label}\\{name} = {raw} (знакомо только 1/2/4 — берём Alt+Shift)"
+                    ),
+                };
+            }
+        }
+    }
+    Toggle {
+        chord: DEFAULT_CHORD.to_vec(),
+        note: String::from("параметра переключателя нет — берём Alt+Shift"),
+    }
+}
+
+/// Сколько раскладок доступно системе. Нужно для честного отказа: при одном языке переключать
+/// нечего, а модификаторы дойдут до приложения и, например, выделят текст.
+fn layout_count() -> usize {
+    unsafe {
+        // Вызов без буфера возвращает количество раскладок; со слайсом вернул бы список.
+        GetKeyboardLayoutList(None).max(0) as usize
+    }
+}
+
+/// Текущая раскладка потока ввода — пишем её в журнал до и после, чтобы по логу было видно,
+/// сработало ли переключение.
+fn current_layout() -> u32 {
+    unsafe { GetKeyboardLayout(0).0 as usize as u32 }
+}
+
+/// Переключить раскладку так, как это сделал бы человек своей комбинацией.
+///
+/// Возвращает готовую строку для журнала: либо «что отправили и что получилось», либо причину, по
+/// которой мы ничего не отправили. Ошибку не возвращаем принципиально — переключение раскладки не
+/// критично для перекодировки текста, и молчать при его отказе честнее, чем ронять весь конвейер.
+pub fn switch_layout() -> String {
+    if layout_count() < 2 {
+        return String::from("раскладка одна — переключать нечего");
+    }
+    let toggle = toggle_chord();
+    let before = current_layout();
+    press_chord(&toggle.chord);
+    // Система обрабатывает переключение асинхронно (через ту же цепочку хуков), поэтому состояние
+    // читаем после короткой паузы — иначе журнал показал бы старую раскладку даже при успехе.
+    sleep(Duration::from_millis(30));
+    let after = current_layout();
+    format!(
+        "{} → {} : раскладка {:08X} → {:08X}{}",
+        toggle.note,
+        describe(&toggle.chord),
+        before,
+        after,
+        if before == after {
+            " (без изменений)"
+        } else {
+            ""
+        }
+    )
+}
+
+/// Включён ли сейчас Caps Lock (состояние toggle, а не нажатие).
+///
+/// Нужно для живой проверки одного решения: короткое нажатие Caps мы прячем на отпускании, и если бы
+/// Windows включала toggle уже по нажатию, раскладка менялась бы вместе с залипшим регистром. Строка
+/// журнала «Caps до/после» показывает это без отдельного эксперимента.
+pub fn caps_lock_latched() -> bool {
+    // GetKeyState для виртуального кода возвращает младший бит — состояние toggle, старший — факт
+    // нажатия. Читаем из потока рабочего потока: он только наблюдатель, вводу не мешает.
+    unsafe { (GetKeyState(VK_CAPITAL as i32) & 1) != 0 }
+}
+
+/// Человекочитаемое имя комбинации для журнала («Alt+Shift»).
+fn describe(chord: &[u16]) -> String {
+    chord
+        .iter()
+        .map(|&vk| match vk {
+            VK_SHIFT => "Shift",
+            VK_CONTROL => "Ctrl",
+            VK_MENU => "Alt",
+            VK_RMENU => "AltGr",
+            VK_CAPITAL => "CapsLock",
+            _ => "?",
+        })
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+/// Нажать набор клавиш вместе и отпустить в обратном порядке — ровно как делает рука.
+fn press_chord(keys: &[u16]) {
+    send(keys, true);
+    sleep(Duration::from_millis(20));
+    let mut reversed: Vec<u16> = keys.to_vec();
+    reversed.reverse();
+    send(&reversed, false);
+}
+
+/// Одно SendInput со всеми клавишами вниз (или вверх). Функция приватна и вызывается только из
+/// `press_chord`, поэтому живую систему из тестов достать нельзя.
+fn send(keys: &[u16], down: bool) {
+    let mut inputs = Vec::with_capacity(keys.len());
+    for vk in keys {
+        let mut flags = KEYBD_EVENT_FLAGS(0);
+        // Капс — расширенная клавиша (скан-код E0), остальные наши модификаторы — обычные.
+        if *vk == VK_CAPITAL {
+            flags |= KEYEVENTF_EXTENDEDKEY;
+        }
+        if !down {
+            flags |= KEYEVENTF_KEYUP;
+        }
+        inputs.push(INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(*vk),
+                    // Скан-код обязателен: часть приложений (и сама цепочка хуков) смотрит на него.
+                    wScan: unsafe { MapVirtualKeyW(*vk as u32, MAPVK_VK_TO_VSC) } as u16,
+                    dwFlags: flags,
+                    time: 0,
+                    // 0 — как во всём остальном коде (`inject.rs`): наш хук отличает синтетику по
+                    // флагу `LLKHF_INJECTED`, а не по подписи в `dwExtraInfo` (см. `hook.rs`).
+                    // Маркер здесь ничего бы не дал, но создал бы ложное ощущение адресности.
+                    dwExtraInfo: 0,
+                },
+            },
+        });
+    }
+    unsafe {
+        SendInput(&inputs, size_of::<INPUT>() as i32);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_toggle_values_map_to_modifier_chords() {
+        // Соответствия берутся из панели «Язык и регион»: 1 = Alt+Shift, 2 = Ctrl+Shift, 4 = Caps.
+        assert_eq!(hotkey_codes("1"), Some(vec![VK_MENU, VK_SHIFT]));
+        assert_eq!(hotkey_codes("2"), Some(vec![VK_CONTROL, VK_SHIFT]));
+        assert_eq!(hotkey_codes("4"), Some(vec![VK_CAPITAL]));
+    }
+
+    #[test]
+    fn whitespace_and_unknown_values_are_rejected() {
+        // Пробелы допустимы (реестр иногда хранит "1 "), мусор — нет: вызывающий должен узнать об
+        // этом и взять системный дефолт. «3» и «5» отвергаем намеренно — см. докстринг функции.
+        assert_eq!(hotkey_codes(" 1 "), Some(vec![VK_MENU, VK_SHIFT]));
+        assert_eq!(hotkey_codes("3"), None);
+        assert_eq!(hotkey_codes("5"), None);
+        assert_eq!(hotkey_codes("9"), None);
+        assert_eq!(hotkey_codes(""), None);
+        assert_eq!(hotkey_codes("alt"), None);
+    }
+
+    #[test]
+    fn reading_the_registry_never_panics() {
+        // Вызов безопасен на любой машине: либо строка, либо None. Тест проверяет именно отсутствие
+        // паники — содержимое реестра предсказать нельзя, а бить по живому пути он не должен.
+        let _ = read_string(TOGGLE_SUBKEY, TOGGLE_VALUE);
+        let _ = read_string(LEGACY_SUBKEY, LEGACY_VALUE);
+    }
+
+    #[test]
+    fn toggle_choice_is_always_usable() {
+        // Комбинация обязана быть непустой и подписанной при любом содержимом реестра: пустой
+        // список означал бы «SendInput с нулём записей», а пустая подпись — молчание в журнале.
+        let toggle = toggle_chord();
+        assert!(!toggle.chord.is_empty());
+        assert!(!toggle.note.is_empty());
+        assert!(!describe(&toggle.chord).contains('?'));
+    }
+
+    #[test]
+    fn chord_names_stay_short_enough_for_the_journal() {
+        assert_eq!(describe(&[VK_MENU, VK_SHIFT]), "Alt+Shift");
+        assert_eq!(describe(&[VK_RMENU]), "AltGr");
+    }
+}
