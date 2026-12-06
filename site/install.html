@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Установка qexSwitcher на Windows 10–11</title>
-<meta name="description" content="Как поставить qexSwitcher: скачать switch.exe из Releases, положить в папку с правами на запись, запустить, назначить хоткей через трей, проверить срабатывание по журналу switch.log. Автозапуск ярлыком и разбор частых отказов.">
+<meta name="description" content="Как поставить qexSwitcher: скачать из Releases switch.exe и switch-ui.exe, положить в папку с правами на запись, запустить, назначить хоткей в окне настройки, которое поднимает трей, проверить срабатывание по журналу switch.log. Автозапуск ярлыком и разбор частых отказов.">
 <link rel="canonical" href="https://switcher.qex.su/install.html">
 <meta name="theme-color" content="#10171c">
 <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
@@ -17,11 +17,11 @@
 <meta property="og:locale" content="ru_RU">
 <meta property="og:url" content="https://switcher.qex.su/install.html">
 <meta property="og:title" content="Установка qexSwitcher на Windows 10–11">
-<meta property="og:description" content="Один файл switch.exe из Releases, хоткей через трей, проверка по журналу. Без установщика и без обращений наружу.">
+<meta property="og:description" content="Два файла из Releases, хоткей в окне настройки, проверка по журналу. Без обращений наружу.">
 <meta property="og:image" content="https://switcher.qex.su/assets/og-image.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Установка qexSwitcher на Windows 10–11">
-<meta name="twitter:description" content="Скачать switch.exe, запустить, назначить хоткей, проверить по switch.log.">
+<meta name="twitter:description" content="switch.exe и switch-ui.exe из Releases, запуск без окна, хоткей в окне настройки, проверка по switch.log.">
 <meta name="twitter:image" content="https://switcher.qex.su/assets/og-image.png">
 <script src="./assets/site.js" defer></script>
 </head>
@@ -56,12 +56,13 @@
         Установка в четыре действия, <span class="text-mint">без установщика</span>
       </h1>
       <p class="text-balance mt-6 text-lg leading-relaxed text-cream/80">
-        Программа — один файл <span class="font-mono text-mint">switch.exe</span> (1 098 752 Б в версии
-        0.1.0). Ни записей в реестре, ни служб, ни автообновления: конфиг и журнал создаются рядом с exe, и
-        удаление — это «выключить и стереть папку».
+        Слушатель — один файл <span class="font-mono text-mint">switch.exe</span> (1 200 640 Б в версии
+        0.1.0), рядом кладётся <span class="font-mono text-mint">switch-ui.exe</span> (9 400 832 Б) с
+        окном настройки. Ни записей в реестре, ни служб, ни автообновления: конфиг и журнал создаются
+        рядом с exe, и удаление — это «выключить и стереть папку».
       </p>
       <div class="mt-9 flex flex-wrap items-center gap-3">
-        <a class="rounded-full bg-mint px-6 py-3.5 font-semibold text-graphite no-underline shadow-[0_10px_30px_-12px_rgba(124,231,178,0.7)] transition hover:bg-mint-soft" href="https://github.com/croupier/Switch/releases/latest">Скачать switch.exe</a>
+        <a class="rounded-full bg-mint px-6 py-3.5 font-semibold text-graphite no-underline shadow-[0_10px_30px_-12px_rgba(124,231,178,0.7)] transition hover:bg-mint-soft" href="https://github.com/croupier/Switch/releases/latest">Скачать для Windows</a>
         <a class="rounded-full border border-graphite-line px-6 py-3.5 font-semibold text-cream no-underline transition hover:border-mint hover:text-mint" href="#check">Как проверить, что работает</a>
       </div>
     </div>
@@ -80,7 +81,7 @@
       </div>
       <div class="card reveal p-7">
         <h2 class="font-display text-lg font-bold">Что ещё скачивать</h2>
-        <p class="mt-3 text-sm leading-relaxed text-muted">Ничего. <span class="font-mono">stub.exe</span> (198 144 Б) лежит в том же релизе и нужен только для проверки: он запускается как «действие по срабатыванию» и оставляет след в журнале.</p>
+        <p class="mt-3 text-sm leading-relaxed text-muted"><span class="font-mono">switch-ui.exe</span> (9 400 832 Б) — окно настройки, его по пункту меню поднимает трей; без него назначить хоткей можно только командой <span class="font-mono">--set-hotkey</span>. <span class="font-mono">stub.exe</span> (198 144 Б) лежит в том же релизе и нужен только для проверки: он запускается как «действие по срабатыванию» и оставляет след в журнале.</p>
       </div>
     </div>
   </section>
@@ -96,7 +97,7 @@
           <span class="font-display text-2xl font-bold text-mint-deep">1</span>
           <div>
             <h3 class="font-display text-lg font-bold">Скачать и распаковать в свою папку</h3>
-            <p class="mt-2.5 leading-relaxed text-muted">В разделе Releases последней сборки — <span class="font-mono">switch.exe</span>. Кладите в постоянную папку: путь к конфигу и журналу привязан к месту, где лежит exe, и перенос файла означает перенос обоих. Если скачали архив — распакуйте, а не запускайте изнутри: из архива Windows даёт процессу временную папку, и конфиг через минуту станет не нужен.</p>
+            <p class="mt-2.5 leading-relaxed text-muted">В разделе Releases последней сборки — <span class="font-mono">switch.exe</span> и <span class="font-mono">switch-ui.exe</span>. Кладите оба в одну постоянную папку: путь к конфигу и журналу привязан к месту, где лежит exe, а трей ищет окно настройки рядом со собой. Перенос файлов означает перенос обоих. Если скачали архив — распакуйте, а не запускайте изнутри: из архива Windows даёт процессу временную папку, и конфиг через минуту станет не нужен.</p>
           </div>
         </li>
 
@@ -113,9 +114,9 @@
           <span class="font-display text-2xl font-bold text-mint-deep">3</span>
           <div>
             <h3 class="font-display text-lg font-bold">Назначить хоткей через меню</h3>
-            <p class="mt-2.5 leading-relaxed text-muted">Правый клик по значку → «Назначить одиночный хоткей». Откроется окно консоли, в котором программа показывает каждую нажатую клавишу — со стороной (левый/правый), потому что <span class="font-mono">LShift+RShift</span> и <span class="font-mono">Shift+Shift</span> для неё разные правила. Отпустили клавиши, проверили строку, подтвердили сохранение.</p>
-            <p class="mt-2.5 leading-relaxed text-muted">После сохранения рекордер сам стучится работающему слушателю: тот штатно выходит и поднимается заново с новым конфигом. Руками файл не править, перезагрузку машины не делать. Пункт «Назначить двойной хоткей» устроен так же, только там одна клавиша, нажимаемая дважды подряд.</p>
-            <p class="mt-2.5 text-sm leading-relaxed text-muted/85">Окно записи держится одно: повторный пункт меню, пока рекордер ждёт нажатия, приведёт уведомление «Окно записи уже открыто» и ничего не откроет.</p>
+            <p class="mt-2.5 leading-relaxed text-muted">Правый клик по значку → «Назначить одиночный хоткей». Поднимается окно «qexSwitcher · запись хоткея» с двумя вкладками — «Одиночный хоткей» и «Двойной хоткей»; вверху видно, что установлено сейчас. Нажмите «Записать» (или сразу по полю с капсулами) и вашу комбинацию: программа показывает каждую клавишу со стороной, потому что <span class="font-mono">LShift+RShift</span> и <span class="font-mono">Shift+Shift</span> для неё разные правила. Отпустили клавиши — кнопка «Сохранить» стала активной; сверили строку и сохранили.</p>
+            <p class="mt-2.5 leading-relaxed text-muted">После сохранения окно само стучится работающему слушателю: тот штатно выходит и поднимается заново с новым конфигом. Руками файл не править, перезагрузку машины не делать. Пункт «Назначить двойной хоткей» устроен так же, только там одна клавиша, нажимаемая дважды подряд. В том же меню две галочки раскладки — «Менять раскладку по Caps» и «Менять раскладку при перекодировке»; они пишутся в тот же конфиг.</p>
+            <p class="mt-2.5 text-sm leading-relaxed text-muted/85">Пока окно настройки в фокусе, перехват стоит на паузе: его собственные Ctrl+C и Ctrl+V не должны улететь в редактор как перекодировка. Окно держится одно — повторный пункт меню поднимет открытое, а не откроет второе. Закрыли с незавершённой записью — окно спросит, точно ли без сохранения.</p>
           </div>
         </li>
 
@@ -193,7 +194,8 @@
       <pre class="card mt-8 overflow-x-auto p-6 text-sm leading-relaxed"><code>switch --set-hotkey                      спросить комбинацию и записать в конфиг
 switch --set-double-hotkey               то же для двойного нажатия
 switch --signal reload                   сказать слушателю перечитать конфиг
-switch --signal takeover                 попросить слушателя штатно выгрузиться
+switch --signal pause / resume           замолчать / снова слушать (это делает окно настройки)
+switch --signal takeover                 задел: вытеснить экземпляр — пока только строка в журнале
 switch --print-config                    показать путь к конфигу
 switch --print-log                       показать путь к журналу
 switch --init                            создать конфиг по умолчанию и показать путь
@@ -203,7 +205,7 @@ switch --consume                         слушать и прятать сра
 switch --selftest "rctrl" --count 2      слушать и тут же отправить себе
 switch --send "ctrl+shift" [--count 2]   отправить комбинацию (проверка перехвата)</code></pre>
 
-      <p class="mt-7 leading-relaxed text-muted">Рекордер из консоли и рекордер из меню трея — один и тот же код: меню запускает <span class="font-mono">cmd.exe</span> с новой консолью, чтобы окно было видно и чтобы в нём работал <span class="font-mono">pause</span> после записи.</p>
+      <p class="mt-7 leading-relaxed text-muted">Запись из меню — это окно <span class="font-mono">switch-ui.exe</span>: трей поднимает его с нужной вкладкой и путём к тому же файлу правил (<span class="font-mono">--tab</span>, <span class="font-mono">--config</span>). Ключи <span class="font-mono">--set-hotkey</span> и <span class="font-mono">--set-double-hotkey</span> делают то же в консоли: код один и тот же, только без капсул и подсказок окна.</p>
     </div>
   </section>
 

@@ -84,7 +84,7 @@
   <section class="hero-glow grid-pattern text-cream">
     <div class="site-container grid items-center gap-12 py-16 md:grid-cols-[1.05fr_0.95fr] md:py-24">
       <div>
-        <p class="state-chip mb-6">Windows · версия 0.1.0 · один файл 1.1 МБ</p>
+        <p class="state-chip mb-6">Windows · версия 0.1.0 · слушатель 1.2 МБ</p>
         <h1 class="text-balance max-w-[34rem] font-display text-[2.05rem] leading-[1.12] font-bold sm:text-[2.5rem] md:text-[2.9rem]">
           Набрали <span class="text-mint">ghbdtn</span>? Хоткей — и там <span class="text-mint">привет</span>
         </h1>
@@ -172,7 +172,7 @@
         </article>
       </div>
 
-      <div class="mt-6 grid gap-6 md:grid-cols-3">
+      <div class="mt-6 grid gap-6 md:grid-cols-2">
         <p class="card-dark reveal flex items-start gap-4 p-6 text-sm leading-relaxed text-cream/80">
           <span class="text-mint" aria-hidden="true">◆</span>
           <span><span class="font-semibold text-cream">Два правила одновременно.</span> Одинарная
@@ -182,14 +182,23 @@
         <p class="card-dark reveal flex items-start gap-4 p-6 text-sm leading-relaxed text-cream/80">
           <span class="text-mint" aria-hidden="true">◆</span>
           <span><span class="font-semibold text-cream">Управление из лотка.</span> Левый клик —
-          пауза/возобновление, правый — назначить одиночный или двойной хоткей и выход. Запись
-          открывается в отдельном окне консоли с подсказками.</span>
+          пауза/возобновление, правый — окно настройки: вкладки «Одиночный хоткей» и «Двойной хоткей»
+          плюс две галочки раскладки и «Выход». Повторный пункт меню поднимает уже открытое окно, а не
+          открывает второе.</span>
         </p>
         <p class="card-dark reveal flex items-start gap-4 p-6 text-sm leading-relaxed text-cream/80">
           <span class="text-mint" aria-hidden="true">◆</span>
-          <span><span class="font-semibold text-cream">Конфиг на лету.</span> Рекордер после записи
-          шлёт работающему слушателю сигнал через message-only окно; тот штатно выходит и поднимает
-          новый экземпляр, который перечитывает конфиг. Перечитывания по таймеру нет.</span>
+          <span><span class="font-semibold text-cream">Caps как переключатель.</span> С галочкой
+          «Менять раскладку по Caps» короткий тап переключает раскладку, а удержание дольше
+          <span class="font-mono">caps_hold_ms</span> включает верхний регистр. Тап не доходит до
+          системы, поэтому Caps Lock после него остаётся в том же состоянии — переключение раскладки
+          само по себе её не включало.</span>
+        </p>
+        <p class="card-dark reveal flex items-start gap-4 p-6 text-sm leading-relaxed text-cream/80">
+          <span class="text-mint" aria-hidden="true">◆</span>
+          <span><span class="font-semibold text-cream">Конфиг на лету.</span> Окно настройки после
+          записи шлёт работающему слушателю сигнал через message-only окно; тот штатно выходит и
+          поднимает новый экземпляр, который перечитывает конфиг. Перечитывания по таймеру нет.</span>
         </p>
       </div>
     </div>
@@ -335,6 +344,18 @@
                 <td class="px-5 py-3 text-muted">игнорировать синтетический ввод, чтобы не реагировать на собственные Ctrl+C/V</td>
               </tr>
               <tr class="border-b border-line/70">
+                <th scope="row" class="px-5 py-3 font-mono font-medium">caps_switches_layout</th>
+                <td class="px-5 py-3 text-muted">галочка трея «Менять раскладку по Caps»: тап переключает раскладку, удержание включает Caps Lock. По умолчанию <span class="font-mono">false</span> — программа не трогает клавишу, к которой вы привыкли</td>
+              </tr>
+              <tr class="border-b border-line/70">
+                <th scope="row" class="px-5 py-3 font-mono font-medium">caps_hold_ms</th>
+                <td class="px-5 py-3 text-muted">порог между «нажали и отпустили» и «удержали» (по умолчанию 400; ноль читается как 400)</td>
+              </tr>
+              <tr class="border-b border-line/70">
+                <th scope="row" class="px-5 py-3 font-mono font-medium">recode_switches_layout</th>
+                <td class="px-5 py-3 text-muted">галочка трея «Менять раскладку при перекодировке»: выключена — правится только текст в буфере, системная раскладка остаётся как была. По умолчанию <span class="font-mono">true</span></td>
+              </tr>
+              <tr class="border-b border-line/70">
                 <th scope="row" class="px-5 py-3 font-mono font-medium">log_file</th>
                 <td class="px-5 py-3 text-muted">имя журнала относительно папки программы</td>
               </tr>
@@ -356,7 +377,8 @@
           <pre class="font-mono text-[0.82rem] leading-relaxed text-cream/85"><code>switch [--config &lt;файл&gt;]                 слушать клавиши
 switch --set-hotkey                      записать одинарную комбинацию
 switch --set-double-hotkey               записать клавишу для двойного нажатия
-switch --signal reload|takeover          перечитать конфиг / выгрузиться
+switch --signal reload|pause|resume      перечитать конфиг / замолчать / снова слушать
+switch --signal takeover                 задел: вытеснить экземпляр (пока только строка в журнал)
 switch --send "ctrl+shift" [--count 2]   отправить комбинацию (проверка)
 switch --selftest "rctrl" --count 2      слушать и отправить самому себе
 switch --consume                         слушать и прятать срабатывание
@@ -382,7 +404,7 @@ switch --init                            создать конфиг по умо
         <ul class="mt-6 space-y-3 text-[0.95rem] leading-relaxed text-muted">
           <li class="flex gap-3"><span class="text-mint-deep" aria-hidden="true">✓</span><span>qexSwitcher не обращается в сеть, не отправляет текст и не собирает статистику нажатий.</span></li>
           <li class="flex gap-3"><span class="text-mint-deep" aria-hidden="true">✓</span><span>Журнал пишется в файл рядом с exe и нужен только вам, чтобы увидеть, на каком шаге конвейер встал.</span></li>
-          <li class="flex gap-3"><span class="text-mint-deep" aria-hidden="true">✓</span><span>Исходники открыты, собирается обычной командой <span class="font-mono">cargo build --workspace --release</span>.</span></li>
+          <li class="flex gap-3"><span class="text-mint-deep" aria-hidden="true">✓</span><span>Исходники открыты, собирается двумя командами: <span class="font-mono">cargo build --release -p switch-app -p switch-stub</span> и <span class="font-mono">cargo build --release -p switch-ui</span>. Отдельными — потому что общая сборка workspace объединяет фичи <span class="font-mono">windows</span>-крейта, и слушатель перестаёт загружаться.</span></li>
           <li class="flex gap-3"><span class="text-mint-deep" aria-hidden="true">✓</span><span>Буфер обмена возвращается таким, каким был, включая форматы, которых вы не видели.</span></li>
         </ul>
       </div>
@@ -413,7 +435,7 @@ switch --init                            создать конфиг по умо
         <div class="card-dark reveal p-7">
           <p class="font-display text-sm text-mint">Шаг 1</p>
           <h3 class="mt-2 font-display text-lg font-bold text-cream">Скачать</h3>
-          <p class="mt-3 text-sm leading-relaxed text-cream/70">В разделе Releases репозитория — <span class="font-mono text-mint">switch.exe</span>. Нужны права на запись в папку, куда кладёте файл: конфиг и журнал создаются рядом.</p>
+          <p class="mt-3 text-sm leading-relaxed text-cream/70">В разделе Releases репозитория — <span class="font-mono text-mint">switch.exe</span> (слушатель) и <span class="font-mono text-mint">switch-ui.exe</span> (окно настройки рядом с ним). Нужны права на запись в папку, куда кладёте файлы: конфиг и журнал создаются рядом с exe.</p>
         </div>
         <div class="card-dark reveal p-7">
           <p class="font-display text-sm text-mint">Шаг 2</p>
@@ -462,6 +484,20 @@ switch --init                            создать конфиг по умо
             <svg class="faq-chevron ml-auto shrink-0 text-mint-deep" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           </summary>
           <div class="leading-relaxed text-muted"><p>Если системная комбинация (например, левые Ctrl+Shift) совпадёт с вашим хоткеем, обе службы отреагируют на неё. Поэтому рекордер записывает клавиши по физическому коду и стороне, и можно выбрать свободную пару вроде <span class="font-mono">LShift+RShift</span> или назначить двойное нажатие отдельной клавишей.</p></div>
+        </details>
+
+        <details data-faq-item class="px-6 py-5 md:px-8">
+          <summary class="flex cursor-pointer items-center gap-4 font-display text-[1.05rem] font-semibold">Caps Lock тогда перестанет включать верхний регистр?
+            <svg class="faq-chevron ml-auto shrink-0 text-mint-deep" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </summary>
+          <div class="leading-relaxed text-muted"><p>Только если включить галочку «Менять раскладку по Caps» — по умолчанию программа Caps не трогает. С галочкой короткий тап переключает раскладку, а регистр остаётся удержанию дольше <span class="font-mono">caps_hold_ms</span> (400 мс). Нажатие тапа не уходит в систему, поэтому после переключения раскладки Caps Lock не включается; при удержании программа нажимает Caps сама, и регистр переключается ровно как без неё. Если удерживать Caps вместе с другой клавишей, программа из записи выходит и клавиша работает как обычная.</p></div>
+        </details>
+
+        <details data-faq-item class="px-6 py-5 md:px-8">
+          <summary class="flex cursor-pointer items-center gap-4 font-display text-[1.05rem] font-semibold">Почему в окне настройки не перекодировывается?
+            <svg class="faq-chevron ml-auto shrink-0 text-mint-deep" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </summary>
+          <div class="leading-relaxed text-muted"><p>Это намеренная пауза: пока окно настройки в фокусе, слушатель пропускает клавиши — иначе его собственные Ctrl+C и Ctrl+V прилетели бы в само окно. Вернулись из окна — перехват снова работает. Если закрыть окно не удалось (программа упала), слушатель снимает паузу сам по сторожевому таймеру.</p></div>
         </details>
 
         <details data-faq-item class="px-6 py-5 md:px-8">
