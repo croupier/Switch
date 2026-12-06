@@ -442,6 +442,23 @@ impl Config {
                 "caps_hold_ms = 0: берём порог по умолчанию {DEFAULT_CAPS_HOLD_MS} мс"
             ));
         }
+        // Правило из одной Caps Lock не срабатывает никогда: в движке Caps — переключатель, а не
+        // член аккорда, и ветка `key == CAPS_KEY` продолжает цикл раньше, чем одиночное правило
+        // успевает выставить `complete`. Парсер такую строку принимает (имя `caps` существует),
+        // поэтому молчание выглядит как сломанный хоткей. Предупреждаем при чтении конфига.
+        for (field, raw) in [("hotkey", &self.hotkey), ("double_hotkey", &self.double_hotkey)] {
+            if let Ok(spec) = Spec::parse(raw)
+                && spec.tokens.len() == 1
+                && spec.tokens[0].id == KeyId::Named(NamedKey::CapsLock)
+            {
+                warnings.push(format!(
+                    "{field} = «{}»: одиночная Caps Lock правилом не станет — эту клавишу движок \
+                     отдаёт переключателю раскладки; добавьте вторую клавишу (например \
+                     LShift+Caps) или уберите Caps из правила",
+                    spec.display()
+                ));
+            }
+        }
         warnings
     }
 
@@ -916,5 +933,53 @@ mod tests {
             ..Default::default()
         };
         assert!(quiet.validate().is_empty(), "{:?}", quiet.validate());
+    }
+
+    #[test]
+    fn a_lone_caps_rule_warns_that_it_can_never_fire() {
+        // «caps» парсер принимает, а движок отдаёт эту клавишу переключателю раскладки: правило из
+        // одной Caps не срабатывает никогда — и при включённой галочке, и при выключенной.
+        let single = Config {
+            hotkey: "caps".into(),
+            double_hotkey: "".into(),
+            ..Default::default()
+        };
+        assert!(
+            single
+                .validate()
+                .iter()
+                .any(|w| w.contains("одиночная Caps Lock")),
+            "{:?}",
+            single.validate()
+        );
+
+        let double = Config {
+            hotkey: "".into(),
+            double_hotkey: "caps".into(),
+            ..Default::default()
+        };
+        assert!(
+            double
+                .validate()
+                .iter()
+                .any(|w| w.contains("одиночная Caps Lock")),
+            "{:?}",
+            double.validate()
+        );
+
+        // Caps в паре со второй клавишей — обычное правило, предупреждать не за что.
+        let pair = Config {
+            hotkey: "caps+lctrl".into(),
+            double_hotkey: "".into(),
+            ..Default::default()
+        };
+        assert!(
+            !pair
+                .validate()
+                .iter()
+                .any(|w| w.contains("одиночная Caps Lock")),
+            "{:?}",
+            pair.validate()
+        );
     }
 }
