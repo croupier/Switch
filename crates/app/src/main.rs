@@ -325,8 +325,16 @@ fn set_muted(engine: &Arc<std::sync::Mutex<Engine>>, journal: &Arc<Journal>, on:
         Err(_) => return,
     };
     if guard.is_muted() == on {
-        // Уже так. Повторный Pause от окна, которое пересаживают с дочернего окна на основное, —
-        // не событие, а шум в журнале; молча выходим.
+        drop(guard);
+        if on {
+            // Уже пауза — но pid обязан обновиться. Старое окно могли убить, его сторож уснул на
+            // WATCHDOG_STEP_MS, а новое окно уже прислало свой Pause. Выйти молча в этот момент
+            // значит оставить сторожа следить за мёртвым pid: он решит, что окно скончалось, и
+            // снимет паузу под живым окном записи. Дальше наши Ctrl+C/Ctrl+V прилетают в окно, и
+            // человек видит «запись не работает».
+            MUTED_PID.store(pid, Ordering::SeqCst);
+            spawn_watchdog(engine, journal);
+        }
         return;
     }
     guard.set_muted(on);
