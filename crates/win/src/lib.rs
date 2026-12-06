@@ -7,6 +7,7 @@ pub mod hook;
 pub mod inject;
 pub mod instance;
 pub mod ipc;
+pub mod process;
 pub mod vk;
 pub mod window;
 

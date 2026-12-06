@@ -19,7 +19,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 // Флаг перезапуска (сигнал Reload) — windows-овский, как и весь трей с приёмником сигналов.
 #[cfg(windows)]
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -47,6 +47,17 @@ use switch_core::journal::Journal;
 #[cfg(windows)]
 static RESTART: AtomicBool = AtomicBool::new(false);
 
+/// Pid окна настройки, из-за которого перекодировка сейчас притуплена. Ноль — паузы нет.
+/// По нему сторож понимает, за кем следить, а `restart_self` — что паузу надо передать новой
+/// копии, а не проспать её в момент перезапуска.
+#[cfg(windows)]
+static MUTED_PID: AtomicU32 = AtomicU32::new(0);
+
+/// Нить-сторож паузы — ровно одна на процесс (см. [`spawn_watchdog`]).
+#[cfg(windows)]
+static WATCHDOG: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> =
+    std::sync::Mutex::new(None);
+
 struct Options {
     config: Option<PathBuf>,
     send: Option<String>,
@@ -60,9 +71,13 @@ struct Options {
     /// Спрятать срабатывание от приложений поверх конфига: полезно, когда в файле стоит
     /// `consume_hotkey: false`, а проверить перехват нужно без правки настроек.
     consume: bool,
-    /// Сигнал работающему слушателю: `reload` или `takeover`. Отдельный режим — сам ничего не
-    /// слушает и не пишет конфиг, только стучится в чужое окно.
+    /// Сигнал работающему слушателю: `reload`, `takeover`, `pause` или `resume`. Отдельный режим —
+    /// сам ничего не слушает и не пишет конфиг, только стучится в чужое окно.
     signal: Option<String>,
+    /// Внутренний флаг перезапуска: pid окна настройки, из-за которого предыдущий экземпляр ушёл
+    /// в паузу. Новой копии нужно родиться уже притупленной, иначе между «вышел старый» и
+    /// «поднялся новый» перекодировка проснётся прямо под набираемой комбинацией.
+    pause: Option<u32>,
     count: u8,
     gap_ms: u64,
     hold_ms: u64,
@@ -84,6 +99,7 @@ impl Default for Options {
             selftest: None,
             record: None,
             signal: None,
+            pause: None,
             spy: false,
             spy_ms: 0,
             consume: false,
@@ -249,8 +265,26 @@ fn restart_self(journal: &Journal) {
     // не получает (замер `--stdio-probe`), но задумано именно отсоединение.
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    // Собираем аргументы сами: служебный `--pause` из нашей же строки выбрасываем и добавляем
+    // актуальный pid окна. Иначе после второго сохранения подряд ребёнок унаследовал бы pid
+    // уже мёртвого окна и сторож снял бы паузу, не дождавшись человека.
+    let mut args: Vec<std::ffi::OsString> = Vec::new();
+    let mut raw = std::env::args_os().skip(1);
+    while let Some(arg) = raw.next() {
+        if arg.to_string_lossy().eq_ignore_ascii_case("--pause") {
+            // Вместе с ключом выбрасываем и его значение.
+            raw.next();
+            continue;
+        }
+        args.push(arg);
+    }
+    let muted = MUTED_PID.load(Ordering::SeqCst);
+    if muted != 0 {
+        args.push("--pause".into());
+        args.push(muted.to_string().into());
+    }
     let child = std::process::Command::new(&exe)
-        .args(std::env::args_os().skip(1))
+        .args(&args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -271,6 +305,97 @@ fn restart_self(journal: &Journal) {
     }
 }
 
+/// Сколько жить сторожу паузы между проверками. Секунду: `OpenProcess` раз в секунду — не
+/// нагрузка, а задержка, которую человек не заметит (окно закрыли, а перекодировка вернулась с
+/// опозданием на шаг).
+#[cfg(windows)]
+const WATCHDOG_STEP_MS: u64 = 1000;
+
+/// Притупить перекодировку по просьбе окна настройки — или разбудить обратно.
+///
+/// Окно зовёт это само: при старте (мы открыты и в фокусе), при возврате фокуса и при уходе из
+/// фокуса. Пока мы притуплены, движок ведёт себя как на паузе из трея — клавиши идут приложениям,
+/// действие не запускается, — и в окно записи не прилетают наши же Ctrl+C/Ctrl+V/стрелки.
+///
+/// `pid` — отправитель сигнала (окно настройки). При `on = false` не важен.
+#[cfg(windows)]
+fn set_muted(engine: &Arc<std::sync::Mutex<Engine>>, journal: &Arc<Journal>, on: bool, pid: u32) {
+    let mut guard = match engine.lock() {
+        Ok(guard) => guard,
+        Err(_) => return,
+    };
+    if guard.is_muted() == on {
+        // Уже так. Повторный Pause от окна, которое пересаживают с дочернего окна на основное, —
+        // не событие, а шум в журнале; молча выходим.
+        return;
+    }
+    guard.set_muted(on);
+    drop(guard);
+    MUTED_PID.store(if on { pid } else { 0 }, Ordering::SeqCst);
+    if on {
+        journal.line(&format!(
+            "ipc: окно настройки (pid {pid}) просит паузу — перекодировка замирает, клавиши идут \
+             приложениям"
+        ));
+        spawn_watchdog(engine, journal);
+    } else {
+        journal.line("ipc: окно настройки отпустило паузу — перекодировка снова работает");
+    }
+}
+
+/// Следить, жив ли процесс окна, и снять паузу самим, если окно убили.
+///
+/// Без этой страховки `taskkill` окна настройки (или его вылет) оставил бы человека с программой,
+/// которая «ничего не делает», — а по журналу это выглядит как сломанный хоткей. Нить одна на
+/// процесс: фокус окно ловит и теряет десятки раз за сеанс, и заводить на каждый случай по потоку
+/// незачем.
+#[cfg(windows)]
+fn spawn_watchdog(engine: &Arc<std::sync::Mutex<Engine>>, journal: &Arc<Journal>) {
+    let mut slot = match WATCHDOG.lock() {
+        Ok(slot) => slot,
+        Err(_) => return,
+    };
+    if slot.as_ref().is_some_and(|handle| !handle.is_finished()) {
+        // Сторож уже крутится: он сам смотрит в MUTED_PID и успеет на новый pid.
+        return;
+    }
+    let engine_watch = Arc::clone(engine);
+    let journal_watch = Arc::clone(journal);
+    let started = thread::Builder::new()
+        .name("switch-pause-watch".into())
+        .spawn(move || {
+            loop {
+                thread::sleep(Duration::from_millis(WATCHDOG_STEP_MS));
+                // Pid читаем на каждом шаге: за время сна окно могли закрыть (MUTED_PID = 0) или
+                // открыть другое окно с другим pid.
+                let watched = MUTED_PID.load(Ordering::SeqCst);
+                if watched == 0 {
+                    break;
+                }
+                if switch_win::process::alive(watched) {
+                    continue;
+                }
+                journal_watch.line(&format!(
+                    "ipc: окно настройки (pid {watched}) мертво — снимаю паузу сам, Resume не \
+                     придёт"
+                ));
+                set_muted(&engine_watch, &journal_watch, false, 0);
+                break;
+            }
+        });
+    match started {
+        Ok(handle) => *slot = Some(handle),
+        Err(err) => {
+            // Без сторожа пауза держится ровно до Resume из окна. Честнее сказать это сразу,
+            // чем потом объяснять «программа молчит».
+            journal.line(&format!(
+                "ipc: сторож паузы не поднялся ({err}) — если окно настройки умрёт, паузу придётся \
+                 снимать вручную перезапуском"
+            ));
+        }
+    }
+}
+
 /// Расшифровать имя сигнала из командной строки и послать его слушателю.
 ///
 /// Ошибку возвращаем текстом: режим `--signal` вызывается из скрипта, и человеку нужно видеть,
@@ -280,9 +405,11 @@ fn send_signal(name: &str) -> Result<String, String> {
     let signal = match name.to_ascii_lowercase().as_str() {
         "reload" => switch_win::ipc::Signal::Reload,
         "takeover" => switch_win::ipc::Signal::Takeover,
+        "pause" => switch_win::ipc::Signal::Pause,
+        "resume" => switch_win::ipc::Signal::Resume,
         other => {
             return Err(format!(
-                "--signal: ждали reload или takeover, получено {other:?}"
+                "--signal: ждали reload, takeover, pause или resume, получено {other:?}"
             ));
         }
     };
@@ -459,6 +586,19 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
 
     let (tx, rx) = mpsc::channel::<Task>();
     let engine = Arc::new(std::sync::Mutex::new(Engine::new(rules, ignore_injected)));
+    // Нас поднял предыдущий экземпляр, а окно настройки всё ещё открыто и в фокусе: рождаемся уже
+    // притупленными. Иначе в первую секунду жизни новый слушатель успел бы вцепиться в комбинацию,
+    // которую человек набирает в окне.
+    #[cfg(windows)]
+    if let Some(pid) = opts.pause {
+        if switch_win::process::alive(pid) {
+            set_muted(&engine, journal, true, pid);
+        } else {
+            journal.line(&format!(
+                "start: окно настройки (pid {pid}) уже мертво — паузу не наследую"
+            ));
+        }
+    }
     // Трей ставим после движка, но до хука: иконка — единственный способ выключить перехват и
     // остановить программу, когда она запущена двойным кликом и окна у неё нет.
     //
@@ -477,6 +617,7 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         // Приёмник сигналов — там же, где и всё остальное, что видно без окна: режим записи
         // комбинации после сохранения конфига стучится именно сюда.
         let journal = Arc::clone(journal);
+        let engine_ipc = Arc::clone(&engine);
         switch_win::ipc::spawn(move |signal, from| {
             journal.line(&format!("ipc: пришёл сигнал {signal:?} от pid {from}"));
             match signal {
@@ -493,6 +634,17 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
                 switch_win::ipc::Signal::Takeover => {
                     journal.line("ipc: вытеснение пока не применяется (шаг 3 этапа)");
                 }
+                // Окно настройки в фокусе — притупляемся. Pid 0 означает, что стукнула чужая
+                // программа (имя зарегистрированного сообщения может зарезолвить кто угодно), а без
+                // живого pid не за кем следить: такую паузу не снимет ни Resume, ни сторож.
+                switch_win::ipc::Signal::Pause => {
+                    if from == 0 {
+                        journal.line("ipc: pause без pid — чужой сигнал, паузу не ставим");
+                    } else {
+                        set_muted(&engine_ipc, &journal, true, from);
+                    }
+                }
+                switch_win::ipc::Signal::Resume => set_muted(&engine_ipc, &journal, false, 0),
             }
         });
     }
@@ -1309,6 +1461,9 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
             "setdoublehotkey" => opts.record = Some(RuleKind::DoubleHotkey),
             "spykeys" | "spy" => opts.spy = true,
             "signal" => opts.signal = Some(value(&arg)?),
+            // Служебный ключ: его подставляет себе restart после Reload, чтобы новая копия
+            // родилась уже притупленной (окно настройки в это время в фокусе).
+            "pause" => opts.pause = Some(number(&arg, value(&arg)?)? as u32),
             "spyms" => opts.spy_ms = number(&arg, value(&arg)?)?,
             "consume" => opts.consume = true,
             // Имя ключа не подбираем: человек увидит ровно то, что набрал.
@@ -1348,6 +1503,17 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
     {
         return Err("--signal не совмещается ни с одним другим действием".into());
     }
+    // --pause имеет смысл только слушателю: наблюдатель и отправщик живут секунду и сами ни перед
+    // кем замирать не должны, а молча проигнорированный pid окна выглядел бы как «мы в паузе».
+    if opts.pause.is_some()
+        && (opts.send.is_some()
+            || opts.selftest.is_some()
+            || opts.record.is_some()
+            || opts.spy
+            || opts.signal.is_some())
+    {
+        return Err("--pause работает только у слушателя".into());
+    }
     Ok(opts)
 }
 
@@ -1361,6 +1527,9 @@ switch — переключатель раскладки, этап 1 (горяч
   switch --set-double-hotkey               записать клавишу для двойного нажатия
   switch --signal reload                   сказать работающему слушателю перечитать конфиг
   switch --signal takeover                 попросить работающий слушатель штатно выгрузиться
+  switch --signal pause                    притупить перекодировку (это делает окно настройки, когда
+                                           оно в фокусе: наши Ctrl+C/Ctrl+V не должны лететь в окно)
+  switch --signal resume                   разбудить перекодировку после окна
   switch --send \"ctrl+shift\" [--count 2]     отправить комбинацию в систему (проверка)
   switch --selftest \"rctrl\" --count 2        слушать и сразу отправить самому себе
   switch --selftest \"\"                       то же, но с комбинацией из конфига

@@ -5,7 +5,8 @@
 //! человеку приходится самому искать иконку в трее и перезапускать слушателя, а это ровно то, что
 //! раздражает в аналогах. Второй случай — запуск нового экземпляра: прежний обязан штатно
 //! выгрузиться, иначе мьютекс слушателя (`instance`) не отдаст имя, а force-kill оставит журнал
-//! недописанным.
+//! недописанным. Третий — окно настройки просит притупить перекодировку на время своей жизни
+//! (`Pause`/`Resume`): пока человек набирает комбинацию, никакие впрыски в его же окно не нужны.
 //!
 //! Почему message-only окно, а не именованное событие. Событие (`SetEvent`/`WaitForSingleObject`)
 //! глобально на сессию: его услышит любой слушатель, а не тот, кому писали, и передать по нему
@@ -48,7 +49,25 @@ pub enum Signal {
     Reload,
     /// Запустилась новая копия: прежняя обязана штатно выйти и освободить имя слушателя.
     Takeover,
+    /// Открылось окно настройки — притупить перекодировку, пока окно живо.
+    ///
+    /// Пока окно открыто, человек набирает комбинацию, и любое срабатывание запускает впрыски
+    /// (Ctrl+C, Ctrl+V, стрелки) в фокусное окно — то есть в само окно записи. Замер 2026-12-06:
+    /// журнал ловит `fired: rule=double_hotkey` через 109 с после открытия окна, и набор
+    /// `LShift+RShift` после этого не дописывается, а в системе на секунду остаются логически
+    /// зажатыми Ctrl и Shift — отсюда глючные Alt+Tab и клики по иконкам.
+    Pause,
+    /// Окно настройки закрылось — снять [`Signal::Pause`].
+    Resume,
 }
+
+/// Все сигналы, которые умеет принимать слушатель. Порядок = порядок id в [`IDS`].
+const ALL: [Signal; 4] = [
+    Signal::Reload,
+    Signal::Takeover,
+    Signal::Pause,
+    Signal::Resume,
+];
 
 impl Signal {
     /// Строка для `RegisterWindowMessageW`. Префикс `QEX.` — чтобы не пересечься с чужими
@@ -57,6 +76,8 @@ impl Signal {
         match self {
             Signal::Reload => "QEX.Switch.reload",
             Signal::Takeover => "QEX.Switch.takeover",
+            Signal::Pause => "QEX.Switch.pause",
+            Signal::Resume => "QEX.Switch.resume",
         }
     }
 
@@ -83,7 +104,9 @@ type Handler = Arc<dyn Fn(Signal, u32) + Send + Sync + 'static>;
 static HANDLER: Mutex<Option<Handler>> = Mutex::new(None);
 
 /// Держим id, чтобы в процедуре не звать `RegisterWindowMessageW` на каждое сообщение.
-static IDS: Mutex<Option<(u32, u32)>> = Mutex::new(None);
+/// Пары «id → сигнал» ровно те, что перечислены в [`ALL`]: четыре зарегистрированных имени — это
+/// четыре разных числа, и угадывать по старым двум было бы «сигнал Pause долетит как Takeover».
+static IDS: Mutex<Option<[(u32, Signal); ALL.len()]>> = Mutex::new(None);
 
 /// Нить приёмника: по ней [`shutdown`] стучится в цикл сообщений, когда процесс решает выйти.
 static WORKER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
@@ -133,7 +156,7 @@ pub fn shutdown() {
 
 /// Поставить окно и крутить его цикл сообщений, пока поток не попросят закрыть.
 fn run() {
-    let ids = (Signal::Reload.message_id(), Signal::Takeover.message_id());
+    let ids: [(u32, Signal); ALL.len()] = ALL.map(|signal| (signal.message_id(), signal));
     *IDS.lock().expect("ids lock poisoned") = Some(ids);
     *THREAD_ID.lock().expect("thread id lock poisoned") = Some(unsafe { GetCurrentThreadId() });
 
@@ -199,20 +222,16 @@ unsafe extern "system" fn wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     let known = IDS.lock().ok().and_then(|g| *g);
-    if let Some((reload, takeover)) = known
-        && (msg == reload || msg == takeover)
+    if let Some(table) = known
+        && let Some((_, signal)) = table.iter().find(|(id, _)| *id == msg)
     {
-        let signal = if msg == reload {
-            Signal::Reload
-        } else {
-            Signal::Takeover
-        };
         let handler = HANDLER.lock().map(|g| g.clone()).ok().flatten();
         if let Some(handler) = handler {
             // pid отправителя передаёт `post` через lParam. Ноль означает, что стукнул не наш
             // CLI: зарегистрировать то же имя сообщения может любая программа, и в журнале это
-            // будет видно по pid 0.
-            handler(signal, lparam.0.max(0) as u32);
+            // будет видно по pid 0. Для Pause это pid окна настройки — по нему слушатель потом
+            // проверяет, живо ли ещё окно.
+            handler(*signal, lparam.0.max(0) as u32);
         }
         return LRESULT(0);
     }

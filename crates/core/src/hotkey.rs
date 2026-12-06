@@ -429,7 +429,10 @@ enum TokenError {
 /// влево со стороной Left», чего в конфиге нет.
 pub fn web_code(code: &str) -> Option<Token> {
     let side = |id: KeyId, side: Side| Token { id, side };
-    let plain = |id: KeyId| Token { id, side: Side::Any };
+    let plain = |id: KeyId| Token {
+        id,
+        side: Side::Any,
+    };
 
     match code {
         "ControlLeft" => return Some(side(KeyId::Ctrl, Side::Left)),
@@ -449,7 +452,7 @@ pub fn web_code(code: &str) -> Option<Token> {
         && letter.as_bytes()[0].is_ascii_alphabetic()
     {
         return Some(plain(KeyId::Char(
-            letter.as_bytes()[0].to_ascii_uppercase() as char
+            letter.as_bytes()[0].to_ascii_uppercase() as char,
         )));
     }
     if let Some(rest) = code.strip_prefix("Digit")
