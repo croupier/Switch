@@ -1092,22 +1092,30 @@ impl Hotkeys for TapKeys<'_> {
             "keys: возвращаем выделение: {steps} шагов Shift+← (левый Shift)"
         ));
         self.backend.inject(&[self.shift], true)?;
-        let walked = walk_left(self.backend.as_mut(), self.left, steps);
+        // Между Shift вниз и первой «стрелкой» держим ту же паузу, что и у любого тапа: окно берёт
+        // состояние модификаторов из обрабатываемого события, и «стрелка», пришедшая в ту же
+        // миллисекунду, что и Shift, читается как обычная «стрелка» — она схлопывает выделение
+        // вместо того чтобы расширять его.
+        thread::sleep(Duration::from_millis(self.hold_ms));
+        let walked = walk_left(self.backend.as_mut(), self.left, steps, self.hold_ms);
         let released = self.backend.inject(&[self.shift], false);
         walked?;
         released
     }
 }
 
-/// Шагает стрелкой влево `steps` раз. Shift здесь не при чём — его удерживает вызывающий код,
-/// чтобы при ошибке на полпути всё равно можно было его отпустить.
+/// Шагает стрелкой влево `steps` раз, каждую ступеньку — как настоящий тап: столько же времени
+/// между вниз и вверх. Shift здесь не при чём — его удерживает вызывающий код, чтобы при ошибке на
+/// полпути всё равно можно было его отпустить.
 fn walk_left(
     backend: &mut dyn InputBackend,
     left: PhysicalKey,
     steps: usize,
+    hold_ms: u64,
 ) -> Result<(), BackendError> {
     for _ in 0..steps {
         backend.inject(&[left], true)?;
+        thread::sleep(Duration::from_millis(hold_ms));
         backend.inject(&[left], false)?;
     }
     Ok(())
