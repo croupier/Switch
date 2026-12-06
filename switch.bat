@@ -15,7 +15,11 @@ if exist "%ROOT%app\switch.exe" set "EXE=%ROOT%app\switch.exe"
 if not defined EXE if exist "%ROOT%target\release\switch.exe" set "EXE=%ROOT%target\release\switch.exe"
 if not defined EXE if exist "%ROOT%target\debug\switch.exe" set "EXE=%ROOT%target\debug\switch.exe"
 if not defined EXE (
-    echo Бинарник switch.exe не найден. Соберите: cargo build --workspace --release
+    echo Бинарник switch.exe не найден. Соберите: cargo build --release -p switch-app -p switch-stub
+    echo (окно настройки, если нужно: cargo build --release -p switch-ui)
+    echo Одной --workspace --release нельзя: Cargo объединяет features крейта windows между
+    echo пакетами, у switch.exe появляется импорт TaskDialogIndirect из comctl32 v6, и он
+    echo не стартует (0xC0000139, в журнале ни строки).
     pause
     exit /b 1
 )
@@ -93,8 +97,11 @@ goto after
 :listen
 rem Два слушателя сработают на каждое нажатие дважды, поэтому прежний снимаем: taskkill сам
 rem различает «нет такой задачи» и «убил», отдельная проверка не нужна.
+rem /F оставляет в лотке картинку от мёртвого процесса, и новый слушатель может не подняться,
+rem пока уходящий держит мьютекс. Штатный уход для этого и задуман --signal takeover, но
+rem слушатель его пока только пишет в журнал (шаг 3 этапа). Когда вытеснение заработает,
+rem сюда вернётся просьба уйти самому, а /F останется запасным вариантом.
 taskkill /IM switch.exe /F >nul 2>&1
-if defined HIDE echo Спрятанное срабатывание: приложения и Punto клавиш не увидят.
 start "" /wait "%EXE%" %HIDE%
 echo.
 echo Слушатель остановлен.
