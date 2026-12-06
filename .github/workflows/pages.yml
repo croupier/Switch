@@ -57,6 +57,9 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     needs: build
+    # Окружение github-pages принимает деплой только с ветки по умолчанию: без этого условия
+    # каждый пуш в фичевую ветку падал бы красным крестом на пустом шаге.
+    if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/')
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
