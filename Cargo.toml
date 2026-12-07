@@ -16,7 +16,7 @@ members = ["crates/core", "crates/win", "crates/app", "crates/stub", "crates/ui"
 default-members = ["crates/core", "crates/win", "crates/app", "crates/stub"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 
 # Профиль релиза. Слушатель живёт в лотке у человека и попадает в MSI, поэтому размер важнее
