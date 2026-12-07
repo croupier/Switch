@@ -11,22 +11,33 @@
 //! состояние Caps Lock и один настоящий переход. Он нужен потому, что переключение проверяется без
 //! клавиатуры и без разблокированного экрана (замер 2026-12-07), а перехват — нет.
 //!
+//! Режим `switch-mac-probe clipboard` — буфер обмена: что в нём лежит, и возвращаются ли картинка и
+//! файлы после того, как мы переписали текст. Тоже headless-проверка: `NSPasteboard` доступен из
+//! SSH-сессии даже при заблокированном экране (замер 2026-12-07), а Cmd+C — нет.
+//!
 //! Проверяемое различие двух «глухих» состояний: невыданное право (тап не создаётся) и активный
 //! безопасный ввод (тап создаётся, но обычных клавиш не видит). Первая строка отвечает на первый
 //! вопрос, вторая — на второй.
 
+use std::io::Write;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
+use std::time::Instant;
 
+use switch_core::clipboard::Clipboard;
 use switch_core::hotkey::{KeyId, PhysicalKey, Side};
 use switch_core::input::{Control, EventHandler, KeyEvent};
-use switch_mac::{inject, keycode, layout, permissions, secure, tap};
+use switch_mac::{clipboard, inject, keycode, layout, permissions, secure, tap};
 
 fn main() {
     let first = std::env::args().nth(1);
     if first.as_deref() == Some("layout") {
         return probe_layout();
+    }
+    if first.as_deref() == Some("clipboard") {
+        return probe_clipboard();
     }
     let seconds = first
         .and_then(|arg| arg.parse::<u64>().ok())
@@ -115,6 +126,136 @@ fn probe_layout() {
     println!("включение регистра: {}", layout::latch_caps());
     println!("caps lock после: {:?}", layout::caps_state());
     println!("обратно: {}", layout::switch_layout());
+}
+
+/// Буфер обмена: что лежит, что остаётся после нашей замены текста и как быстро видна чужая запись.
+///
+/// Порядок вывода — порядок конвейера: взгляд → снимок → замена → возврат → сверка байтов. Так по
+/// журналу видно, на каком шаге macOS-слой отстаёт от Windows.
+fn probe_clipboard() {
+    let mut cb = clipboard::MacClipboard::new();
+    println!("{}", clipboard_state(&mut cb, "было"));
+
+    let picture = png();
+    let url = b"file:///etc/hosts".to_vec();
+    if let Err(err) = cb.set_types(&[
+        ("public.utf8-plain-text", "слово".as_bytes()),
+        ("public.png", &picture),
+        ("public.file-url", &url),
+    ]) {
+        println!("положить текст, PNG и файл не удалось: {err}");
+        return;
+    }
+    println!(
+        "{}",
+        clipboard_state(&mut cb, "положили текст + PNG + файл")
+    );
+
+    let backup = match cb.snapshot() {
+        Ok(backup) => backup,
+        Err(err) => {
+            println!("снимок не удался: {err}");
+            return;
+        }
+    };
+    println!(
+        "снимок: тип {}, снято {} ({}), потеряно {} ({:?}), из них содержимое {:?}",
+        backup.kind.label(),
+        backup.captured.len(),
+        backup.captured.join(", "),
+        backup.lost.len(),
+        backup.lost,
+        backup.lost_content,
+    );
+
+    if let Err(err) = cb.set_text("ПЕРЕКОДИРОВАНО") {
+        println!("замена текста не удалась: {err}");
+        return;
+    }
+    println!("{}", clipboard_state(&mut cb, "после нашей замены текста"));
+    match cb.restore() {
+        Ok(()) => println!("возврат: принят"),
+        Err(err) => println!("возврат: {err}"),
+    }
+    println!("{}", clipboard_state(&mut cb, "после возврата"));
+    println!(
+        "байты картинки совпали: {}, файла: {}",
+        cb.read_named("public.png").as_deref() == Some(picture.as_slice()),
+        cb.read_named("public.file-url").as_deref() == Some(url.as_slice()),
+    );
+
+    // Ответ другого процесса: `wait_change` обязан поймать запись, не доходя до конца окна опроса.
+    let before = match cb.peek() {
+        Ok(peek) => peek.text,
+        Err(err) => {
+            println!("взгляд перед чужой записью не удался: {err}");
+            return;
+        }
+    };
+    let mut child = Command::new("/usr/bin/pbcopy")
+        .stdin(Stdio::piped())
+        .spawn();
+    match &mut child {
+        Ok(process) => {
+            if let Some(mut stdin) = process.stdin.take() {
+                // Только ASCII: `pbcopy` кодирует вход по локали, и кириллица приходит другими
+                // байтами (замер 2026-12-07: UTF-8 превратился в `–≤—В–Њ—А–Њ–є`).
+                let _ = stdin.write_all(b"foreign write\n");
+            }
+            let _ = process.wait();
+        }
+        Err(err) => println!("pbcopy не запустился: {err}"),
+    }
+    // Часами отсчитываем от выхода писавшего процесса: столько и ждёт наш опрос в конвейере.
+    let started = Instant::now();
+    let seen = cb.wait_change(&before).expect("опрос не падает");
+    println!(
+        "чужая запись: wait_change вернул {} через {} мс — {}",
+        if seen.is_some() { "некоторое содержимое" } else { "ничего" },
+        started.elapsed().as_millis(),
+        seen.map(|peek| peek.text.unwrap_or_default()).unwrap_or_default(),
+    );
+}
+
+/// Одна строка (плюс список типов) про текущее состояние буфера.
+fn clipboard_state(cb: &mut clipboard::MacClipboard, tag: &str) -> String {
+    let Ok(peek) = cb.peek() else {
+        return format!("{tag}: буфер не читается");
+    };
+    let text = peek.text.unwrap_or_default();
+    let mut line = format!(
+        "{tag}: тип {}, текст «{}», прочих типов {}",
+        peek.kind.label(),
+        shorten(&text, 30),
+        peek.extra.len(),
+    );
+    for name in &peek.extra {
+        let size = cb
+            .read_named(name)
+            .map_or_else(|| "данных нет".to_string(), |bytes| format!("{} байт", bytes.len()));
+        line.push_str(&format!("\n  {name}: {size}"));
+    }
+    line
+}
+
+/// Минимальный валидный PNG 1x1 — тот же вектор, что в тестах модуля.
+fn png() -> Vec<u8> {
+    vec![
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+        0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ]
+}
+
+fn shorten(text: &str, limit: usize) -> String {
+    let count = text.chars().count();
+    if count <= limit {
+        return text.to_string();
+    }
+    let head: String = text.chars().take(limit).collect();
+    format!("{head}… ({count})")
 }
 
 fn count(counter: &Arc<Mutex<u64>>) -> u64 {    *counter.lock().expect("счётчик отравлен")

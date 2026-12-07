@@ -1255,6 +1255,13 @@ fn run_recode(
     let Some(clipboard) = make_clipboard() else {
         return Err("буфер обмена на этой платформе ещё не подключён".into());
     };
+    // Поле пароля на macOS держит безопасный ввод: до focused-окна наши Cmd+C/Cmd+V не доходят,
+    // а буфер мы уже стёрли бы снимком и записью. Отказываемся до первого нажатия (замер —
+    // `crates/mac/src/secure.rs`: придут только модификаторы).
+    #[cfg(target_os = "macos")]
+    if platform::secure::current().is_some_and(|session| session.hides_plain_keys()) {
+        return Err("безопасный ввод держит клавиатуру: перекодировку не делаем".into());
+    }
     let Some(backend) = make_keys(hold_ms, journal) else {
         return Err("симуляция Ctrl+C/Ctrl+V на этой платформе недоступна".into());
     };
@@ -1281,7 +1288,11 @@ fn make_clipboard() -> Option<Box<dyn Clipboard>> {
     {
         Some(Box::new(switch_win::clipboard::WinClipboard::new()))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        Some(Box::new(platform::clipboard::MacClipboard::new()))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         None
     }
