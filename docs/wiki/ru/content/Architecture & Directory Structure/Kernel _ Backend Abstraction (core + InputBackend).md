@@ -104,7 +104,7 @@ graph TB
 **Источники раздела**
 - [lib.rs:9-21](file://crates/core/src/lib.rs#L9-L21)
 - [input.rs:9-59](file://crates/core/src/input.rs#L9-L59)
-- [engine.rs:9-90](file://crates/core/src/engine.rs#L9-L90)
+- [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)
 - [config.rs:14-68](file://crates/core/src/config.rs#L14-L68)
 
 ### Контракт трейта `InputBackend`
@@ -292,8 +292,8 @@ flowchart TD
 4. Одиночное правило выжидает до момента, когда зажатых клавиш не осталось вовсе; посторонняя клавиша внутри серии дисквалифицирует её до полного отпускания.
 
 **Источники раздела**
-- [engine.rs:23-90](file://crates/core/src/engine.rs#L23-L90)
-- [engine.rs:90-212](file://crates/core/src/engine.rs#L90-L212)
+- [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)
+- [engine.rs:92-216](file://crates/core/src/engine.rs#L92-L216)
 - [hook.rs:97-121](file://crates/win/src/hook.rs#L97-L121)
 
 ## Подробный разбор компонентов
@@ -398,7 +398,7 @@ sequenceDiagram
 
 **Источники диаграмм**
 - [hook.rs:97-121](file://crates/win/src/hook.rs#L97-L121)
-- [engine.rs:90-212](file://crates/core/src/engine.rs#L90-L212)
+- [engine.rs:92-216](file://crates/core/src/engine.rs#L92-L216)
 - [main.rs:520-750](file://crates/app/src/main.rs#L520-L750)
 - [action.rs:15-99](file://crates/core/src/action.rs#L15-L99)
 
@@ -453,8 +453,8 @@ sequenceDiagram
 **Источники раздела**
 - [engine.rs:14-21](file://crates/core/src/engine.rs#L14-L21)
 - [engine.rs:57-61](file://crates/core/src/engine.rs#L57-L61)
-- [engine.rs:139-168](file://crates/core/src/engine.rs#L139-L168)
-- [engine.rs:181-204](file://crates/core/src/engine.rs#L181-L204)
+- [engine.rs:143-190](file://crates/core/src/engine.rs#L143-L190)
+- [engine.rs:165-216](file://crates/core/src/engine.rs#L165-L216)
 
 ### Потребление удерживаемых клавиш
 
@@ -492,8 +492,8 @@ sequenceDiagram
 Тесты подтверждают: синтетическое нажатие не завершает комбинацию `ctrl+shift`, а движок с `ignore_injected = false` её принимает.
 
 **Источники раздела**
-- [engine.rs:97-101](file://crates/core/src/engine.rs#L97-L101)
-- [engine.rs:460-478](file://crates/core/src/engine.rs#L460-L478)
+- [engine.rs:92-106](file://crates/core/src/engine.rs#L92-L106)
+- [engine.rs:447-466](file://crates/core/src/engine.rs#L447-L466)
 - [config.rs:49-68](file://crates/core/src/config.rs#L49-L68)
 
 ## Анализ зависимостей
@@ -565,7 +565,7 @@ graph LR
 Для очень больших наборов правил точками оптимизации могут стать индексация по основной клавише и фильтрация вооружённых слотов по вхождению частичной спецификации — при сохранении постоянства времени обработки на событие.
 
 **Источники раздела**
-- [engine.rs:116-204](file://crates/core/src/engine.rs#L116-L204)
+- [engine.rs:111-190](file://crates/core/src/engine.rs#L111-L190)
 - [hook.rs:86-95](file://crates/win/src/hook.rs#L86-L95)
 - [main.rs:541-636](file://crates/app/src/main.rs#L541-L636)
 - [main.rs:637-715](file://crates/app/src/main.rs#L637-L715)
@@ -586,8 +586,8 @@ graph LR
 Журнал помнит старт прослушивания, сработавшие правила, результаты и ошибки перекодировки и исходы действий — по нему видно, на каком этапе остановилась обработка.
 
 **Источники раздела**
-- [engine.rs:97-114](file://crates/core/src/engine.rs#L97-L114)
-- [engine.rs:139-155](file://crates/core/src/engine.rs#L139-L155)
+- [engine.rs:92-118](file://crates/core/src/engine.rs#L92-L118)
+- [engine.rs:143-163](file://crates/core/src/engine.rs#L143-L163)
 - [main.rs:541-750](file://crates/app/src/main.rs#L541-L750)
 
 ## Заключение
@@ -687,4 +687,4 @@ impl InputBackend for MyBackend {
 **Источники раздела**
 - [input.rs:33-56](file://crates/core/src/input.rs#L33-L56)
 - [lib.rs:22-51](file://crates/win/src/lib.rs#L22-L51)
-- [engine.rs:23-90](file://crates/core/src/engine.rs#L23-L90)
+- [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)
