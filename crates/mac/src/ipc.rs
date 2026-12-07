@@ -202,6 +202,11 @@ fn run(journal: Arc<Journal>) {
 
 /// Крутить приёмник на слушающем сокете, пока `quit` не выставят.
 fn serve(fd: RawFd, path: &Path, journal: &Journal, on_signal: &Handler, quit: &AtomicBool) {
+    // Чем мы владеем, запоминаем ДО цикла: в этот момент по пути лежит только что привязанный НАШ
+    // сокет. Снимать будем по этой паре, а не по дескриптору: у доменного сокета на macOS `fstat`
+    // отдаёт `st_dev = -1` и собственный номер, не совпадающий с `stat` по пути (замер 2026-12-07 —
+    // тест `cleanup_keeps_a_socket_the_newer_instance_owns` на этой разнице и упал).
+    let ours = path_id(path);
     loop {
         if quit.load(Ordering::SeqCst) {
             break;
@@ -234,6 +239,55 @@ fn serve(fd: RawFd, path: &Path, journal: &Journal, on_signal: &Handler, quit: &
     unsafe { libc::close(fd) };
     // Снимать файл обязан именно приёмник: иначе следующий запуск найдёт висячий сокет, и `connect`
     // к нему сообщит человеку не «никто не слушает», а непонятную ошибку пути.
+    remove_own_socket(path, ours, journal);
+}
+
+/// Что лежит по пути `path`: пара «устройство + индекс» или `None`, если файла нет.
+fn path_id(path: &Path) -> Option<(u64, u64)> {
+    let cpath = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: путь — валидный NUL-терминированный указатель, структура локальная.
+    if unsafe { libc::stat(cpath.as_ptr(), stat.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    // SAFETY: stat вернул 0, значит структура заполнена.
+    let stat = unsafe { stat.assume_init() };
+    Some((stat.st_dev as u64, stat.st_ino as u64))
+}
+
+/// Снять сокетный файл, только если по этому пути всё ещё лежит НАШ сокет.
+///
+/// Гонка измерена 2026-12-07 на мини (`/tmp/takeover-test.sh`, прогон «вытеснение запуском второй
+/// копии»): старый слушатель отпускает замок экземпляра в конце `run()`, а свой сокет снимает
+/// позже — в `ipc::shutdown()`. Новый экземпляр занимает имя сразу, поднимает свой приёмник, а
+/// старый доходит до снятия и стирает уже чужой файл. Слушатель остаётся живым и глухим:
+/// `--signal reload` отвечает «слушатель не принимает: No such file or directory», и ни `Pause` из
+/// окна настройки, ни `Takeover` больше не доходят.
+///
+/// Если по своему пути не удалось прочитать `stat` (файла там уже нет или он недоступен), ничего не
+/// делаем: следующий экземпляр снимет висячий сокет сам при привязке, а ошибочное удаление чужого
+/// оглушает слушателя.
+fn remove_own_socket(path: &Path, ours: Option<(u64, u64)>, journal: &Journal) {
+    let Some(on_disk) = path_id(path) else {
+        return;
+    };
+    match ours {
+        Some(id) if id == on_disk => {}
+        Some(_) => {
+            journal.line(
+                "ipc: по пути сокета лежит файл другого процесса — не снимаем, иначе новый \
+                 слушатель оглохнет",
+            );
+            return;
+        }
+        None => {
+            journal.line(
+                "ipc: не удалось узнать свой сокет — файл оставляем, следующий экземпляр снимет \
+                 его при привязке",
+            );
+            return;
+        }
+    }
     if let Err(err) = unlink(path) {
         journal.line(&format!("ipc: не снять сокет {}: {err}", path.display()));
     }
@@ -501,7 +555,7 @@ fn unlink(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Handler, Signal, listen_on, post_to, serve, sockaddr_for, unlink,
+        Handler, Signal, listen_on, path_id, post_to, remove_own_socket, serve, sockaddr_for, unlink,
     };
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
@@ -585,5 +639,64 @@ mod tests {
             !path.exists(),
             "приёмник обязан снять сокетный файл при выходе"
         );
+    }
+
+    /// Снимать разрешено только свой файл: иначе умирающий слушатель оглушает тот, который уже
+    /// слушает.
+    #[test]
+    fn cleanup_keeps_a_socket_the_newer_instance_owns() {
+        let mut path = std::env::temp_dir();
+        path.push(PathBuf::from(format!(
+            "qex-switch-own-{}.sock",
+            std::process::id()
+        )));
+        let _ = unlink(&path);
+        let journal = Journal::console_only(false);
+
+        let first = listen_on(&path).expect("первый приёмник обязан поднять сокет");
+        let first_id = path_id(&path).expect("сразу после привязки по пути лежит наш сокет");
+        // Так ведёт себя новый экземпляр: `listen_on` сам снимает висячий файл и ставит свой.
+        let second = listen_on(&path).expect("второй приёмник обязан подняться поверх чужого файла");
+        let second_id = path_id(&path).expect("и снова по пути лежит свежий сокет");
+        assert_ne!(second_id, first_id, "проверка бессмысленна, если индекс тот же");
+
+        // Развязка гонки: старый приходит снимать сокет ПОСЛЕ того, как путь занял новый.
+        remove_own_socket(&path, Some(first_id), &journal);
+        assert!(path.exists(), "чужой сокет стирать нельзя");
+        assert_eq!(
+            path_id(&path),
+            Some(second_id),
+            "по пути должен остаться сокет нового приёмника"
+        );
+
+        remove_own_socket(&path, Some(second_id), &journal);
+        assert!(!path.exists(), "свой файл приёмник обязан снять");
+
+        for fd in [first, second] {
+            // SAFETY: оба дескриптора созданы listen_on в этом тесте и больше не используются.
+            unsafe { libc::close(fd) };
+        }
+    }
+
+    /// Без подтверждения владельца файл не трогаем: следующий экземпляр снимет его сам при привязке.
+    #[test]
+    fn cleanup_without_identity_keeps_the_file() {
+        let mut path = std::env::temp_dir();
+        path.push(PathBuf::from(format!(
+            "qex-switch-unk-{}.sock",
+            std::process::id()
+        )));
+        let _ = unlink(&path);
+        let journal = Journal::console_only(false);
+        let fd = listen_on(&path).expect("приёмник обязан поднять сокет");
+        let ours = path_id(&path).expect("сразу после привязки по пути лежит наш сокет");
+
+        remove_own_socket(&path, None, &journal);
+        assert_eq!(path_id(&path), Some(ours), "файл обязан остаться на месте");
+
+        remove_own_socket(&path, Some(ours), &journal);
+        assert!(!path.exists(), "свой файл снимается как обычно");
+        // SAFETY: дескриптор создан listen_on выше и закрытие до этого места ему не требовалось.
+        unsafe { libc::close(fd) };
     }
 }
