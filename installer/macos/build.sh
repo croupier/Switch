@@ -2,7 +2,7 @@
 # Сборка .app и .dmg qexSwitcher для macOS.
 #
 #   installer/macos/build.sh                       # cargo → .app → ad-hoc подпись → .dmg → замеры
-#   installer/macos/build.sh --skip-compile        # взять готовые target/release/{switch,stub}
+#   installer/macos/build.sh --skip-compile        # взять готовые target/release/{switch,stub,switch-ui}
 #   installer/macos/build.sh --version 0.4.0       # перебить версию из Cargo.toml
 #   installer/macos/build.sh --out /tmp/pkg        # каталог результата
 #   installer/macos/build.sh --autostart install    # поставит LaunchAgent на собранный бандл
@@ -168,18 +168,21 @@ log "macOS $(sw_vers -productVersion) · сборка $(sw_vers -buildVersion)"
 # --- сборка кода ------------------------------------------------------------------------
 
 if [ "$SKIP_COMPILE" -eq 0 ]; then
-  # Ровно два пакета, не --workspace: crates/win под macOS не собирается (он про Win32), а
-  # crates/ui требует Tauri и проверяется отдельно.
+  # Ровно три пакета, не --workspace: crates/win под macOS не собирается (он про Win32).
+  # crates/ui здесь же, потому что без окна настройки человеку негде поменять хоткей: иконки в
+  # строке состояния пока нет, а `switch --settings` ищет switch-ui рядом со своим файлом.
   export MACOSX_DEPLOYMENT_TARGET="$DEPLOY_TARGET"
-  log "-> cargo build --release -p switch-app -p switch-stub"
-  (cd "$REPO" && cargo build --release -p switch-app -p switch-stub) >>"$JOURNAL" 2>&1 ||
+  log "-> cargo build --release -p switch-app -p switch-stub -p switch-ui"
+  (cd "$REPO" && cargo build --release -p switch-app -p switch-stub -p switch-ui) >>"$JOURNAL" 2>&1 ||
     fail "cargo build вернул nonzero — подробности в $JOURNAL"
 fi
 
 BIN="$REPO/target/release/switch"
 STUB_BIN="$REPO/target/release/stub"
+UI_BIN="$REPO/target/release/switch-ui"
 [ -x "$BIN" ] || fail "нет $BIN — убери --skip-compile"
 [ -x "$STUB_BIN" ] || fail "нет $STUB_BIN — собери switch-stub"
+[ -x "$UI_BIN" ] || fail "нет $UI_BIN — собери switch-ui, иначе бандл нечем открыть"
 
 # --- стаджинг бандла --------------------------------------------------------------------
 
@@ -187,7 +190,8 @@ rm -rf "$STAGE"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/switch"
 cp "$STUB_BIN" "$APP/Contents/MacOS/stub"
-chmod 755 "$APP/Contents/MacOS/switch" "$APP/Contents/MacOS/stub"
+cp "$UI_BIN" "$APP/Contents/MacOS/switch-ui"
+chmod 755 "$APP/Contents/MacOS/switch" "$APP/Contents/MacOS/stub" "$APP/Contents/MacOS/switch-ui"
 
 # LSUIElement — чтобы фоновый слушатель не плодил иконку в Dock: на Windows то же делает
 # запуск без консоли, на macOS об этом говорит только этот ключ.
@@ -220,7 +224,7 @@ log "бандл: $APP ($(du -s -h "$APP" | awk '{ print $1 }'))"
 
 # Изнутри наружу: сначала исполняемые файлы, потом бандл. Обратный порядок даёт «bundle is signed
 # but its contents are not», и `codesign --verify` такой бандл отвергает.
-for target in "$APP/Contents/MacOS/switch" "$APP/Contents/MacOS/stub"; do
+for target in "$APP/Contents/MacOS/switch" "$APP/Contents/MacOS/stub" "$APP/Contents/MacOS/switch-ui"; do
   codesign --force --sign - --identifier "$BUNDLE_ID.$(basename "$target")" "$target" >>"$JOURNAL" 2>&1 ||
     fail "не удалось подписать $target"
 done
@@ -248,7 +252,7 @@ hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG" 
   fail "hdiutil create вернул nonzero"
 
 log "артефакт: $(basename "$DMG") ($(du -s -h "$DMG" | awk '{ print $1 }'))"
-for f in "$DMG" "$APP/Contents/MacOS/switch" "$APP/Contents/MacOS/stub"; do
+for f in "$DMG" "$APP/Contents/MacOS/switch" "$APP/Contents/MacOS/stub" "$APP/Contents/MacOS/switch-ui"; do
   log "sha256 $(shasum -a 256 "$f" | awk '{ print $1 }')  $(basename "$f")"
 done
 # minos из Mach-O — то, что реально заявляет бинарник. MACOSX_DEPLOYMENT_TARGET влияет на него,
