@@ -259,6 +259,18 @@ fn key_trace(ui: tauri::State<'_, Ui>, kind: String, code: String, key: String, 
     say(&ui, &format!("key: {kind} code={code} key={key} repeat={flag}"));
 }
 
+/// Чем закончилась запись: набор, пояснение и тревожность строки.
+///
+/// Нужен, чтобы по журналу отличить потерю события от раннего финала. Число строк `key:` само по
+/// себе не отвечает на этот вопрос: и «клавишу не принесли», и «набор закрылся по сверке группы»
+/// дают меньше событий, чем отправлено (замер 2026-12-08 на мини: 3 следа при 4 впрыснутых
+/// событиях, финал наступил на кейапе правого Shift).
+#[tauri::command]
+fn record_end(ui: tauri::State<'_, Ui>, spec: String, reason: String, warning: bool) {
+    let mark = if warning { "прервано" } else { "готово" };
+    say(&ui, &format!("ui: набор {mark}: «{spec}» — {reason}"));
+}
+
 /// Состояние окна настройки.
 ///
 /// Только журнал: нажатия слушает сама страница, и Rust больше не держит ни флага записи,
@@ -499,9 +511,11 @@ fn main() {
     tell(&format!(
         "ui: вкладка {}, конфиг {}, запись при старте: {record}",
         tab.as_str(),
+        // Реальный путь, а не «рядом с exe»: на macOS каталог настроек — профиль пользователя, и
+        // подсказка про соседнюю папку там просто соврала бы.
         path.as_ref()
             .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "рядом с exe".to_string())
+            .unwrap_or_else(|| config::locate(None).display().to_string())
     ));
     // `set` вернёт ошибку, если значение уже задано, — повториться здесь нечему, один процесс это
     // один запуск.
@@ -515,6 +529,7 @@ fn main() {
             read_state,
             codes_to_spec,
             key_trace,
+            record_end,
             save,
             quit
         ])
