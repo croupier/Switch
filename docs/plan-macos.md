@@ -363,6 +363,35 @@ SSH-сессии при заблокированном экране): `TISCreate
    «Открыть» в контекстном меню Finder.
 3. Автообновление сознательно откладываем: сначала ручной путь «скачал новый DMG → заменил».
 
+### Что мерилось при сборке (2026-12-07, Mac mini, arm64)
+
+Сборка — `installer/macos/build.sh`: `cargo build --release -p switch-app -p switch-stub` (не
+`--workspace`: `crates/win` про Win32 и под macOS не собирается), стаджинг бандла, подпись изнутри
+наружу, `hdiutil`, журнал прогона `target/pkg/build-journal.txt` и хеши артефактов. Флаги:
+`--skip-compile`, `--version`, `--out`, `--deploy-target`, `--app-dir` и
+`--autostart install|status|remove`; status и remove намеренно не собирают код, чтобы проверять
+автозапуск можно было и с другим деревом в рабочем каталоге.
+
+Числа прогона:
+
+- бандл 1.4M, dmg 1.0M.
+- подпись: `Identifier=com.qex.switcher`, `Format=app bundle with Mach-O thin (arm64)`,
+  `flags=0x2(adhoc)`, `TeamIdentifier=not set`, `Sealed Resources version=2 rules=13 files=1`.
+- `spctl -a -t exec` — **rejected**. Это ожидание, а не поломка: ad-hoc-подпись не нотариуется,
+  и первый запуск человек делает через «Открыть» в контекстном меню Finder (пункт 2 выше).
+- `MACOSX_DEPLOYMENT_TARGET=13.0` меняет `minos` в Mach-O: в сборке без этой переменной
+  замерено 11.0, с ней — 13.0. Скрипт печатает найденное `minos` рядом с заявленным в Info.plist.
+- sha256: dmg `6c6ebd27e143de9cfde9990ca2fd9a3c1af120b009057601c74963d23d37e797`, switch
+  `49d6061d50545547132fad56cf8ab87a96214edfe330988250d0177bf8c29b2d`, stub
+  `3270941c73f6add72c40c9bed086aafc7da0046b34a8f3fb3e512aa3ea5622ce` — у stub хеш совпадает с
+  предыдущей сборкой, потому что его код между прогонами не менялся.
+- `du -H -h` на BSD печатает размеры блоков, а не человекочитаемое число (замер на мини:
+  «1.4M 0B 1.4M 1.4M»), поэтому в скрипте `du -s -h`.
+
+Конфиг в бандл не кладётся намеренно: на macOS он живёт в каталоге `qexSwitcher` внутри
+`~/Library/Application Support` и создаётся первым запуском, иначе в dmg уезжал бы чей-нибудь
+рабочий набор хоткеев.
+
 ## Этап 9. Тест-план на Mac mini (headless)
 
 1. Проверка по SSH: запущен ли слушатель, ровно один, журнал пишется, права выданы
