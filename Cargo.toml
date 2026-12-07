@@ -50,9 +50,17 @@ libc = "0.2"
 # Буфер обмена macOS: `NSPasteboard` из AppKit. Возьмён `objc2`, а не объявлен вручную, по той же
 # причине, что и `core-graphics` выше, — у типов пастборда (`NSPasteboardTypeString` и остальные)
 # значения живут в AppKit, и вписывать их строками значило бы завести второй источник правды.
+# `NSWorkspace` и `NSRunningApplication` — то же для гейда терминалов: идентификатор бандла
+# переднего плана читается только оттуда (`crates/mac/src/focus.rs`).
 # `default-features = false` — иначе тянется весь AppKit со сотнями классов.
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "libc",
+    "NSPasteboard",
+    "NSRunningApplication",
+    "NSWorkspace",
+] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std",
     # Классы, которыми пользуемся напрямую: строка, список типов, байты.

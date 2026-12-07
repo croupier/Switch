@@ -931,10 +931,15 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
                 switch_win::focus::blocked_reason(&f)
                     .map(|reason| format!("{reason} · pid {} · процесс {}", f.pid, f.process))
             });
-            // Гейта консоли на macOS ещё нет: «консоль» там — приложение на переднем плане по имени
-            // процесса, и это отдельный этап плана. Пока считаем срабатывание легитимным: наш
-            // синтетический Ctrl+C не убивает терминальную оболочку так, как на Windows.
-            #[cfg(not(windows))]
+            // Гейта консоли на macOS нет по классу окна (его там нет), зато есть приложение на
+            // переднем плане: в терминале `Cmd+V` вставит текст в командную строку, и следующий
+            // `Enter` запустит её. Стоп-лист и замер цены вызова — `crates/mac/src/focus.rs`.
+            #[cfg(target_os = "macos")]
+            let reason = platform::focus::current().and_then(|f| {
+                platform::focus::blocked_reason(&f)
+                    .map(|reason| format!("{reason} · pid {} · {}", f.process, f.title))
+            });
+            #[cfg(not(any(windows, target_os = "macos")))]
             let reason: Option<String> = None;
             match reason {
                 Some(reason) => {

@@ -15,6 +15,10 @@
 //! файлы после того, как мы переписали текст. Тоже headless-проверка: `NSPasteboard` доступен из
 //! SSH-сессии даже при заблокированном экране (замер 2026-12-07), а Cmd+C — нет.
 //!
+//! Режим `switch-mac-probe focus` — передний план: чем гейд терминалов отличается от редактора и
+//! сколько стоит вызов. Работает без разблокировки (замер 2026-12-07: передним висит `loginwindow`),
+//! поэтому список запущенных приложений виден целиком, а вот смена переднего плана — нет.
+//!
 //! Проверяемое различие двух «глухих» состояний: невыданное право (тап не создаётся) и активный
 //! безопасный ввод (тап создаётся, но обычных клавиш не видит). Первая строка отвечает на первый
 //! вопрос, вторая — на второй.
@@ -29,7 +33,7 @@ use std::time::Instant;
 use switch_core::clipboard::Clipboard;
 use switch_core::hotkey::{KeyId, PhysicalKey, Side};
 use switch_core::input::{Control, EventHandler, KeyEvent};
-use switch_mac::{clipboard, inject, keycode, layout, permissions, secure, tap};
+use switch_mac::{clipboard, focus, inject, keycode, layout, permissions, secure, tap};
 
 fn main() {
     let first = std::env::args().nth(1);
@@ -38,6 +42,9 @@ fn main() {
     }
     if first.as_deref() == Some("clipboard") {
         return probe_clipboard();
+    }
+    if first.as_deref() == Some("focus") {
+        return probe_focus();
     }
     let seconds = first
         .and_then(|arg| arg.parse::<u64>().ok())
@@ -238,6 +245,58 @@ fn clipboard_state(cb: &mut clipboard::MacClipboard, tag: &str) -> String {
     line
 }
 
+/// Передний план: что видит гейд, чем он отличается терминал от редактора, и сколько стоит вызов.
+///
+/// Список запущенных приложений печатается со значением `blocked_reason`: по нему видно, какие
+/// стоп-листы реально срабатывают на этой машине, а какие записаны «на будущее» и не проверены.
+fn probe_focus() {
+    match focus::current() {
+        Some(front) => println!(
+            "передний план: pid={} процесс={} бандл={} имя={} → {}",
+            front.pid,
+            front.process,
+            front.bundle.as_deref().unwrap_or("(нет)"),
+            front.title,
+            focus::blocked_reason(&front).unwrap_or_else(|| "перекодировать можно".into())
+        ),
+        None => println!("передний план: система не назвала приложение"),
+    }
+
+    // Цена вызова тем же кодом, которым пользуется поток перехвата. C-зонд дал 0.1 мс на 200
+    // вызовов; повторяем, чтобы цифра относилась к сборке, а не к зонду.
+    let first = focus::current();
+    let start = Instant::now();
+    let mut same = 0u32;
+    for _ in 0..200 {
+        if focus::current() == first {
+            same += 1;
+        }
+    }
+    println!(
+        "200 вызовов frontmostApplication: {} мс, совпало с первым: {same}",
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+
+    println!("запущенные приложения:");
+    for app in focus::running() {
+        match focus::blocked_reason(&app) {
+            Some(reason) => println!(
+                "   пропуск: pid={} процесс={} бандл={} имя={} ({reason})",
+                app.pid,
+                app.process,
+                app.bundle.as_deref().unwrap_or("(нет)"),
+                app.title
+            ),
+            None => println!(
+                "   обычный:   pid={} процесс={} бандл={}",
+                app.pid,
+                app.process,
+                app.bundle.as_deref().unwrap_or("(нет)")
+            ),
+        }
+    }
+}
+
 /// Минимальный валидный PNG 1x1 — тот же вектор, что в тестах модуля.
 fn png() -> Vec<u8> {
     vec![
@@ -258,5 +317,6 @@ fn shorten(text: &str, limit: usize) -> String {
     format!("{head}… ({count})")
 }
 
-fn count(counter: &Arc<Mutex<u64>>) -> u64 {    *counter.lock().expect("счётчик отравлен")
+fn count(counter: &Arc<Mutex<u64>>) -> u64 {
+    *counter.lock().expect("счётчик отравлен")
 }
