@@ -16,6 +16,11 @@ tray-icon = "0"
 # Поток трея крутит цикл сообщений Windows (GetMessageW) — сами вызовы берутся отсюда.
 windows.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# Слой macOS: event tap вместо низкоуровневого хука. Имя модуля в коде одно (`platform`), поэтому
+# разница между ОС остаётся видна только в этих двух секциях и в `cfg`.
+switch-mac.workspace = true
+
 # Только для Windows: на Linux rc.exe нет, и ресурсы exe там не нужны.
 [target.'cfg(windows)'.build-dependencies]
 embed-resource.workspace = true

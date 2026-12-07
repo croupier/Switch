@@ -1,0 +1,25 @@
+[package]
+name = "switch-mac"
+version.workspace = true
+edition.workspace = true
+
+# Платформенный слой для macOS: event tap вместо `WH_KEYBOARD_LL`, `CGEventPost` вместо SendInput,
+# `flock` вместо именованного мьютекса, сокет в каталоге программы вместо message-only окна.
+#
+# Имена модулей повторяют `crates/win` намеренно: `crates/app` выбирает реализацию одной строкой
+# (`use switch_win as platform` / `use switch_mac as platform`), и разница между ОС остаётся
+# видна только в `cfg`.
+#
+# `core-graphics` и `core-foundation` взяты крейтами, а не объявлены вручную, потому что коды
+# клавиш (`KeyCode::*`) и поля события (`EventField::*`) — числа из заголовков Apple: вписать их
+# в наш репо числами означало бы завести второй источник правды. Наружу отсюда торчат только
+# объявления функций, которых в этих крейтах нет (`CGEventSourceKeyState`, `CGEventTapEnable`).
+[dependencies]
+switch-core.workspace = true
+core-foundation.workspace = true
+core-graphics.workspace = true
+libc.workspace = true
+
+[[bin]]
+name = "switch-mac-probe"
+path = "src/bin/probe.rs"
