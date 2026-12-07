@@ -161,6 +161,31 @@ installer\build.ps1 -SkipCompile   # взять готовые target\release\*.
 На выходе `target\msi\qexSwitcher-<версия>-win-x64.msi`. `config.json` в стаджинге создаёт сам
 `switch.exe --init`, чтобы в установщик не уехал рабочий конфиг из `app\`.
 
+### Под macOS
+
+```sh
+installer/macos/build.sh                      # cargo -> qexSwitcher.app -> подпись -> .dmg
+installer/macos/build.sh --skip-compile       # взять готовые target/release/{switch,stub}
+installer/macos/build.sh --autostart install  # LaunchAgent на собранный бандл
+```
+
+Бандл подписывается изнутри наружу: сначала бинарники, потом сам бандл. Как и с MSI, в него не
+кладётся рабочий `config.json`, а прогон оставляет журнал `target/pkg/build-journal.txt`
+с выводом `codesign`, вердиктом `spctl`, хешами артефактов и `minos` из Mach-O. Нижняя граница —
+macOS 13 (`--deploy-target`), ею же задан `LSMinimumSystemVersion`.
+
+Подпись ad-hoc, потому что аккаунта разработчика нет: notarization недоступен, и `spctl` пишет
+`rejected` — это факт о сборке, а не ошибка прогона. Первый запуск человек делает через «Открыть»
+в контекстном меню Finder; при пересборке бинарника выданное право может слететь, поэтому
+установленный бандл держат по постоянному пути (`~/Applications`).
+
+Конфиг и журнал рядом с exe на macOS не лежат — они в каталоге `qexSwitcher` внутри
+`~/Library/Application Support`: `config.json`, `switch.log` (с переполнением в `switch.log.1`),
+сокет приёмника сигналов `switch.sock` и замок экземпляра `listener.lock`; автозапуск —
+`~/Library/LaunchAgents/com.qex.switcher.plist`. Право «Расширенные возможности» обязательно:
+без него event tap не создаётся, и слушатель ждёт появления права: сначала отмечает
+ожидание через 30 с, дальше раз в пять минут.
+
 ## Файлы релиза
 
 В GitHub Release лежат ровно три файла:
