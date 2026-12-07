@@ -2925,7 +2925,7 @@ dependencies = [
 
 [[package]]
 name = "switch-mac"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "core-foundation",
  "core-graphics",
@@ -2951,6 +2951,7 @@ version = "0.3.1"
 dependencies = [
  "serde",
  "switch-core",
+ "switch-mac",
  "switch-win",
  "tauri",
  "tauri-build",

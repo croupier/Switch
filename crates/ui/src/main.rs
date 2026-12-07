@@ -52,6 +52,13 @@ use switch_core::journal::Journal;
 use switch_core::record;
 use tauri::{AppHandle, Manager, State};
 
+/// Слой ОС под теми же именами, что и у слушателя (`crates/app`): окну нужны только сигналы и
+/// замок «окно одно на сессию». На Linux слоя нет, и там обе функции молча выключены.
+#[cfg(windows)]
+use switch_win as platform;
+#[cfg(target_os = "macos")]
+use switch_mac as platform;
+
 /// Ключ запуска: какую вкладку открыть. Значения совпадают с идентификаторами вкладок в разметке,
 /// чтобы пункт меню трея и аргумент программы не разъезжались.
 const ARG_TAB: &str = "--tab";
@@ -65,6 +72,10 @@ const TAB_DOUBLE: &str = "double-hotkey";
 /// экземпляр ищет уже открытое окно, чтобы поднять его. Tauri заголовок берёт из конфига, поэтому
 /// читаем мы, а не задаём. Строка общая с треем (`switch_win::window::SETTINGS_TITLE`): он поднимает
 /// это же окно по пункту меню.
+///
+/// Только для Windows: подъёма окна по заголовку в слое macOS нет, и там отказ второго экземпляра
+/// просто протоколируется — окно и так открыто.
+#[cfg(windows)]
 const WINDOW_TITLE: &str = switch_win::window::SETTINGS_TITLE;
 
 /// Вкладка, которую просит открыть трей.
@@ -349,9 +360,9 @@ static FOCUS_GEN: AtomicU64 = AtomicU64::new(0);
 ///пишет, а лишние строки потом приходится читать человеку.
 static PAUSE_SENT: AtomicBool = AtomicBool::new(false);
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn notify_reload(_path: &Path) -> String {
-    match switch_win::ipc::post(switch_win::ipc::Signal::Reload) {
+    match platform::ipc::post(platform::ipc::Signal::Reload) {
         Ok(listener) => {
             format!("применено: слушатель (pid {listener}) перезапускается и перечитает конфиг")
         }
@@ -359,7 +370,8 @@ fn notify_reload(_path: &Path) -> String {
     }
 }
 
-#[cfg(not(windows))]
+/// Нет своего слоя IPC (Linux): окну некому сообщить, сигнал остаётся ручным.
+#[cfg(not(any(windows, target_os = "macos")))]
 fn notify_reload(_path: &Path) -> String {
     "на лету не применилось: перезапустите switch вручную".to_string()
 }
@@ -372,23 +384,23 @@ fn notify_reload(_path: &Path) -> String {
 ///
 /// Смена вкладки, «Сохранить» и перезапуск слушателя паузы не касаются: `Reload` передаёт её новой
 /// копии вместе с нашим pid.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn send_pause(ui: &Ui, on: bool) {
     let was = PAUSE_SENT.swap(on, Ordering::SeqCst);
     if was == on {
         return;
     }
     let signal = if on {
-        switch_win::ipc::Signal::Pause
+        platform::ipc::Signal::Pause
     } else {
-        switch_win::ipc::Signal::Resume
+        platform::ipc::Signal::Resume
     };
     let verb = if on {
         "перекодировка замерла"
     } else {
         "перекодировка снова работает"
     };
-    match switch_win::ipc::post(signal) {
+    match platform::ipc::post(signal) {
         Ok(listener) => say(
             ui,
             &format!("ui: ipc: {signal:?} слушателю (pid {listener}) — {verb}"),
@@ -405,8 +417,8 @@ fn send_pause(ui: &Ui, on: bool) {
     }
 }
 
-/// Не-Windows: сигналам ещё некуда идти, окно живёт само по себе.
-#[cfg(not(windows))]
+/// Другие ОС: сигналам ещё некуда идти, окно живёт само по себе.
+#[cfg(not(any(windows, target_os = "macos")))]
 fn send_pause(ui: &Ui, on: bool) {
     let _ = (ui, on);
 }
@@ -470,13 +482,15 @@ fn main() {
     //
     // `let` обязателен: `if let Err(..)` выбросил бы Guard вместе со временным значением, и имя
     // освободилось бы до создания окна.
-    #[cfg(windows)]
-    let _single = match switch_win::instance::acquire(switch_win::instance::SETTINGS) {
+    #[cfg(any(windows, target_os = "macos"))]
+    let _single = match platform::instance::acquire(platform::instance::SETTINGS) {
         Ok(guard) => guard,
         Err(_) => {
             // Отказ = «такое окно уже есть». Поднимаем его и выходим: держать процесс, который
-            // вечно слушал бы клавиатуру, нельзя.
-            tell("ui: второй экземпляр: поднимаю открытое окно и выхожу");
+            // вечно слушал бы клавиатуру, нельзя. На macOS подъёма по заголовку нет — остаётся
+            // только выйти, окно видно и без нас.
+            tell("ui: второй экземпляр: окно уже открыто — выхожу");
+            #[cfg(windows)]
             switch_win::window::raise_by_title(WINDOW_TITLE);
             return;
         }
