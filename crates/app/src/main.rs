@@ -788,6 +788,12 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         }
     }
 
+    // Вторая причина молчания тапа на macOS: безопасный ввод. Пока экран заблокирован, система
+    // оставляет тапу только модификаторы, и право при этом выданное — без этой строки журнал
+    // выглядел бы как исправно слушающая программа.
+    #[cfg(target_os = "macos")]
+    journal.line(&platform::secure::journal_line());
+
     let mut backend = match make_backend() {
         Ok(backend) => backend,
         Err(err) => return Err(err.to_string()),
