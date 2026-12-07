@@ -25,6 +25,9 @@ use std::sync::atomic::AtomicU32;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
+// Нужен только ожиданию права «Расширенные возможности», а оно живёт на macOS.
+#[cfg(target_os = "macos")]
+use std::time::Instant;
 
 // Платформенный слой целиком. `switch_win` и `switch_mac` намеренно дают одинаковые модули `ipc`,
 // `instance`, `process`, `inject` и одинаковую `stop_listen()`, поэтому различие ОС видно только в
@@ -434,15 +437,31 @@ fn acquire_listener(journal: &Journal) -> Result<platform::instance::Guard, Stri
         }
     }
 
-    let pid = platform::ipc::post(platform::ipc::Signal::Takeover)
-        .map_err(|err| format!("второй экземпляр не запущен, и вытеснить некого: {err}"))?;
-    journal.line(&format!("takeover: прошу pid {pid} освободить имя слушателя"));
-
-    for _ in 0..POLITE_TRIES {
-        thread::sleep(STEP);
-        if let Ok(guard) = platform::instance::acquire(platform::instance::LISTENER) {
-            journal.line(&format!("takeover: pid {pid} вышел штатно, слушаю я"));
-            return Ok(guard);
+    // Замок занят, значит хозяин жив: свободный `flock` ядро снимает и при `kill -9`, и при панике.
+    // Но приёмника может и не быть — процесс ждёт право «Расширенные возможности», а сокет приёмника
+    // поднимается вместе с движком, то есть после этого ожидания. Стучаться некуда, и отказ «второй
+    // экземпляр не запущен, и вытеснить некого» выглядел бы как поломка при исправно работающей
+    // первой копии. Тогда сразу к снятию: путь тот же, что у не ответившего за 2 с экземпляра.
+    let (pid, asked) = match platform::ipc::post(platform::ipc::Signal::Takeover) {
+        Ok(owner) => (owner, true),
+        Err(err) => {
+            let owner = platform::ipc::owner()
+                .ok_or_else(|| format!("второй экземпляр не запущен, и вытеснить некого: {err}"))?;
+            journal.line(&format!(
+                "takeover: приёмник pid {owner} недоступен ({err}) — просить выход не у кого, \
+                 снимаю без запроса"
+            ));
+            (owner, false)
+        }
+    };
+    if asked {
+        journal.line(&format!("takeover: прошу pid {pid} освободить имя слушателя"));
+        for _ in 0..POLITE_TRIES {
+            thread::sleep(STEP);
+            if let Ok(guard) = platform::instance::acquire(platform::instance::LISTENER) {
+                journal.line(&format!("takeover: pid {pid} вышел штатно, слушаю я"));
+                return Ok(guard);
+            }
         }
     }
 
@@ -452,10 +471,14 @@ fn acquire_listener(journal: &Journal) -> Result<platform::instance::Guard, Stri
              победившую копию"
         ));
     }
-    journal.line(&format!(
-        "takeover: pid {pid} не вышел за {} мс — снимаю принудительно",
-        STEP.as_millis() as u64 * POLITE_TRIES as u64
-    ));
+    if asked {
+        journal.line(&format!(
+            "takeover: pid {pid} не вышел за {} мс — снимаю принудительно",
+            STEP.as_millis() as u64 * POLITE_TRIES as u64
+        ));
+    } else {
+        journal.line(&format!("takeover: pid {pid} глух к сигналам — снимаю принудительно"));
+    }
     platform::process::terminate(pid)?;
 
     for _ in 0..FORCE_TRIES {
@@ -670,6 +693,51 @@ fn notify_reload(journal: &Journal) -> String {
     "на лету не применилось: перезапустите switch вручную".to_string()
 }
 
+/// Ждать права «Расширенные возможности», пока оно не появится.
+///
+/// Без ожидания автозапуск на macOS бесполезен: при отсутствии права `listen` возвращает ошибку,
+/// `run()` выходит, а launchd с `KeepAlive = false` (самоперезапуск слушателя идёт через
+/// [`restart_self`], и живой надзиратель устроил бы гонку за замок экземпляра) больше ничего не
+/// поднимает. Человек ставит галку в Настройках — а слушать уже некому, нужен второй запуск.
+/// Здесь вместо второго запуска тихое ожидание: опрос раз в секунду, строка в журнал — всё реже.
+///
+/// Запрос (`request`) зовётся один раз на входе: без него приложение не появляется в списке
+/// «Расширенных возможностей», а повторные запросы система молча пропускает.
+///
+/// Возвращает `true`, если ждать пришлось. Конфиг-то прочитан до ожидания, и пока человек шёл до
+/// переключателя, его могли поправить — такой слушатель обязан перечитать правила, а не стартовать с
+/// вчерашними.
+#[cfg(target_os = "macos")]
+fn wait_for_keyboard_access(journal: &Arc<Journal>) -> bool {
+    const TICK: Duration = Duration::from_millis(1000);
+    const NOTE_FIRST: Duration = Duration::from_secs(30);
+    const NOTE_STEP: Duration = Duration::from_secs(300);
+    if platform::permissions::request() {
+        journal.line("permissions: право оказалось выданным — подписываюсь на клавиатуру");
+        return false;
+    }
+    let started = Instant::now();
+    let mut next_note = NOTE_FIRST;
+    loop {
+        thread::sleep(TICK);
+        if platform::permissions::trusted() {
+            journal.line(&format!(
+                "permissions: право выдано через {} с — подписываюсь на клавиатуру",
+                started.elapsed().as_secs()
+            ));
+            return true;
+        }
+        if started.elapsed() >= next_note {
+            journal.line(&format!(
+                "permissions: жду права ({} с) — Настройки → Конфиденциальность и защита → \
+                 Расширенные возможности; без него тап не создаётся",
+                started.elapsed().as_secs()
+            ));
+            next_note += NOTE_STEP;
+        }
+    }
+}
+
 fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<(), String> {
     journal.line(&format!(
         "start: config={}{}",
@@ -805,6 +873,16 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
                 "switch: нажатия не дойдут, пока не выдадите программе Input Monitoring (см. \
                  журнал)"
             );
+            // `--selftest` обязан вернуться сразу: его зовут из скриптов, и висящий там слушатель
+            // выглядел бы как зависевшая проверка.
+            if opts.selftest.is_none() && wait_for_keyboard_access(journal) {
+                // Конфиг читался до ожидания, и пока человек ставил галку, его могли поправить.
+                // Перечитываем тем же путём, что и `--signal reload`: новый процесс, те же
+                // аргументы командной строки, правила с диска.
+                journal.line("permissions: перечитываю конфиг новым экземпляром");
+                RESTART.store(true, Ordering::SeqCst);
+                return Ok(());
+            }
         }
     }
 
