@@ -477,7 +477,7 @@ sequenceDiagram
 - [tray.rs:104-197](file://crates/app/src/tray.rs#L104-L197)
 - [tray.rs:696-753](file://crates/app/src/tray.rs#L696-L753)
 - [tray.rs:769-850](file://crates/app/src/tray.rs#L769-L850)
-- [clipboard.rs:207-380](file://crates/core/src/clipboard.rs#L207-L380)
+- [clipboard.rs:207-398](file://crates/core/src/clipboard.rs#L207-L398)
 - [recode.rs:127-186](file://crates/core/src/recode.rs#L127-L186)
 
 ## Анализ зависимостей

@@ -322,7 +322,7 @@ Text remapping does not assume which layout is active. Instead it treats rows li
 Behavior is best understood through the tests visible in the implementation: Latin letters typed on Russian key positions swap to Cyrillic, Cyrillic swaps back, mixed-case text preserves case, punctuation with unambiguous letter mappings swaps correctly, digits and spaces stay unchanged unless they participate in allowed letter positions, and ambiguous symbols remain untouched.
 
 **Section sources**
-- [crates/core/src/recode.rs:1-240](file://crates/core/src/recode.rs#L1-L240)
+- [crates/core/src/recode.rs:1-243](file://crates/core/src/recode.rs#L1-L243)
 
 ### Windows Backend
 
@@ -472,7 +472,7 @@ The launcher script is a practical diagnostic surface. It prints the detected ex
 - [switch.bat:1-118](file://switch.bat#L1-L118)
 - [crates/win/src/lib.rs:33-51](file://crates/win/src/lib.rs#L33-L51)
 - [crates/core/src/journal.rs:17-54](file://crates/core/src/journal.rs#L17-L54)
-- [crates/core/src/recode.rs:160-240](file://crates/core/src/recode.rs#L160-L240)
+- [crates/core/src/recode.rs:160-243](file://crates/core/src/recode.rs#L160-L243)
 - [crates/core/src/engine.rs:90-140](file://crates/core/src/engine.rs#L90-L140)
 - [crates/core/src/action.rs:20-60](file://crates/core/src/action.rs#L20-L60)
 

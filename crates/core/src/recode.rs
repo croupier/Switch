@@ -229,6 +229,9 @@ mod tests {
         assert_eq!(recode_smart("моя\tk.,jdm\n"), "моя\tлюбовь\n");
         assert_eq!(recode_smart("моя  k.,jdm"), "моя  любовь");
         assert_eq!(recode_smart("2026 г k.,jdm"), "2026 г любовь");
+        // Пробел на конце строки: слово от него не зависит, и сам пробел обязан остаться.
+        assert_eq!(recode_smart("моя k.,jdm "), "моя любовь ");
+        assert_eq!(recode_smart("  моя k.,jdm  "), "  моя любовь  ");
     }
 
     #[test]

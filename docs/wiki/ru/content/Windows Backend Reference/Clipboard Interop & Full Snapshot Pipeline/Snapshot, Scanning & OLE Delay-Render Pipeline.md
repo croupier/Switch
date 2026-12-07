@@ -67,8 +67,8 @@ graph TB
 
 **Источники раздела**
 - [clipboard.rs:1-200](file://crates/core/src/clipboard.rs#L1-L200)
-- [clipboard.rs:201-260](file://crates/core/src/clipboard.rs#L201-L260)
-- [clipboard.rs:261-450](file://crates/core/src/clipboard.rs#L261-L450)
+- [clipboard.rs:201-270](file://crates/core/src/clipboard.rs#L201-L270)
+- [clipboard.rs:271-471](file://crates/core/src/clipboard.rs#L271-L471)
 
 ## Обзор архитектуры
 Конвейер — последовательность чётко определённых фаз. У каждой есть точка входа, свои инварианты и условие выхода.
@@ -278,7 +278,7 @@ flowchart LR
 Значит, `Backup::lost_content` — самое важное для корректности поле: непустое значение оборонительно останавливает весь путь конвертации.
 
 **Источники раздела**
-- [clipboard.rs:261-450](file://crates/core/src/clipboard.rs#L261-L450)
+- [clipboard.rs:271-471](file://crates/core/src/clipboard.rs#L271-L471)
 
 ## Анализ зависимостей
 
