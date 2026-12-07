@@ -17,12 +17,23 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
-// Флаг перезапуска (сигнал Reload) — windows-овский, как и весь трей с приёмником сигналов.
-#[cfg(windows)]
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+// `Ordering` нужен всем платформам (флаг «перекодировка в работе»), `AtomicBool` — ему же и флагу
+// перезапуска, а `AtomicU32` только pid'у окна настройки, за которым следит сторож паузы.
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(any(windows, target_os = "macos"))]
+use std::sync::atomic::AtomicU32;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
+
+// Платформенный слой целиком. `switch_win` и `switch_mac` намеренно дают одинаковые модули `ipc`,
+// `instance`, `process`, `inject` и одинаковую `stop_listen()`, поэтому различие ОС видно только в
+// этих двух строках и вокруг того, что действительно специфично: консоль, трей, буфер обмена,
+// переключатель раскладки.
+#[cfg(windows)]
+use switch_win as platform;
+#[cfg(target_os = "macos")]
+use switch_mac as platform;
 
 use switch_core::action::{self, ActionError, ResolvedAction};
 // Конвейер перекодировки живёт в ядре (`recode_selection`), а `Clipboard`/`Hotkeys` — это договорённость,
@@ -44,17 +55,17 @@ use switch_core::journal::Journal;
 /// состояния выбран намеренно: конфигурируемого в слушателе пять мест (правила, `ignore_injected`,
 /// действия, журнал, состояние трея), и перечень «что применить» расходилась бы с конфигом при
 /// каждом новом поле.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 static RESTART: AtomicBool = AtomicBool::new(false);
 
 /// Pid окна настройки, из-за которого перекодировка сейчас притуплена. Ноль — паузы нет.
 /// По нему сторож понимает, за кем следить, а `restart_self` — что паузу надо передать новой
 /// копии, а не проспать её в момент перезапуска.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 static MUTED_PID: AtomicU32 = AtomicU32::new(0);
 
 /// Нить-сторож паузы — ровно одна на процесс (см. [`spawn_watchdog`]).
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 static WATCHDOG: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> =
     std::sync::Mutex::new(None);
 
@@ -235,16 +246,17 @@ pub fn main() -> ExitCode {
     };
     let result = run(&loaded, &journal, &opts);
     // Сигнал Reload: конфиг на диске уже перезаписан нашей же утилитой, а текущий процесс держит
-    // старые правила. Применяем его новым экземпляром: этот выходит, освобождая мьютекс
-    // слушателя, и поднимает копию себя с теми же аргументами командной строки.
-    #[cfg(windows)]
+    // старые правила. Применяем его новым экземпляром: этот выходит, освобождая имя слушателя, и
+    // поднимает копию себя с теми же аргументами командной строки.
+    #[cfg(any(windows, target_os = "macos"))]
     if RESTART.load(Ordering::SeqCst) {
         restart_self(&journal);
     } else {
         // Выход без перезапуска — это вытеснение новым экземпляром или пункт меню «Выход». Свою
-        // иконку и message-only окно снимаем здесь: `restart_self` делает это сам, а здесь иначе в
+        // иконку и приёмник сигналов снимаем здесь: `restart_self` делает это сам, а иначе в
         // лотке повисла бы мёртвая иконка, и человек принял бы её за работающую программу.
-        switch_win::ipc::shutdown();
+        platform::ipc::shutdown();
+        #[cfg(windows)]
         tray::quit();
     }
     if let Err(err) = result {
@@ -257,21 +269,20 @@ pub fn main() -> ExitCode {
 /// Поднять новую копию себя и выйти. Возвращается всегда: процессу пора умирать в любом случае,
 /// а отказ фиксируется в журнале и в stderr.
 ///
-/// Порядок важен: сначала снимаем своё message-only окно и иконку, только потом стартуем ребёнка.
-/// Иначе новый экземпляр нашёл бы окном уходящий процесс (`FindWindowExW` берёт первое окно
-/// класса), а человек увидел бы в лотке мёртвую иконку поверх живой.
+/// Порядок важен: сначала снимаем свой приёмник сигналов и иконку, только потом стартуем ребёнка.
+/// Иначе новый экземпляр нашёл бы уходящий процесс (на Windows `FindWindowExW` берёт первое окно
+/// класса, на macOS сокет лежит в каталоге программы), а человек увидел бы в лотке мёртвую иконку
+/// поверх живой.
 ///
 /// Аргументы передаём те же, с которыми запускали нас: `--config`, `--consume`, `--hold-ms` — всё,
 /// чем человек воспользовался. Конфиг при этом читается заново, поэтому запись хоткея через
 /// `--set-hotkey` применяется именно новым процессом.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn restart_self(journal: &Journal) {
-    use std::os::windows::process::CommandExt;
-    use std::process::Stdio;
-
     // Нас запустили как слушателя, поэтому окон и иконки может и не быть (например, в --selftest
     // их не ставят). Обе функции молча проходят по пустому слоту.
-    switch_win::ipc::shutdown();
+    platform::ipc::shutdown();
+    #[cfg(windows)]
     tray::quit();
     // Мьютекс экземпляра освобождается вместе с возвратом из run(), то есть до этого места.
     let exe = match std::env::current_exe() {
@@ -286,15 +297,6 @@ fn restart_self(journal: &Journal) {
             return;
         }
     };
-    // DETACHED_PROCESS: ребёнку не достаётся наша консоль (мы могли быть запущены из switch.bat,
-    // и окно меню должно закрыться, когда закрылись мы). CREATE_NEW_PROCESS_GROUP: свой набор
-    // сигналов, Ctrl+C в окне не убивает новый слушатель.
-    //
-    // Значение исправлено 2026-12-06: 0x10 — это CREATE_NEW_CONSOLE, а DETACHED_PROCESS = 0x08.
-    // Ошибка была безобидна только потому, что GUI-ребёнок с CREATE_NEW_CONSOLE консоли всё равно
-    // не получает (замер `--stdio-probe`), но задумано именно отсоединение.
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     // Собираем аргументы сами: служебный `--pause` из нашей же строки выбрасываем и добавляем
     // актуальный pid окна. Иначе после второго сохранения подряд ребёнок унаследовал бы pid
     // уже мёртвого окна и сторож снял бы паузу, не дождавшись человека.
@@ -313,14 +315,7 @@ fn restart_self(journal: &Journal) {
         args.push("--pause".into());
         args.push(muted.to_string().into());
     }
-    let child = std::process::Command::new(&exe)
-        .args(&args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
-        .spawn();
-    match child {
+    match spawn_detached(&exe, &args) {
         Ok(child) => journal.line(&format!(
             "restart: конфиг перечитает новый экземпляр (pid {})",
             child.id()
@@ -328,11 +323,65 @@ fn restart_self(journal: &Journal) {
         Err(err) => {
             journal.line(&format!("restart error: {}: {err}", exe.display()));
             eprintln!(
-                "switch: слушатель вышел, а новый поднять не удалось ({err}) — запустите switch.bat \
-                 или switch.exe вручную"
+                "switch: слушатель вышел, а новый поднять не удалось ({err}) — {HOW_TO_RESTART}"
             );
         }
     }
+}
+
+#[cfg(windows)]
+const HOW_TO_RESTART: &str = "запустите switch.bat или switch.exe вручную";
+
+#[cfg(target_os = "macos")]
+const HOW_TO_RESTART: &str = "запустите switch вручную";
+
+/// Запустить копию себя так, чтобы она не унаследовала наши терминал и консольные ручки.
+#[cfg(windows)]
+fn spawn_detached(exe: &Path, args: &[std::ffi::OsString]) -> io::Result<std::process::Child> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+
+    // DETACHED_PROCESS: ребёнку не достаётся наша консоль (мы могли быть запущены из switch.bat,
+    // и окно меню должно закрыться, когда закрылись мы). CREATE_NEW_PROCESS_GROUP: свой набор
+    // сигналов, Ctrl+C в окне не убивает новый слушатель.
+    //
+    // Значение исправлено 2026-12-06: 0x10 — это CREATE_NEW_CONSOLE, а DETACHED_PROCESS = 0x08.
+    // Ошибка была безобидна только потому, что GUI-ребёнок с CREATE_NEW_CONSOLE консоли всё равно
+    // не получает (замер `--stdio-probe`), но задумано именно отсоединение.
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    std::process::Command::new(exe)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+        .spawn()
+}
+
+/// `setsid` в ребёнке нужен, чтобы перезапуск пережил закрытие терминала: без своей сессии новый
+/// слушатель остаётся в группе процессов нашего терминала, и его смерть при `exit` из окна — это
+/// SIGHUP, а не штатный выход.
+#[cfg(target_os = "macos")]
+fn spawn_detached(exe: &Path, args: &[std::ffi::OsString]) -> io::Result<std::process::Child> {
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: между fork и exec один вызов libc, он не берет мьютексов аллокатора.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    cmd.spawn()
 }
 
 /// Занять имя «боевого» слушателя, вытеснив работающую копию программы.
@@ -342,13 +391,14 @@ fn restart_self(journal: &Journal) {
 /// процесса со СТАРЫМИ правилами. Со стороны это выглядит так, будто программа проигнорировала
 /// новую сборку, — и есть она, старая.
 ///
-/// Порядок попыток сознательный: сначала штатная просьба ([`switch_win::ipc::Signal::Takeover`]),
-/// и только по истечении ожидания — [`switch_win::process::terminate`]. Вежливый путь дописывает
-/// журнал и снимает иконку, грубый оставляет мёртвую иконку до наведения курсора.
+/// Порядок попыток сознательный: сначала штатная просьба (`ipc::Signal::Takeover`), и только по
+/// истечении ожидания — `process::terminate`. Вежливый путь дописывает журнал и снимает иконку,
+/// грубый оставляет мёртвую иконку до наведения курсора.
 ///
-/// Принудительно снимаем только тот pid, которому писали: проверяем владельца окна слушателя ещё
-/// раз. Иначе при двух одновременных запусках проигравший убил бы победителя, уже держащего мьютекс.
-fn acquire_listener(journal: &Journal) -> Result<switch_win::instance::Guard, String> {
+/// Принудительно снимаем только тот pid, которому писали: проверяем владельца замка ещё раз. Иначе
+/// при двух одновременных запусках проигравший убил бы победителя, уже держащий замок.
+#[cfg(any(windows, target_os = "macos"))]
+fn acquire_listener(journal: &Journal) -> Result<platform::instance::Guard, String> {
     // Пауза между попытками занять имя и сколько их всего. 50 мс × 40 = две секунды на вежливый
     // выход: за это время поток хука успевает получить WM_QUIT, дописать журнал и освободить ручку.
     const STEP: Duration = Duration::from_millis(50);
@@ -357,26 +407,26 @@ fn acquire_listener(journal: &Journal) -> Result<switch_win::instance::Guard, St
     // мгновенно, а гонять цикл без паузы смысла нет.
     const FORCE_TRIES: u32 = 20;
 
-    match switch_win::instance::acquire(switch_win::instance::LISTENER) {
+    match platform::instance::acquire(platform::instance::LISTENER) {
         Ok(guard) => return Ok(guard),
         Err(reason) => {
             journal.line(&format!("takeover: {reason} — вытесняю работающий экземпляр"));
         }
     }
 
-    let pid = switch_win::ipc::post(switch_win::ipc::Signal::Takeover)
+    let pid = platform::ipc::post(platform::ipc::Signal::Takeover)
         .map_err(|err| format!("второй экземпляр не запущен, и вытеснить некого: {err}"))?;
     journal.line(&format!("takeover: прошу pid {pid} освободить имя слушателя"));
 
     for _ in 0..POLITE_TRIES {
         thread::sleep(STEP);
-        if let Ok(guard) = switch_win::instance::acquire(switch_win::instance::LISTENER) {
+        if let Ok(guard) = platform::instance::acquire(platform::instance::LISTENER) {
             journal.line(&format!("takeover: pid {pid} вышел штатно, слушаю я"));
             return Ok(guard);
         }
     }
 
-    if switch_win::ipc::owner() != Some(pid) {
+    if platform::ipc::owner() != Some(pid) {
         return Err(format!(
             "мьютекс слушателя занят не pid {pid} — вытеснять силой не буду, чтобы не снять \
              победившую копию"
@@ -386,11 +436,11 @@ fn acquire_listener(journal: &Journal) -> Result<switch_win::instance::Guard, St
         "takeover: pid {pid} не вышел за {} мс — снимаю принудительно",
         STEP.as_millis() as u64 * POLITE_TRIES as u64
     ));
-    switch_win::process::terminate(pid)?;
+    platform::process::terminate(pid)?;
 
     for _ in 0..FORCE_TRIES {
         thread::sleep(STEP);
-        if let Ok(guard) = switch_win::instance::acquire(switch_win::instance::LISTENER) {
+        if let Ok(guard) = platform::instance::acquire(platform::instance::LISTENER) {
             journal.line(&format!("takeover: pid {pid} снят, имя свободно"));
             return Ok(guard);
         }
@@ -398,10 +448,10 @@ fn acquire_listener(journal: &Journal) -> Result<switch_win::instance::Guard, St
     Err(format!("мьютекс слушателя так и не освободился (pid {pid})"))
 }
 
-/// Сколько жить сторожу паузы между проверками. Секунду: `OpenProcess` раз в секунду — не
-/// нагрузка, а задержка, которую человек не заметит (окно закрыли, а перекодировка вернулась с
+/// Сколько жить сторожу паузы между проверками. Секунду: проверка живости процесса раз в секунду —
+/// не нагрузка, а задержка, которую человек не заметит (окно закрыли, а перекодировка вернулась с
 /// опозданием на шаг).
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 const WATCHDOG_STEP_MS: u64 = 1000;
 
 /// Притупить перекодировку по просьбе окна настройки — или разбудить обратно.
@@ -411,7 +461,7 @@ const WATCHDOG_STEP_MS: u64 = 1000;
 /// действие не запускается, — и в окно записи не прилетают наши же Ctrl+C/Ctrl+V/стрелки.
 ///
 /// `pid` — отправитель сигнала (окно настройки). При `on = false` не важен.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn set_muted(engine: &Arc<std::sync::Mutex<Engine>>, journal: &Arc<Journal>, on: bool, pid: u32) {
     let mut guard = match engine.lock() {
         Ok(guard) => guard,
@@ -450,7 +500,7 @@ fn set_muted(engine: &Arc<std::sync::Mutex<Engine>>, journal: &Arc<Journal>, on:
 /// которая «ничего не делает», — а по журналу это выглядит как сломанный хоткей. Нить одна на
 /// процесс: фокус окно ловит и теряет десятки раз за сеанс, и заводить на каждый случай по потоку
 /// незачем.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn spawn_watchdog(engine: &Arc<std::sync::Mutex<Engine>>, journal: &Arc<Journal>) {
     let mut slot = match WATCHDOG.lock() {
         Ok(slot) => slot,
@@ -473,7 +523,7 @@ fn spawn_watchdog(engine: &Arc<std::sync::Mutex<Engine>>, journal: &Arc<Journal>
                 if watched == 0 {
                     break;
                 }
-                if switch_win::process::alive(watched) {
+                if platform::process::alive(watched) {
                     continue;
                 }
                 journal_watch.line(&format!(
@@ -497,40 +547,90 @@ fn spawn_watchdog(engine: &Arc<std::sync::Mutex<Engine>>, journal: &Arc<Journal>
     }
 }
 
+/// Поднять приёмник сигналов работающему слушателю.
+///
+/// Сюда стучатся: `--signal` из скрипта, окно настройки (пауза на время записи) и второй экземпляр
+/// программы, который хочет вытеснить этот. Режим записи комбинации после сохранения конфига
+/// отправляет Reload именно сюда.
+#[cfg(any(windows, target_os = "macos"))]
+fn spawn_signals(journal: &Arc<Journal>, engine: &Arc<std::sync::Mutex<Engine>>) {
+    let journal = Arc::clone(journal);
+    // Отдельная ручка на журнал: поток приёмника сам пишет в неё, когда глохнет, — иначе его
+    // смерть неотличима от «никто не стучал».
+    let journal_ipc = Arc::clone(&journal);
+    let engine_ipc = Arc::clone(engine);
+    platform::ipc::spawn(
+        move |signal, from| {
+            journal.line(&format!("ipc: пришёл сигнал {signal:?} от pid {from}"));
+            match signal {
+                // Применяем перезапуском: точечно пересобирать пять мест состояния надёжнее
+                // выглядит только пока этих мест пять, а не пятнадцать.
+                platform::ipc::Signal::Reload => {
+                    RESTART.store(true, Ordering::SeqCst);
+                    journal.line("ipc: выхожу, новый экземпляр перечитает конфиг");
+                    // Тот же путь, что у пункта меню «Выход»: поток хука получает WM_QUIT, а на
+                    // macOS — стоп ранлупа; backend.listen() возвращается, и run() отпускает замок
+                    // экземпляра.
+                    platform::stop_listen();
+                }
+                // Нас вытесняет новая копия программы: выходим без перезапуска — ребёнок уже на
+                // подходе, и второй `restart_self` устроил бы гонку за мьютекс вместо очереди.
+                platform::ipc::Signal::Takeover => {
+                    journal.line("ipc: вытеснение — выхожу, слушать остаётся новый экземпляр");
+                    platform::stop_listen();
+                }
+                // Окно настройки в фокусе — притупляемся. Pid 0 означает, что стукнула чужая
+                // программа (на Windows резолвит любое окно с этим именем сообщения, на macOS —
+                // любой процесс того же пользователя), а без живого pid не за кем следить: такую
+                // паузу не снимет ни Resume, ни сторож.
+                platform::ipc::Signal::Pause => {
+                    if from == 0 {
+                        journal.line("ipc: pause без pid — чужой сигнал, паузу не ставим");
+                    } else {
+                        set_muted(&engine_ipc, &journal, true, from);
+                    }
+                }
+                platform::ipc::Signal::Resume => set_muted(&engine_ipc, &journal, false, 0),
+            }
+        },
+        journal_ipc,
+    );
+}
+
 /// Расшифровать имя сигнала из командной строки и послать его слушателю.
 ///
 /// Ошибку возвращаем текстом: режим `--signal` вызывается из скрипта, и человеку нужно видеть,
 /// почему конфиг не применился — слушатель не запущен, имя не угадано, окно не нашлось.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn send_signal(name: &str) -> Result<String, String> {
     let signal = match name.to_ascii_lowercase().as_str() {
-        "reload" => switch_win::ipc::Signal::Reload,
-        "takeover" => switch_win::ipc::Signal::Takeover,
-        "pause" => switch_win::ipc::Signal::Pause,
-        "resume" => switch_win::ipc::Signal::Resume,
+        "reload" => platform::ipc::Signal::Reload,
+        "takeover" => platform::ipc::Signal::Takeover,
+        "pause" => platform::ipc::Signal::Pause,
+        "resume" => platform::ipc::Signal::Resume,
         other => {
             return Err(format!(
                 "--signal: ждали reload, takeover, pause или resume, получено {other:?}"
             ));
         }
     };
-    switch_win::ipc::post(signal)
+    platform::ipc::post(signal)
         .map(|listener| format!("сигнал {name} отправлен слушателю (pid {listener})"))
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn send_signal(name: &str) -> Result<String, String> {
     let _ = name;
-    Err("сигналы работающему слушателю пока умеет отправлять только Windows".into())
+    Err("сигналы работающему слушателю пока умеют отправлять только Windows и macOS".into())
 }
 
 /// Сказать работающему слушателю, что конфиг перезаписан, и вернуть человеку, что из этого вышло.
 ///
 /// Текст, а не `Result`: запись в файл уже состоялась, и отсутствие слушателя её не отменяет —
 /// человек просто узнаёт, что применять придётся запуском.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn notify_reload(journal: &Journal) -> String {
-    match switch_win::ipc::post(switch_win::ipc::Signal::Reload) {
+    match platform::ipc::post(platform::ipc::Signal::Reload) {
         Ok(listener) => {
             journal.line(&format!(
                 "config: reload отправлен слушателю (pid {listener}) — он выйдет и поднимется заново"
@@ -544,9 +644,9 @@ fn notify_reload(journal: &Journal) -> String {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn notify_reload(journal: &Journal) -> String {
-    journal.line("config: сигналы работающему слушателю поддерживает только Windows");
+    journal.line("config: сигналы работающему слушателю поддерживают только Windows и macOS");
     "на лету не применилось: перезапустите switch вручную".to_string()
 }
 
@@ -623,8 +723,14 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     //
     // Переменная с подчёркиванием в начале — не «мусор»: Guard должен жить до конца run(), а
     // освободить имя раньше времени значит разрешить ещё один запуск.
+    #[cfg(any(windows, target_os = "macos"))]
     let _single_instance = acquire_listener(journal)?;
+    #[cfg(windows)]
     journal.line("instance: слушатель единственный (мьютекс занят)");
+    // На macOS свободный flock — это не только «никто не запустился», но и «прежний процесс не
+    // завис с открытым замком»: владельцем считается pid, записанный в файл.
+    #[cfg(target_os = "macos")]
+    journal.line("instance: слушатель единственный (замок файла занят)");
 
     let mut rules = loaded.config.rules().map_err(|e| e.to_string())?;
     if rules.is_empty() {
@@ -658,6 +764,28 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
                 (true, _) => "да",
             }
         ));
+    }
+
+    // Право «Расширенные возможности» (Input Monitoring) — единственная причина, по которой тап
+    // молчит при полностью исправном конфиге: событие не приходит, и выглядит это как сломанный
+    // хоткей. Спрашиваем до подписки и пишем ответ в журнал.
+    #[cfg(target_os = "macos")]
+    {
+        let trusted = platform::permissions::trusted();
+        journal.line(&format!(
+            "permissions: доступ к клавиатуре {}",
+            if trusted {
+                "выдан"
+            } else {
+                "НЕ выдан — включите switch в System Settings → Privacy & Security → Input Monitoring"
+            }
+        ));
+        if !trusted {
+            eprintln!(
+                "switch: нажатия не дойдут, пока не выдадите программе Input Monitoring (см. \
+                 журнал)"
+            );
+        }
     }
 
     let mut backend = match make_backend() {
@@ -716,9 +844,9 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     // Нас поднял предыдущий экземпляр, а окно настройки всё ещё открыто и в фокусе: рождаемся уже
     // притупленными. Иначе в первую секунду жизни новый слушатель успел бы вцепиться в комбинацию,
     // которую человек набирает в окне.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     if let Some(pid) = opts.pause {
-        if switch_win::process::alive(pid) {
+        if platform::process::alive(pid) {
             set_muted(&engine, journal, true, pid);
         } else {
             journal.line(&format!(
@@ -741,47 +869,13 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
             Arc::clone(&engine),
             loaded.path.clone(),
         );
-        // Приёмник сигналов — там же, где и всё остальное, что видно без окна: режим записи
-        // комбинации после сохранения конфига стучится именно сюда.
-        let journal = Arc::clone(journal);
-        // Отдельная ручка на журнал: поток приёмника сам пишет в неё, когда глохнет, — иначе его
-        // смерть неотличима от «никто не стучал».
-        let journal_ipc = Arc::clone(&journal);
-        let engine_ipc = Arc::clone(&engine);
-        switch_win::ipc::spawn(
-            move |signal, from| {
-                journal.line(&format!("ipc: пришёл сигнал {signal:?} от pid {from}"));
-                match signal {
-                    // Применяем перезапуском: точечно пересобирать пять мест состояния надёжнее
-                    // выглядит только пока этих мест пять, а не пятнадцать.
-                    switch_win::ipc::Signal::Reload => {
-                        RESTART.store(true, Ordering::SeqCst);
-                        journal.line("ipc: выхожу, новый экземпляр перечитает конфиг");
-                        // Тот же путь, что у пункта меню «Выход»: поток хука получает WM_QUIT,
-                        // backend.listen() возвращается, run() освобождает мьютекс экземпляра.
-                        switch_win::stop_listen();
-                    }
-                    // Нас вытесняет новая копия программы: выходим без перезапуска — ребёнок уже на
-                    // подходе, и второй `restart_self` устроил бы гонку за мьютекс вместо очереди.
-                    switch_win::ipc::Signal::Takeover => {
-                        journal.line("ipc: вытеснение — выхожу, слушать остаётся новый экземпляр");
-                        switch_win::stop_listen();
-                    }
-                    // Окно настройки в фокусе — притупляемся. Pid 0 означает, что стукнула чужая
-                    // программа (имя зарегистрированного сообщения может зарезолвить кто угодно), а без
-                    // живого pid не за кем следить: такую паузу не снимет ни Resume, ни сторож.
-                    switch_win::ipc::Signal::Pause => {
-                        if from == 0 {
-                            journal.line("ipc: pause без pid — чужой сигнал, паузу не ставим");
-                        } else {
-                            set_muted(&engine_ipc, &journal, true, from);
-                        }
-                    }
-                    switch_win::ipc::Signal::Resume => set_muted(&engine_ipc, &journal, false, 0),
-                }
-            },
-            journal_ipc,
-        );
+        spawn_signals(journal, &engine);
+    }
+    // На macOS иконки в лотке ещё нет, а приёмник сигналов нужен с первого этапа: без него не
+    // доходят ни `--signal reload`, ни просьба окна настройки притупить перехват.
+    #[cfg(target_os = "macos")]
+    if opts.selftest.is_none() {
+        spawn_signals(journal, &engine);
     }
     // Ручка на движок для рабочего потока: по окончании перекодировки он сбрасывает состояние
     // нажатий — на время прохода движок не получал событий и отпускания хоткея не видел. Клонируем
@@ -826,10 +920,16 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
             //
             // Из потока хука здесь только чтение окна (три вызова Win32): запись в журнал и
             // печать в консоль уезжают в рабочий поток вместе с причиной.
+            #[cfg(windows)]
             let reason = switch_win::focus::current().and_then(|f| {
                 switch_win::focus::blocked_reason(&f)
                     .map(|reason| format!("{reason} · pid {} · процесс {}", f.pid, f.process))
             });
+            // Гейта консоли на macOS ещё нет: «консоль» там — приложение на переднем плане по имени
+            // процесса, и это отдельный этап плана. Пока считаем срабатывание легитимным: наш
+            // синтетический Ctrl+C не убивает терминальную оболочку так, как на Windows.
+            #[cfg(not(windows))]
+            let reason: Option<String> = None;
             match reason {
                 Some(reason) => {
                     let _ = tx.send(Task::Skipped(reason));
@@ -1095,14 +1195,14 @@ fn switch_recode_layout(journal: &Journal) {
 /// По истечении не бросаем попытку, а гасим зажатое синтетическим key-up: состояние приложения
 /// очищается, и дальше все инъекции идут чистыми.
 fn wait_hotkey_release(keys: &[PhysicalKey], journal: &Journal) {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
-        let held = switch_win::inject::wait_for_release(keys, Duration::from_millis(1500));
+        let held = platform::inject::wait_for_release(keys, Duration::from_millis(1500));
         if held.is_empty() {
             journal.line("keys: клавиши хоткея отпущены");
             return;
         }
-        match switch_win::inject::force_release(&held) {
+        match platform::inject::force_release(&held) {
             Ok(names) => journal.line(&format!(
                 "keys: по таймауту ещё удержаны: {} — отпускаем синтетически",
                 names.join("+")
@@ -1118,7 +1218,7 @@ fn wait_hotkey_release(keys: &[PhysicalKey], journal: &Journal) {
             )),
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (keys, journal);
     }
@@ -1190,27 +1290,47 @@ struct TapKeys<'a> {
 
 fn make_keys<'a>(hold_ms: u64, journal: &'a Journal) -> Option<TapKeys<'a>> {
     let backend = make_injector()?;
-    let ctrl = PhysicalKey::new(KeyId::Ctrl, Side::Right);
+    // Клавиша-модификатор для копирования/вставки: на Windows это правый Ctrl, на macOS — правый
+    // Command (`KeyId::Win` в модели ядра = Cmd; см. `crates/mac/src/keycode.rs`).
+    #[cfg(windows)]
+    let acc = KeyId::Ctrl;
+    #[cfg(target_os = "macos")]
+    let acc = KeyId::Win;
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let acc = KeyId::Ctrl;
     let letter = |c: char| PhysicalKey::new(KeyId::Char(c), Side::Any);
     let left = PhysicalKey::new(KeyId::Named(NamedKey::Left), Side::Any);
     Some(TapKeys {
         backend,
-        copy: vec![ctrl, letter('c')],
-        paste: vec![ctrl, letter('v')],
-        word: vec![ctrl, PhysicalKey::new(KeyId::Shift, Side::Right), left],
+        copy: vec![PhysicalKey::new(acc, Side::Right), letter('c')],
+        paste: vec![PhysicalKey::new(acc, Side::Right), letter('v')],
+        word: vec![
+            PhysicalKey::new(acc, Side::Right),
+            PhysicalKey::new(KeyId::Shift, Side::Right),
+            left,
+        ],
         hold_ms,
         journal,
     })
 }
 
+/// Как подписать аккорд в журнале: на Windows это Ctrl, на macOS — Command. Строка попадает в
+/// журнал, и «Ctrl+C» под Cmd означало бы, что человек ищет не ту клавишу.
+#[cfg(target_os = "macos")]
+const ACCORD: &str = "Cmd";
+#[cfg(not(target_os = "macos"))]
+const ACCORD: &str = "Ctrl";
+
 impl Hotkeys for TapKeys<'_> {
     fn copy(&mut self) -> Result<(), BackendError> {
-        self.journal.line("keys: отправляем Ctrl+C (правый Ctrl)");
+        self.journal
+            .line(&format!("keys: отправляем {ACCORD}+C (правый {ACCORD})"));
         tap(self.backend.as_mut(), &self.copy, self.hold_ms)
     }
 
     fn paste(&mut self) -> Result<(), BackendError> {
-        self.journal.line("keys: отправляем Ctrl+V (правый Ctrl)");
+        self.journal
+            .line(&format!("keys: отправляем {ACCORD}+V (правый {ACCORD})"));
         tap(self.backend.as_mut(), &self.paste, self.hold_ms)
     }
 
@@ -1226,7 +1346,7 @@ impl Hotkeys for TapKeys<'_> {
     /// служба переключения раскладки.
     fn select_word(&mut self) -> Result<(), BackendError> {
         self.journal
-            .line("keys: аккорд RCtrl+RShift+← (выделение слова)");
+            .line(&format!("keys: аккорд R{ACCORD}+RShift+← (выделение слова)"));
         tap(self.backend.as_mut(), &self.word, self.hold_ms)
     }
 }
@@ -1566,8 +1686,8 @@ fn ask_save(field: &str, spec: &str) -> bool {
 /// платформах без реализации запись просто не сможет дождаться события (этап macOS/Linux
 /// подставит сюда свой механизм).
 fn stop_listen() {
-    #[cfg(windows)]
-    switch_win::stop_listen();
+    #[cfg(any(windows, target_os = "macos"))]
+    platform::stop_listen();
 }
 
 fn prepare_actions(config: &Config, dir: &Path) -> Result<Actions, ActionError> {
@@ -1591,7 +1711,11 @@ fn make_backend() -> Result<Box<dyn InputBackend>, BackendError> {
     {
         Ok(Box::new(switch_win::WindowsBackend::new()))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        Ok(Box::new(switch_mac::MacBackend::new()))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         Err(BackendError::Unsupported)
     }
@@ -1602,7 +1726,11 @@ fn make_injector() -> Option<Box<dyn InputBackend>> {
     {
         Some(Box::new(switch_win::WindowsBackend::new()))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        Some(Box::new(switch_mac::MacBackend::new()))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         None
     }

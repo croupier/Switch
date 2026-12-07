@@ -20,6 +20,9 @@ windows.workspace = true
 # Слой macOS: event tap вместо низкоуровневого хука. Имя модуля в коде одно (`platform`), поэтому
 # разница между ОС остаётся видна только в этих двух секциях и в `cfg`.
 switch-mac.workspace = true
+# `setsid` при перезапуске: без своей сессии новый слушатель умирает от SIGHUP, когда закрывается
+# терминал, поднявший программу.
+libc.workspace = true
 
 # Только для Windows: на Linux rc.exe нет, и ресурсы exe там не нужны.
 [target.'cfg(windows)'.build-dependencies]
