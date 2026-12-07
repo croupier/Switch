@@ -12,7 +12,10 @@ fn main() {
     // `set QEX_BADGE=0 cargo build --release` — иконка остаётся чистой картинкой состояния.
     println!("cargo:rustc-env=QEX_BUILD={}", build_number());
     // Номер считается по `.git`, а cargo про него не спрашивает сам: без этих строк значение
-    // осталось бы от прошлой сборки, и бейдж показал бы старый коммит.
+    // осталось бы от прошлой сборки, и бейдж показал бы старый коммит. То же касается переключателя:
+    // без строки ниже релизная сборка с `QEX_BADGE=0` молча взяла бы из кеша уже собранный exe
+    // с бейджем.
+    println!("cargo:rerun-if-env-changed=QEX_BADGE");
     println!("cargo:rerun-if-changed=../../.git/index");
     println!("cargo:rerun-if-changed=../../.git/refs");
     println!("cargo:rerun-if-changed=../../.git/packed-refs");
