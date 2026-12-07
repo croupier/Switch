@@ -756,6 +756,13 @@ switch-app — 4 passed, switch-stub — 0. Ошибок нет. На Windows т
 Шаг 6.2 — трей: template-иконки (`tools/make-tray-icons.py`), `crates/app/src/tray_macos.rs` с
 шестью пунктами меню и левым кликом «пауза/включить», `NSApp.run()` на главном потоке и тапом на
 рабочей нити (`tap.rs` уже останавливается из другой нити — глобальный `LOOP` и `STOPPED`);
+
+Иконки для него уже в репозитории, рисовать свои не надо: `crates/app/assets/tray-mac-on.rgba` и
+`tray-mac-off.rgba` (замер 02:03 — по 4096 Б, почти непрозрачных пикселей 108 и 91 из 1024, то есть
+силуэт, а не плашка). Их выпускает `python tools/make-tray-icons.py` вместе с Windows-парой,
+превью — `.sandbox/tray-mac-*-light.png` и `-dark.png`. В коде: `include_bytes!`,
+`TrayIcon::from_rgba(..)`, `set_icon_templated(true)` и `icon_is_template()` как проверка, что
+режим действительно применён.
 дальше 6.3 автозапуск, 6.4 уведомления вместо всплывашек, этап 8 пункт 2 (страница установки для
 macOS), этап 9.3 (чек-лист приложения).
 
