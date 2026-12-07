@@ -332,8 +332,7 @@ fn icon(off: bool) -> Result<Icon, String> {
 const BADGE_PLATE: [u8; 4] = [236, 240, 244, 255];
 const BADGE_INK: [u8; 4] = [16, 23, 32, 255];
 
-/// Цифры 3×5: по байту на ряд, старший из трёх битов — левый столбец. Масштаб 2 даёт 6×10 пикселя:
-/// меньше — в 16-пиксельном лотке нечитаемо, больше — закроет стрелку.
+/// Цифры 3×5: по байту на ряд, старший из трёх битов — левый столбец.
 const BADGE_FONT: [[u8; 5]; 10] = [
     [0b111, 0b101, 0b101, 0b101, 0b111],
     [0b010, 0b110, 0b010, 0b010, 0b111],
@@ -346,6 +345,11 @@ const BADGE_FONT: [[u8; 5]; 10] = [
     [0b111, 0b101, 0b111, 0b101, 0b111],
     [0b111, 0b101, 0b111, 0b001, 0b111],
 ];
+
+/// Во сколько раз увеличивать шрифт. Масштаб 2 давал плашку 15×12, а лоток Windows рисует иконку
+/// в 16 пикселях: оставалось 7×6 — цифры не читались. Масштаб 4 — 28×22 в исходнике, ~14×11 на
+/// экране. Плашка перекрывает стрелку; для временного билд-бейджа это принято.
+const BADGE_SCALE: usize = 4;
 
 /// Пиксельная сетка буфера: ровно то, что лежит в `.rgba` — сторона в пикселях, RGBA по строкам.
 const ICON_PX: usize = ICON_SIZE as usize;
@@ -361,8 +365,10 @@ fn draw_build(buf: &mut [u8], build: &str) {
         Ok(v) => v % 100,
     };
     let text = n.to_string();
-    let w = 2 + text.len() * 6 + (text.len() - 1);
-    let h = 2 + 10;
+    let digit_w = 3 * BADGE_SCALE;
+    let gap = BADGE_SCALE / 2;
+    let w = 2 + text.len() * digit_w + (text.len() - 1) * gap;
+    let h = 2 + 5 * BADGE_SCALE;
     let (x0, y0) = (ICON_PX - w, ICON_PX - h);
     fill(buf, x0, y0, x0 + w - 1, y0 + h - 1, BADGE_PLATE);
     for (i, digit) in text.bytes().enumerate() {
@@ -370,9 +376,14 @@ fn draw_build(buf: &mut [u8], build: &str) {
         for (row, bits) in glyph.iter().enumerate() {
             for col in 0..3 {
                 if bits & (1 << (2 - col)) != 0 {
-                    for dy in 0..2 {
-                        for dx in 0..2 {
-                            put(buf, x0 + 1 + i * 7 + col * 2 + dx, y0 + 1 + row * 2 + dy, BADGE_INK);
+                    for dy in 0..BADGE_SCALE {
+                        for dx in 0..BADGE_SCALE {
+                            put(
+                                buf,
+                                x0 + 1 + i * (digit_w + gap) + col * BADGE_SCALE + dx,
+                                y0 + 1 + row * BADGE_SCALE + dy,
+                                BADGE_INK,
+                            );
                         }
                     }
                 }
@@ -1021,6 +1032,11 @@ mod tests {
         draw_build(&mut buf, "214");
         assert_eq!(pixel(&buf, 31, 31), BADGE_PLATE, "в углу нет плашки");
         assert_eq!(pixel(&buf, 0, 0), [7, 7, 7, 7], "бейдж залез на стрелку");
+        // Размер плашки = то, что человек просил видеть в лотке: 28×22 при BADGE_SCALE = 4,
+        // левый верхний угол — (32-28, 32-22).
+        assert_eq!(pixel(&buf, 4, 10), BADGE_PLATE, "плашка съехала с (4, 10)");
+        assert_eq!(pixel(&buf, 3, 10), [7, 7, 7, 7], "плашка шире 28 пикселей");
+        assert_eq!(pixel(&buf, 4, 9), [7, 7, 7, 7], "плашка выше 22 пикселей");
         let ink = buf
             .chunks_exact(4)
             .filter(|p| *p == BADGE_INK)
