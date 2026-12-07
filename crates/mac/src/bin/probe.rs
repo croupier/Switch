@@ -33,6 +33,23 @@
 //! Режим `switch-mac-probe keys <комбинация>…` — впрыск любых комбинаций по именам конфига (Tab,
 //! Space, Enter). Нужен, чтобы дойти до кнопки «Сохранить» без человека.
 //!
+//! Режим `switch-mac-probe click <x> <y> [session] [combined] [moved] [state1] [nomark]
+//! [keytest] [hold <мс>]` — клик мыши в точке экрана. Нужен для шага 6.2: иконка в строке
+//! состояния проверяется только кликом по ней, а человека за мини нет. Точки — в системе
+//! координат CoreGraphics (начало сверху слева), а не Cocoa (снизу слева); переводирует сама
+//! программа трея и печатает готовое число в журнал. По умолчанию удар идёт на уровне HID из
+//! состояния HID (`CGEventSourceStateID::HIDSystemState`) — как от настоящей мыши; `session`
+//! понижает точку впрыска до Session (там стоит наш тап), `combined` меняет состояние источника
+//! на то же, что у клавиатурного впрыска. Плюс печатается позиция курсора, прочитанная обратно:
+//! без неё «клика не было» неотличимо от «курсор не наведён».
+//!
+//! Остальные флаги — A/B по каждому месту, где удар может потеряться: `keytest` впрыскивает перед
+//! кликом LShift (если окно не видит и его, дело в правах этого бинарника, а не в мыши), `moved`
+//! шлёт движение курсора перед нажатием (по нему WindowServer обновляет цель удара), `state1`
+//! выставляет поле `MOUSE_EVENT_CLICK_STATE`, `nomark` убирает метку синтетики, `hold` растягивает
+//! нажатие. Во время удержания зонд опрашивает `CGEventSourceButtonState`, и строка «состояние
+//! кнопки…» отделяет «событие не вошло в поток» от «вошло, но направилось не туда».
+//!
 //! Проверяемое различие двух «глухих» состояний: невыданное право (тап не создаётся) и активный
 //! безопасный ввод (тап создаётся, но обычных клавиш не видит). Первая строка отвечает на первый
 //! вопрос, вторая — на второй.
@@ -44,10 +61,22 @@ use std::sync::Mutex;
 use std::time::Duration;
 use std::time::Instant;
 
+use core_graphics::event::{CGEvent, CGEventTapLocation, CGEventType, CGMouseButton, EventField};
+use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+use core_graphics::geometry::CGPoint;
 use switch_core::clipboard::Clipboard;
 use switch_core::hotkey::{KeyId, PhysicalKey, Side, Spec};
 use switch_core::input::{Control, EventHandler, KeyEvent};
 use switch_mac::{clipboard, focus, inject, keycode, layout, permissions, secure, tap};
+
+unsafe extern "C" {
+    /// Передвинуть системный курсор. Нужен клику: без наведения удар по строке состояния не
+    /// отличается от удара в пустоту, потому что AppKit трекает кнопку под курсором.
+    fn CGWarpMouseCursorPosition(where_: CGPoint) -> i32;
+    /// Считанное системой состояние кнопки мыши. Нужен той же паре, что и чтение позиции курсора:
+    /// «удар вошёл в систему» и «удар дошёл до окна» — разные факты, и первый виден только так.
+    fn CGEventSourceButtonState(state: CGEventSourceStateID, button: CGMouseButton) -> bool;
+}
 
 fn main() {
     let first = std::env::args().nth(1);
@@ -72,11 +101,15 @@ fn main() {
     if first.as_deref() == Some("keys") {
         return probe_keys(&std::env::args().skip(2).collect::<Vec<_>>());
     }
-    let seconds = first
-        .and_then(|arg| arg.parse::<u64>().ok())
-        .unwrap_or(10);
+    if first.as_deref() == Some("click") {
+        return probe_click(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
+    let seconds = first.and_then(|arg| arg.parse::<u64>().ok()).unwrap_or(10);
 
-    println!("право «Расширенные возможности»: {}", permissions::trusted());
+    println!(
+        "право «Расширенные возможности»: {}",
+        permissions::trusted()
+    );
     println!("{}", secure::journal_line());
     if !permissions::trusted() {
         println!(
@@ -100,7 +133,11 @@ fn main() {
             if ev.down { "down" } else { "up" },
             ev.key.display(),
             keycode::encode(ev.key).map_or_else(|| "?".to_string(), |code| code.to_string()),
-            if ev.injected { "синтетика" } else { "" },
+            if ev.injected {
+                "синтетика"
+            } else {
+                ""
+            },
         );
         Control::Pass
     }));
@@ -244,9 +281,14 @@ fn probe_clipboard() {
     let seen = cb.wait_change(&before).expect("опрос не падает");
     println!(
         "чужая запись: wait_change вернул {} через {} мс — {}",
-        if seen.is_some() { "некоторое содержимое" } else { "ничего" },
+        if seen.is_some() {
+            "некоторое содержимое"
+        } else {
+            "ничего"
+        },
         started.elapsed().as_millis(),
-        seen.map(|peek| peek.text.unwrap_or_default()).unwrap_or_default(),
+        seen.map(|peek| peek.text.unwrap_or_default())
+            .unwrap_or_default(),
     );
 }
 
@@ -263,9 +305,10 @@ fn clipboard_state(cb: &mut clipboard::MacClipboard, tag: &str) -> String {
         peek.extra.len(),
     );
     for name in &peek.extra {
-        let size = cb
-            .read_named(name)
-            .map_or_else(|| "данных нет".to_string(), |bytes| format!("{} байт", bytes.len()));
+        let size = cb.read_named(name).map_or_else(
+            || "данных нет".to_string(),
+            |bytes| format!("{} байт", bytes.len()),
+        );
         line.push_str(&format!("\n  {name}: {size}"));
     }
     line
@@ -373,7 +416,10 @@ fn probe_shift_letter() {
 /// одна комбинация (клавиши внутри неё нажимаются вместе), между комбинациями пауза 60 мс. Имена
 /// разбирает наш же `Spec::parse`, поэтому список не может разъехаться с таблицей кодов.
 fn probe_keys(names: &[String]) {
-    println!("право «Расширенные возможности»: {}", permissions::trusted());
+    println!(
+        "право «Расширенные возможности»: {}",
+        permissions::trusted()
+    );
     println!("{}", secure::journal_line());
     if names.is_empty() {
         println!("пусто: передайте комбинации словами, например `keys Tab Tab Space`");
@@ -394,11 +440,10 @@ fn probe_keys(names: &[String]) {
             .map(|token| PhysicalKey::new(token.id, token.side))
             .collect();
         let call = Instant::now();
-        let note = match inject::send_keys(&keys, true)
-            .and_then(|_| {
-                std::thread::sleep(Duration::from_millis(30));
-                inject::send_keys(&keys, false)
-            }) {
+        let note = match inject::send_keys(&keys, true).and_then(|_| {
+            std::thread::sleep(Duration::from_millis(30));
+            inject::send_keys(&keys, false)
+        }) {
             Ok(()) => "ок".to_string(),
             Err(err) => format!("ОТКАЗ — {err}"),
         };
@@ -411,9 +456,155 @@ fn probe_keys(names: &[String]) {
     }
 }
 
+/// Клик мыши в точке экрана — режим `click` (см. шапку модуля).
+///
+/// Порядок «переместить курсор, down, пауза, up» повторяет то, что делает рука: кнопка строки
+/// состояния обрабатывает наведение, и без `CGWarpMouseCursorPosition` удар мог бы уйти окну под
+/// курсором, а не иконке. Уровень по умолчанию — HID, то есть событие входит в систему там же,
+/// где настоящий ввод; `session` нужен, чтобы видеть разницу (тап слушателя стоит на Session).
+fn probe_click(args: &[String]) {
+    println!(
+        "право «Расширенные возможности»: {}",
+        permissions::trusted()
+    );
+    let (Some(raw_x), Some(raw_y)) = (args.first(), args.get(1)) else {
+        println!("click: нужны две координаты, например `click 1400 12`");
+        return;
+    };
+    let Ok(x) = raw_x.parse::<f64>() else {
+        println!("click: {raw_x} — не число");
+        return;
+    };
+    let Ok(y) = raw_y.parse::<f64>() else {
+        println!("click: {raw_y} — не число");
+        return;
+    };
+    let at = CGPoint::new(x, y);
+    let hid = !args.contains(&"session".to_string());
+    let post = if hid {
+        CGEventTapLocation::HID
+    } else {
+        CGEventTapLocation::Session
+    };
+    let state = if args.contains(&"combined".to_string()) {
+        CGEventSourceStateID::CombinedSessionState
+    } else {
+        CGEventSourceStateID::HIDSystemState
+    };
+    let Ok(source) = CGEventSource::new(state) else {
+        println!("click: источник событий не создать");
+        return;
+    };
+    // SAFETY: функция берёт структуру по значению и указателей не сохраняет.
+    let warped = unsafe { CGWarpMouseCursorPosition(at) };
+    // Позиция курсора читается из «пустого» события: это то, что видит WindowServer, а не то, что
+    // мы попросили. Разница между «наведение не сработало» и «удар не дошёл» видна только так.
+    let cursor = CGEvent::new(source.clone())
+        .map(|event| event.location())
+        .unwrap_or_else(|_| CGPoint::new(-1.0, -1.0));
+    println!(
+        "наведение: код {warped}, курсор теперь ({:.0}, {:.0}), цель ({:.0}, {:.0}), пост {}",
+        cursor.x,
+        cursor.y,
+        at.x,
+        at.y,
+        if hid { "HID" } else { "Session" }
+    );
+    // Режимы A/B: у окна есть три независимых места, где удар может потеряться, и каждое
+    // проверяется отдельно — права этого бинарника на впрыск (`keytest`), движение курсора перед
+    // ударом (`moved`), состояние клика (`state1`) и метка синтетики (`nomark`).
+    let moved = args.contains(&"moved".to_string());
+    let click_state = args.contains(&"state1".to_string());
+    let mark = !args.contains(&"nomark".to_string());
+    println!(
+        "click: режимы {}{}{}{}",
+        if moved { "moved " } else { "" },
+        if click_state { "state1 " } else { "" },
+        if mark { "mark " } else { "nomark " },
+        if args.contains(&"keytest".to_string()) {
+            "keytest"
+        } else {
+            "-"
+        }
+    );
+    if args.contains(&"keytest".to_string()) {
+        let shift = [PhysicalKey::new(KeyId::Shift, Side::Left)];
+        let keys = inject::send_keys(&shift, true).and_then(|_| inject::send_keys(&shift, false));
+        let note = match keys {
+            Ok(()) => {
+                "LShift вниз/вверх отправлен — смотри flagsChanged в журнале окна".to_string()
+            }
+            Err(err) => format!("ОТКАЗ — {err}"),
+        };
+        println!("клавиши этого бинарника доходят: {note}");
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    let start = Instant::now();
+    let post_event = |kind: CGEventType, hold_after: u64| {
+        let Ok(event) = CGEvent::new_mouse_event(source.clone(), kind, at, CGMouseButton::Left)
+        else {
+            println!("click {kind:?}: событие не создать (код источника {warped})");
+            return false;
+        };
+        if click_state {
+            event.set_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE, 1);
+        }
+        if mark {
+            event.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, inject::MARK);
+        }
+        event.post(post);
+        println!(
+            "click {kind:?}: ок ({}, +{} мс от старта)",
+            if warped == 0 {
+                "курсор наведён"
+            } else {
+                "наведение не удалось"
+            },
+            start.elapsed().as_millis()
+        );
+        std::thread::sleep(Duration::from_millis(hold_after));
+        true
+    };
+
+    if moved && post_event(CGEventType::MouseMoved, 20) {
+        println!("наведение событием: отправлено");
+    }
+    let hold = args
+        .iter()
+        .position(|arg| arg == "hold")
+        .and_then(|at| args.get(at + 1))
+        .and_then(|raw| raw.parse::<u64>().ok())
+        .unwrap_or(40);
+    if !post_event(CGEventType::LeftMouseDown, 0) {
+        return;
+    }
+    // Пока кнопка «нажата», спрашиваем систему, видит ли она её нажатой. Опрос намеренно идёт в
+    // том же процессе: если состояние нажато, а окно молчит — вопрос к маршрутизации удара; если
+    // нет — событие не вошло в поток, и окно тут ни при чём.
+    let samples = (hold / 20).max(1);
+    let mut seen = 0u32;
+    for _ in 0..samples {
+        std::thread::sleep(Duration::from_millis(20));
+        // SAFETY: функция читает состояние источника, указателей не сохраняет.
+        let down = unsafe {
+            CGEventSourceButtonState(CGEventSourceStateID::HIDSystemState, CGMouseButton::Left)
+                || CGEventSourceButtonState(
+                    CGEventSourceStateID::CombinedSessionState,
+                    CGMouseButton::Left,
+                )
+        };
+        seen += u32::from(down);
+    }
+    println!("состояние кнопки за удержание {hold} мс: нажато в {seen} из {samples} опросов");
+    post_event(CGEventType::LeftMouseUp, 0);
+}
+
 /// Отправить набор клавиш с выдержками и напечатать цену каждого шага.
 fn run_plan(name: &str, plan: &[(&str, &[PhysicalKey], bool, u64)]) {
-    println!("право «Расширенные возможности»: {}", permissions::trusted());
+    println!(
+        "право «Расширенные возможности»: {}",
+        permissions::trusted()
+    );
     println!("{}", secure::journal_line());
     println!("прогон «{name}»");
 
@@ -443,7 +634,10 @@ fn run_plan(name: &str, plan: &[(&str, &[PhysicalKey], bool, u64)]) {
 /// сами помечаем нажатые клавиши. Если собственный key-down остаётся «нажатым», ожидание отпускания
 /// будет ждать нас самих, а `force_release` начнёт гасить то, что уже погасили.
 fn probe_inject() {
-    println!("право «Расширенные возможности»: {}", permissions::trusted());
+    println!(
+        "право «Расширенные возможности»: {}",
+        permissions::trusted()
+    );
     println!("{}", secure::journal_line());
 
     println!("коды по стороне клавиши:");
