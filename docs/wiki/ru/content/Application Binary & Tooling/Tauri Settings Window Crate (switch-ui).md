@@ -76,7 +76,7 @@ graph TB
 **Источники диаграммы**
 - [crates/ui/tauri.conf.json:1-43](file://crates/ui/tauri.conf.json#L1-L43)
 - [crates/ui/build.rs:1-3](file://crates/ui/build.rs#L1-L3)
-- [crates/ui/src/main.rs:1-68](file://crates/ui/src/main.rs#L1-L68)
+- [crates/ui/src/main.rs:1-79](file://crates/ui/src/main.rs#L1-L79)
 - [crates/win/src/ipc.rs:49-82](file://crates/win/src/ipc.rs#L49-L82)
 
 **Источники раздела**
@@ -173,7 +173,7 @@ graph TB
 **Источники раздела**
 - [crates/ui/web/index.html:1-88](file://crates/ui/web/index.html#L1-L88)
 - [crates/ui/web/styles.css:1-50](file://crates/ui/web/styles.css#L1-L50)
-- [crates/ui/src/main.rs:221-255](file://crates/ui/src/main.rs#L221-L255)
+- [crates/ui/src/main.rs:232-266](file://crates/ui/src/main.rs#L232-L266)
 
 ### Поток записи: клавиатурный перехват страницы питает `Spec::from_web_codes`
 
@@ -224,7 +224,7 @@ flowchart TD
 
 **Источники диаграммы**
 - [crates/core/src/hotkey.rs:347-513](file://crates/core/src/hotkey.rs#L347-L513)
-- [crates/ui/src/main.rs:221-255](file://crates/ui/src/main.rs#L221-L255)
+- [crates/ui/src/main.rs:232-266](file://crates/ui/src/main.rs#L232-L266)
 
 ### Интеграция с конфигурацией и перезагрузкой
 
@@ -268,12 +268,12 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [crates/ui/src/main.rs:301-340](file://crates/ui/src/main.rs#L301-L340)
+- [crates/ui/src/main.rs:312-351](file://crates/ui/src/main.rs#L312-L351)
 - [crates/core/src/hotkey.rs:347-398](file://crates/core/src/hotkey.rs#L347-L398)
 - [crates/win/src/ipc.rs:49-82](file://crates/win/src/ipc.rs#L49-L82)
 
 **Источники раздела**
-- [crates/ui/src/main.rs:201-340](file://crates/ui/src/main.rs#L201-L340)
+- [crates/ui/src/main.rs:212-351](file://crates/ui/src/main.rs#L212-L351)
 - [crates/core/src/hotkey.rs:286-398](file://crates/core/src/hotkey.rs#L286-L398)
 
 ### Упаковка рядом с `switch.exe` и `stub.exe`
@@ -339,7 +339,7 @@ graph LR
 
 **Источники диаграммы**
 - [crates/ui/web/index.html:1-88](file://crates/ui/web/index.html#L1-L88)
-- [crates/ui/src/main.rs:201-340](file://crates/ui/src/main.rs#L201-L340)
+- [crates/ui/src/main.rs:212-351](file://crates/ui/src/main.rs#L212-L351)
 - [crates/win/src/ipc.rs:49-82](file://crates/win/src/ipc.rs#L49-L82)
 
 ## Подробный анализ компонентов
@@ -366,7 +366,7 @@ stateDiagram-v2
 ```
 
 **Источники диаграммы**
-- [crates/ui/src/main.rs:341-446](file://crates/ui/src/main.rs#L341-L446)
+- [crates/ui/src/main.rs:352-458](file://crates/ui/src/main.rs#L352-L458)
 
 ### Представление поля конфигурации
 
@@ -382,8 +382,8 @@ stateDiagram-v2
 `Snapshot` заранее несёт состояние обеих вкладок, поэтому переключение вкладок никогда не перечитывает диск и не может кратко показать устаревшее значение. Предупреждения, собранные при первой загрузке — прежде всего равенство одинарного и двойного хоткеев, — доходят до страницы, даже если пользователь ещё не нажал «Сохранить».
 
 **Источники раздела**
-- [crates/ui/src/main.rs:141-220](file://crates/ui/src/main.rs#L141-L220)
-- [crates/ui/src/main.rs:204-227](file://crates/ui/src/main.rs#L204-L227)
+- [crates/ui/src/main.rs:152-231](file://crates/ui/src/main.rs#L152-L231)
+- [crates/ui/src/main.rs:215-238](file://crates/ui/src/main.rs#L215-L238)
 
 ### Журналирование
 
@@ -392,8 +392,8 @@ stateDiagram-v2
 Записи журнала покрывают стартовый pid/путь, выбор вкладки/конфига/`--record`, сырые трассы клавиш, каждую попытку сохранения и её результат, попытки отправки IPC и сбои, финальный выход. Это позволяет разбирающемуся отличить «клавиша не дошла» от «клавиша дошла, но отвергнута как дубликат/слишком-длинная/неизвестная».
 
 **Источники раздела**
-- [crates/ui/src/main.rs:257-287](file://crates/ui/src/main.rs#L257-L287)
-- [crates/ui/src/main.rs:450-534](file://crates/ui/src/main.rs#L450-L534)
+- [crates/ui/src/main.rs:268-298](file://crates/ui/src/main.rs#L268-L298)
+- [crates/ui/src/main.rs:462-548](file://crates/ui/src/main.rs#L462-L548)
 
 ### Единственный экземпляр и согласование с треем
 
@@ -411,8 +411,8 @@ stateDiagram-v2
 | `--record` | Начать запись сразу при загрузке |
 
 **Источники раздела**
-- [crates/ui/src/main.rs:57-128](file://crates/ui/src/main.rs#L57-L128)
-- [crates/ui/src/main.rs:450-534](file://crates/ui/src/main.rs#L450-L534)
+- [crates/ui/src/main.rs:64-139](file://crates/ui/src/main.rs#L64-L139)
+- [crates/ui/src/main.rs:462-548](file://crates/ui/src/main.rs#L462-L548)
 - [crates/app/src/tray.rs:79-87](file://crates/app/src/tray.rs#L79-L87)
 
 ### Поведение вне Windows
@@ -420,7 +420,7 @@ stateDiagram-v2
 На платформах кроме Windows `notify_reload` и `send_pause` деградируют мягко: сигнал перезагрузки не может дойти до слушателя, а запросы Pause/Resume ничего не делают. Диалог по-прежнему читает и пишет `config.json` и принимает `--config`, так что рекордер остаётся полезным; живое применение требует ручного перезапуска слушателя.
 
 **Источники раздела**
-- [crates/ui/src/main.rs:341-410](file://crates/ui/src/main.rs#L341-L410)
+- [crates/ui/src/main.rs:352-422](file://crates/ui/src/main.rs#L352-L422)
 
 ## Анализ зависимостей
 
@@ -455,7 +455,7 @@ graph TB
 **Источники раздела**
 - [crates/ui/Cargo.toml:1-28](file://crates/ui/Cargo.toml#L1-L28)
 - [crates/app/src/tray.rs:79-87](file://crates/app/src/tray.rs#L79-L87)
-- [crates/ui/src/main.rs:57-128](file://crates/ui/src/main.rs#L57-L128)
+- [crates/ui/src/main.rs:64-139](file://crates/ui/src/main.rs#L64-L139)
 
 ## Вопросы производительности
 
@@ -498,7 +498,7 @@ graph TB
 Не полагайтесь на `cargo build --release` в смысле «собрать всё разом». Комментарий в документации фиксирует измеренную поломку: добавление `Win32_UI_Controls` внедряет ссылку на `TaskDialogIndirect`, что даёт `STATUS_ENTRYPOINT_NOT_FOUND`. Собирайте только нужные участники — `-p switch-ui` для диалога, либо набор по умолчанию для слушателя и заглушки.
 
 **Источники раздела**
-- [crates/ui/src/main.rs:240-410](file://crates/ui/src/main.rs#L240-L410)
+- [crates/ui/src/main.rs:251-422](file://crates/ui/src/main.rs#L251-L422)
 - [crates/core/src/hotkey.rs:347-513](file://crates/core/src/hotkey.rs#L347-L513)
 - [Cargo.toml:1-20](file://Cargo.toml#L1-L20)
 
