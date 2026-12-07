@@ -15,7 +15,6 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 use core_foundation::base::TCFType;
 use core_foundation::runloop::CFRunLoop;
-use core_foundation::string::CFString;
 use core_graphics::event::{
     CGEventFlags, CGEventTap, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement,
     CGEventType, CallbackResult, EventField,
@@ -171,10 +170,18 @@ pub fn listen(on_event: EventHandler) -> Result<(), BackendError> {
         Ordering::SeqCst,
     );
     let run_loop = CFRunLoop::get_current();
-    // Константы `kCFRunLoopCommonModes` в `core-foundation` 0.10 нет, а её значение — ровно эта
-    // строка: источник должен обслуживаться в любом режиме цикла, иначе тап спит вместе с ним.
-    let mode = CFString::new("kCFRunLoopCommonModes");
-    run_loop.add_source(&source, mode.as_concrete_TypeRef());
+    // Режим — константа CoreFoundation, а не строка с тем же содержимым. Разница измерена на мини
+    // 2026-12-07 сравнением одной строки: до правки `--spy-keys --spy-ms 12000` в потоке
+    // `thread::scope` завершался через 11 мс с «всего событий 0», после — живёт 12.0 с и печатает
+    // 4 события от `--send` другого процесса; в основном потоке `--selftest ""` после правки
+    // доходит до строки `fired:`, до правки — нет.
+    //
+    // Вероятное объяснение — режим сравнивается по указателю: «добавить во все общие режимы»
+    // понимается только для самого объекта `kCFRunLoopCommonModes`, а для равной по содержимому
+    // строки заводится отдельный режим, который поток не крутит.
+    // SAFETY: константа — указатель на статический CFString, отданный системной библиотекой.
+    let mode = unsafe { core_foundation::runloop::kCFRunLoopDefaultMode };
+    run_loop.add_source(&source, mode);
     tap.enable();
     *LOOP.lock().expect("listener loop lock poisoned") = Some(run_loop);
     // Выход могли попросить, пока мы только регистрировали источник.
