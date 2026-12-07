@@ -283,17 +283,26 @@ struct Ui {
     journal: Option<Arc<Journal>>,
 }
 
-/// Журнал окна: `switch-ui.log` рядом с исполняемым файлом — там же, где лежит `config.json`.
+/// Журнал окна: `switch-ui.log` в папке программы — на Windows это папка рядом с exe, на macOS
+/// каталог профиля, где лежат конфиг и замок.
 ///
 /// Зачем он нужен: окно живёт несколько секунд, а «запись прервана» — это итог, у которого есть
 /// причины (потеря фокуса, кнопка «Стоп», сохранение, выход), и по одному кадру их не различить.
 /// Без следа и мой прогон, и прогон человека оставляют только догадки.
 ///
-/// Пишем рядом с exe, а не по полю `log_file` из конфига: конфиг может быть битым, и тогда окно
-/// всё равно должно оставить, что оно видело.
+/// Пишем в свою папку, а не по полю `log_file` из конфига: конфиг может быть битым, и тогда окно
+/// всё равно должно оставить, что оно видело. В бандл файл класть нельзя — он появляется после
+/// подписи, и `codesign --verify --strict` отвечает «a sealed resource is missing or invalid»
+/// (замер на мини 00:34: `qexSwitcher.app/Contents/MacOS/switch-ui.log`).
 fn open_journal() -> Option<Arc<Journal>> {
-    let exe = std::env::current_exe().ok()?;
-    let path = exe.parent()?.join("switch-ui.log");
+    let dir = config::config_dir().or_else(|| {
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(PathBuf::from))
+    })?;
+    // Свежая установка: слушатель ещё не создавал папку профиля, а журнал нужен с первого запуска.
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("switch-ui.log");
     // `mirror = false`: у окна нет консоли, дублировать некуда.
     Journal::open(path, false).ok().map(Arc::new)
 }
@@ -481,11 +490,17 @@ fn main() {
         }
     };
     tell(&format!(
-        "ui: старт: pid {}, exe {}",
+        "ui: старт: pid {}, exe {}, журнал {}",
         std::process::id(),
         std::env::current_exe()
             .map(|p| p.display().to_string())
-            .unwrap_or_default()
+            .unwrap_or_default(),
+        // Путь в самой строке: на macOS журнал больше не рядом с exe, и искать его по догадкам
+        // незачем.
+        journal
+            .as_ref()
+            .map(|j| j.path().display().to_string())
+            .unwrap_or_else(|| "не открылся".to_string())
     ));
 
     // Окно одно на сессию. Трей тоже бережёт слот ребёнка, но слушатель после «Сохранить»
