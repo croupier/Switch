@@ -1,8 +1,8 @@
 # Интерактивный рекордер хоткеев
 
 <cite>
-**Файлы, на которые ссылается этот документ**
-- [record.rs](file://crates/app/src/record.rs)
+**Файлы, на которые ссылается этот документ**   
+- [record.rs](file://crates/core/src/record.rs)
 - [main.rs](file://crates/app/src/main.rs)
 - [config.rs](file://crates/core/src/config.rs)
 - [hotkey.rs](file://crates/core/src/hotkey.rs)
@@ -26,7 +26,7 @@
 
 ## Введение
 
-Документ описывает интерактивный рекордер хоткеев: пользователь набирает комбинацию клавиш, и она сохраняется в `config.json`. Реализация лежит в `crates/app/src/record.rs`, а в командную точку входа она подключена через `--set-hotkey` / `--set-double-hotkey`, которые попадают в `record_and_save()` внутри `crates/app/src/main.rs`.
+Документ описывает интерактивный рекордер хоткеев: пользователь набирает комбинацию клавиш, и она сохраняется в `config.json`. Реализация лежит в `crates/core/src/record.rs`, а в командную точку входа она подключена через `--set-hotkey` / `--set-double-hotkey`, которые попадают в `record_and_save()` внутри `crates/app/src/main.rs`.
 
 Рекордер намеренно устроен непривычно по сравнению с обычной обработкой ввода в GUI: низкоуровневые хуки клавиатуры Windows навязывают три жёстких ограничения.
 
@@ -68,8 +68,8 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
-- [record.rs:1-60](file://crates/app/src/record.rs#L1-L60)
+- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
+- [record.rs:1-60](file://crates/core/src/record.rs#L1-L60)
 - [config.rs](file://crates/core/src/config.rs)
 - [hotkey.rs](file://crates/core/src/hotkey.rs)
 - [input.rs](file://crates/core/src/input.rs)
@@ -77,8 +77,8 @@ graph TB
 - [lib.rs (win)](file://crates/win/src/lib.rs)
 
 **Источники раздела**
-- [record.rs:1-60](file://crates/app/src/record.rs#L1-L60)
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
+- [record.rs:1-60](file://crates/core/src/record.rs#L1-L60)
+- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
 
 ## Основные компоненты
 
@@ -96,14 +96,14 @@ graph TB
 Комментарий в исходнике отмечает, что набор вариантов сознательно годится для тестов: `#[derive(Debug, PartialEq, Eq)]` позволяет сравнивать результаты записи напрямую и отличать «запись отменена» от прочих исходов.
 
 **Источники раздела**
-- [record.rs:30-56](file://crates/app/src/record.rs#L30-L56)
+- [record.rs:30-56](file://crates/core/src/record.rs#L30-L56)
 
 ### Константа `WAIT_TIMEOUT_MS`
 
 `pub const WAIT_TIMEOUT_MS: u64 = 120_000;` задаёт, сколько рекордер ждёт первого нажатия, прежде чем признать: записывать никто не собирается. Сто двадцать секунд — комфортный запас перечитать приглашения, найти нужную клавишу или нажать Ctrl+C для прерывания. Заодно это ограничивает простой, чтобы зависший хук не держал поток вечно.
 
 **Источники раздела**
-- [record.rs:26-27](file://crates/app/src/record.rs#L26-L27)
+- [record.rs:26-27](file://crates/core/src/record.rs#L26-L27)
 
 ### Машина состояний `Recorder`
 
@@ -119,7 +119,7 @@ graph TB
 `Default` задаёт `combo` и `held` пустыми векторами, ставит `started_at_ms` в текущую метку времени в миллисекундах через `now_ms()` и оставляет `capped_hinted` ложным.
 
 **Источники раздела**
-- [record.rs:100-124](file://crates/app/src/record.rs#L100-L124)
+- [record.rs:100-124](file://crates/core/src/record.rs#L100-L124)
 
 ### Обзор конвейера событий
 
@@ -157,11 +157,11 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [record.rs:57-103](file://crates/app/src/record.rs#L57-L103)
-- [record.rs:126-170](file://crates/app/src/record.rs#L126-L170)
+- [record.rs:57-103](file://crates/core/src/record.rs#L57-L103)
+- [record.rs:126-170](file://crates/core/src/record.rs#L126-L170)
 
 **Источники раздела**
-- [record.rs:57-170](file://crates/app/src/record.rs#L57-L170)
+- [record.rs:57-170](file://crates/core/src/record.rs#L57-L170)
 
 ## Обзор архитектуры
 
@@ -193,12 +193,12 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [main.rs:340-350](file://crates/app/src/main.rs#L340-L350)
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
+- [main.rs:344-354](file://crates/app/src/main.rs#L344-L354)
+- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
 
 **Источники раздела**
-- [main.rs:1260-1288](file://crates/app/src/main.rs#L1260-L1288)
-- [main.rs:340-350](file://crates/app/src/main.rs#L340-L350)
+- [main.rs:1279-1307](file://crates/app/src/main.rs#L1279-L1307)
+- [main.rs:344-354](file://crates/app/src/main.rs#L344-L354)
 
 ## Подробный анализ компонентов
 
@@ -217,7 +217,7 @@ flowchart TD
 Важно: `stop()` вызывается *после* возврата цикла — ровно как требует ограничение №2. Поток хука не способен завершиться сам по таймеру, поэтому владелец обязан растолкать его извне.
 
 **Источники раздела**
-- [record.rs:57-103](file://crates/app/src/record.rs#L57-L103)
+- [record.rs:57-103](file://crates/core/src/record.rs#L57-L103)
 
 ### `Recorder::run()` — тайминг по итерациям цикла
 
@@ -232,7 +232,7 @@ flowchart TD
 Поскольку и проверка простоя, и проверка мёртвого слушателя выполняются на каждой итерации, холостое кручение цикла при потоке автоповторных событий исключено: `recv_timeout` освобождает CPU между итерациями.
 
 **Источники раздела**
-- [record.rs:126-170](file://crates/app/src/record.rs#L126-L170)
+- [record.rs:126-170](file://crates/core/src/record.rs#L126-L170)
 
 ### `on_key()` — семантика по направлению события
 
@@ -275,11 +275,11 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [record.rs:171-200](file://crates/app/src/record.rs#L171-L200)
-- [record.rs:201-230](file://crates/app/src/record.rs#L201-L230)
+- [record.rs:171-200](file://crates/core/src/record.rs#L171-L200)
+- [record.rs:201-230](file://crates/core/src/record.rs#L201-L230)
 
 **Источники раздела**
-- [record.rs:171-230](file://crates/app/src/record.rs#L171-L230)
+- [record.rs:171-230](file://crates/core/src/record.rs#L171-L230)
 
 ### Вспомогательные функции времени — `left_ms()` и `finished()`
 
@@ -294,7 +294,7 @@ flowchart TD
 `current()` переводит состояние в `Recorded`: пустое сочетание даёт `TimedOut`, иначе строка отображения собирается через `display(&combo)`.
 
 **Источники раздела**
-- [record.rs:232-270](file://crates/app/src/record.rs#L232-L270)
+- [record.rs:232-270](file://crates/core/src/record.rs#L232-L270)
 
 ### `display()` — сборка строки спецификации
 
@@ -307,14 +307,14 @@ flowchart TD
 Отдельный TODO на будущее: инструмент мог бы спрашивать, важна ли сторона, и сворачивать `LCtrl+LShift` в `ctrl+shift` для пользователей, которые жмут то левые, то правые модификаторы.
 
 **Источники раздела**
-- [record.rs:272-305](file://crates/app/src/record.rs#L272-L305)
+- [record.rs:272-305](file://crates/core/src/record.rs#L272-L305)
 
 ### `hint()` — предупреждение про одни модификаторы
 
 `hint(spec)` разбирает полученную спецификацию и, если *каждый* токен — модификатор, возвращает сообщение о том, что одиночный `hotkey` из одних модификаторов будет срабатывать на каждое нажатие: для `double_hotkey` это приемлемо, для `hotkey` опасно. У комбинаций с немодификаторными клавишами результат `None`, поэтому предупреждения нет. Вызов идёт в `record_and_save()` только когда `kind == RuleKind::Hotkey`.
 
 **Источники раздела**
-- [record.rs:307-325](file://crates/app/src/record.rs#L307-L325)
+- [record.rs:307-325](file://crates/core/src/record.rs#L307-L325)
 
 ### `record_and_save()` — поток сохранения
 
@@ -338,7 +338,7 @@ flowchart TD
 12. Файл перечитывается, предупреждения печатаются заново (например, о пересечении `hotkey` и `double_hotkey`), чтобы пользователь видел ровно то, что увидит слушатель при следующем старте.
 
 **Источники раздела**
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
+- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
 
 ### Модульные тесты — проверка машины состояний
 
@@ -359,7 +359,7 @@ flowchart TD
 Помогают проверкам функции `recorder()` (нулевая стартовая метка), `replay()` (прямые `on_key` и `finished`) и `replay_run()` (прогон, имитирующий цикл и считающий потреблённые события).
 
 **Источники раздела**
-- [record.rs:327-570](file://crates/app/src/record.rs#L327-L570)
+- [record.rs:327-570](file://crates/core/src/record.rs#L327-L570)
 
 ## Анализ зависимостей
 
@@ -385,12 +385,12 @@ graph LR
 ```
 
 **Источники диаграммы**
-- [record.rs:22-28](file://crates/app/src/record.rs#L22-L28)
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
+- [record.rs:22-28](file://crates/core/src/record.rs#L22-L28)
+- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
 
 **Источники раздела**
-- [record.rs:22-28](file://crates/app/src/record.rs#L22-L28)
-- [main.rs:1120-1150](file://crates/app/src/main.rs#L1120-L1150)
+- [record.rs:22-28](file://crates/core/src/record.rs#L22-L28)
+- [main.rs:1139-1169](file://crates/app/src/main.rs#L1139-L1169)
 
 ## Соображения производительности
 
@@ -418,9 +418,9 @@ graph LR
 Практическая проверка: у процесса должен быть ожидаемый дескриптор хука, а `--set-hotkey` обязан запускаться свежим процессом. Ограничение №1 в шапке модуля нужно именно против подобных взаимных блокировок.
 
 **Источники раздела**
-- [record.rs:57-103](file://crates/app/src/record.rs#L57-L103)
-- [record.rs:126-170](file://crates/app/src/record.rs#L126-L170)
-- [main.rs:1141-1150](file://crates/app/src/main.rs#L1141-L1150)
+- [record.rs:57-103](file://crates/core/src/record.rs#L57-L103)
+- [record.rs:126-170](file://crates/core/src/record.rs#L126-L170)
+- [main.rs:1160-1169](file://crates/app/src/main.rs#L1160-L1169)
 
 ### «В комбинации появляются случайные клавиши»
 
@@ -439,8 +439,8 @@ graph LR
 Отыграть ситуацию можно Esc (если это до первой клавиши) или Backspace (откатить последнюю клавишу; как только `combo` опустеет, тот же шаг станет отменой).
 
 **Источники раздела**
-- [record.rs:232-270](file://crates/app/src/record.rs#L232-L270)
-- [main.rs:1277-1288](file://crates/app/src/main.rs#L1277-L1288)
+- [record.rs:232-270](file://crates/core/src/record.rs#L232-L270)
+- [main.rs:1296-1307](file://crates/app/src/main.rs#L1296-L1307)
 
 ## Заключение
 
@@ -461,5 +461,5 @@ graph LR
 5. Спецификация разбирается обратно, сохраняется, попадает в журнал, а работающий слушатель уведомляется ради немедленной перезагрузки. Финальное перечитывание конфигурации снова печатает предупреждения о пересекающихся полях.
 
 **Источники раздела**
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
-- [main.rs:1317-1348](file://crates/app/src/main.rs#L1317-L1348)
+- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
+- [main.rs:1336-1367](file://crates/app/src/main.rs#L1336-L1367)

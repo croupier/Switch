@@ -119,7 +119,7 @@ Returns `true` for handles that are Windows objects or OLE pointers rather than 
 
 Returns `true` for the two Visual Studio-derived editor tags listed in `LINE_COPY_MARKERS`. These are pure observation flags: reading them through `GetClipboardData` returns `null` with error code 6 (`ERROR_INVALID_HANDLE`) even though the formats appear in the enumeration, and writing them back crashes with heap corruption. They must therefore never be restored — only observed.
 
-### Kind Aggregation: `buffer_kind(listed)`
+### Kind Aggregation: `buffer_kind()`
 
 `buffer_kind(listed: &[(u32, String)]) -> BufferKind` computes the effective buffer type **before** touching any bytes. It accumulates three independent one-bit flags across the entire format list:
 
@@ -165,16 +165,16 @@ flowchart TD
 - [clipboard.rs:134-171](file://crates/win/src/clipboard.rs#L134-L171)
 
 **Section sources**
-- [clipboard.rs:69-73](file://crates/win/src/clipboard.rs#L69-L73)
-- [clipboard.rs:90-131](file://crates/win/src/clipboard.rs#L90-L131)
+- [clipboard.rs (is_text_format):69-73](file://crates/win/src/clipboard.rs#L69-L73)
+- [clipboard.rs (CONTENT_NAMES):90-131](file://crates/win/src/clipboard.rs#L90-L131)
 - [clipboard.rs:134-171](file://crates/win/src/clipboard.rs#L134-L171)
 
 ### Device-Open References
 
-The file also carries small string constants used for device-style opens elsewhere in the file: `CONOUT$` (the standard-output console), `CONIN$` (the standard-input console), and `NUL` (the null device sink). They follow the Windows naming convention for pseudo-devices opened through file handles and are unrelated to the clipboard-format taxonomy.
+The device-style opens referenced here are not in this module: the short names `CONOUT (the standard-output console), `CONIN (the standard-input console), and `NUL` (the null device sink) live in `crates/win/src/console.rs`. They follow the Windows naming convention for pseudo-devices opened through file handles and are unrelated to the clipboard-format taxonomy.
 
 **Section sources**
-- [clipboard.rs:240-250](file://crates/win/src/clipboard.rs#L240-L250)
+- [console.rs (open_device):34-65](file://crates/win/src/console.rs#L34-L65)
 
 ## Architecture Overview
 
@@ -216,7 +216,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [clipboard.rs:578-664](file://crates/win/src/clipboard.rs#L578-L664)
+- [clipboard.rs (peek):566-593](file://crates/win/src/clipboard.rs#L566-L593)
 
 ## Detailed Component Analysis
 
@@ -248,7 +248,7 @@ The distinction is what decides whether the pipeline may continue. Text formats 
 `OBJECT_HANDLE_NAMES` groups handles that are **not** `HGLOBAL` blocks: COM `IDataObject` references and OLE private-data blobs. Applying `GlobalLock` to a bitmap handle or `HENHMETAFILE` corrupts the process heap. Measurements recorded 2026-12-05 show a `.NET`-originated screenshot (types `DataObject`, `System.Drawing.Bitmap`, `CF_BITMAP`, `Ole Private Data`) producing an `Application Error` with exception `0xc0000374` (`STATUS_HEAP_CORRUPTION`) in `ntdll.dll` precisely at the buffer-snapshot step. Additionally, trying to write such handles back fails immediately at `SetClipboardData(id, 7)` with `STATUS_HEAP_CORRUPTION`. The classifier therefore exists to skip these entirely rather than crash the switch pipeline.
 
 **Section sources**
-- [clipboard.rs:103-115](file://crates/win/src/clipboard.rs#L103-L115)
+- [clipboard.rs (OBJECT_HANDLE_NAMES):103-115](file://crates/win/src/clipboard.rs#L103-L115)
 
 ### `LINE_COPY_MARKERS`: Notepad++ Line Copy Semantics
 
@@ -276,10 +276,10 @@ stateDiagram-v2
 ```
 
 **Diagram sources**
-- [clipboard.rs:173-199](file://crates/win/src/clipboard.rs#L173-L199)
+- [clipboard.rs (LINE_COPY_MARKERS):173-199](file://crates/win/src/clipboard.rs#L173-L199)
 
 **Section sources**
-- [clipboard.rs:173-199](file://crates/win/src/clipboard.rs#L173-L199)
+- [clipboard.rs (LINE_COPY_MARKERS):173-199](file://crates/win/src/clipboard.rs#L173-L199)
 
 ### Concrete Code Examples Against Representative Inputs
 
@@ -400,7 +400,7 @@ Classification is intentionally cheap: `is_text_format`, `is_content_format`, `i
 **Cause:** these are editor service tags, not payload-bearing formats. They signal "a line was copied without a selection" and are not backed by accessible memory. Attempting to read or write them is fatal; the correct approach is to treat their mere presence as an observation flag and skip them during restore.
 
 **Section sources**
-- [clipboard.rs:173-199](file://crates/win/src/clipboard.rs#L173-L199)
+- [clipboard.rs (MSDEVLineSelect):173-199](file://crates/win/src/clipboard.rs#L173-L199)
 
 ## Conclusion
 
@@ -421,31 +421,31 @@ The format registry in `crates/win/src/clipboard.rs` is a compact, hard-coded sn
 
 | Symbol | Kind | Signature Shape | Defined At |
 |---|---|---|---|
-| `CF_TEXT` | `const u32` | `1` | ~line 28 |
-| `CF_BITMAP` | `const u32` | `2` | ~line 29 |
-| `CF_OEMTEXT` | `const u32` | `7` | ~line 30 |
-| `CF_UNICODETEXT` | `const u32` | `13` | ~line 31 |
-| `CF_HDROP` | `const u32` | `15` | ~line 32 |
-| `CF_METAFILEPICT` | `const u32` | `3` | ~line 34 |
-| `CF_DIB` | `const u32` | `8` | ~line 35 |
-| `CF_ENHMETAFILE` | `const u32` | `14` | ~line 36 |
-| `CF_DIBV5` | `const u32` | `17` | ~line 37–38 |
-| `CF_TIFF` | `const u32` | `19` | ~line 39 |
-| `CF_DSPBITMAP` | `const u32` | `0x82` | ~line 40 |
-| `CF_DSPMETAFILEPICT` | `const u32` | `0x83` | ~line 41 |
-| `CF_DSPENHMETAFILE` | `const u32` | `0x8E` | ~line 42 |
-| `CF_LOCALE` | `const u32` | `16` | ~line 43–44 |
-| `CF_NULL` | `const u32` | `0` | ~line 45 |
-| `is_text_format` | `fn` | `(id: u32) -> bool` | ~line 48 |
-| `CONTENT_NAMES` | `&[&str]` | `["HTML Format", "Rich Text Format", "XML Spreadsheet"]` | ~line 51 |
-| `is_content_format` | `fn` | `(id: u32, name: &str) -> bool` | ~line 52 |
-| `OBJECT_HANDLE_NAMES` | `&[&str]` | `["DataObject", "Ole Private Data"]` | ~line 56 |
-| `is_object_handle` | `fn` | `(id: u32, name: &str) -> bool` | ~line 57 |
-| `IMAGE_NAMES` | `&[&str]` | `["PNG"]` | ~line 60 |
-| `FILE_NAMES` | `&[&str]` | four file-list names | ~line 61 |
-| `buffer_kind` | `fn` | `(listed: &[(u32, String)]) -> BufferKind` | ~line 64 |
-| `LINE_COPY_MARKERS` | `&[&str]` | two Visual Studio tags | ~line 70 |
-| `is_line_copy_marker` | `fn` | `(name: &str) -> bool` | ~line 71 |
+| `CF_TEXT` | `const u32` | `1` | ~line 46 |
+| `CF_BITMAP` | `const u32` | `2` | ~line 47 |
+| `CF_OEMTEXT` | `const u32` | `7` | ~line 48 |
+| `CF_UNICODETEXT` | `const u32` | `13` | ~line 50 |
+| `CF_HDROP` | `const u32` | `15` | ~line 52 |
+| `CF_METAFILEPICT` | `const u32` | `3` | ~line 54 |
+| `CF_DIB` | `const u32` | `8` | ~line 55 |
+| `CF_ENHMETAFILE` | `const u32` | `14` | ~line 56 |
+| `CF_DIBV5` | `const u32` | `17` | ~line 57 |
+| `CF_TIFF` | `const u32` | `19` | ~line 59 |
+| `CF_DSPBITMAP` | `const u32` | `0x82` | ~line 60 |
+| `CF_DSPMETAFILEPICT` | `const u32` | `0x83` | ~line 61 |
+| `CF_DSPENHMETAFILE` | `const u32` | `0x8E` | ~line 62 |
+| `CF_LOCALE` | `const u32` | `16` | ~line 64 |
+| `CF_NULL` | `const u32` | `0` | ~line 66 |
+| `is_text_format` | `fn` | `(id: u32) -> bool` | ~line 69 |
+| `CONTENT_NAMES` | `&[&str]` | `["HTML Format", "Rich Text Format", "XML Spreadsheet"]` | ~line 90 |
+| `is_content_format` | `fn` | `(id: u32, name: &str) -> bool` | ~line 92 |
+| `OBJECT_HANDLE_NAMES` | `&[&str]` | `["DataObject", "Ole Private Data"]` | ~line 111 |
+| `is_object_handle` | `fn` | `(id: u32, name: &str) -> bool` | ~line 113 |
+| `IMAGE_NAMES` | `&[&str]` | `["PNG"]` | ~line 119 |
+| `FILE_NAMES` | `&[&str]` | four file-list names | ~line 122 |
+| `buffer_kind` | `fn` | `(listed: &[(u32, String)]) -> BufferKind` | ~line 134 |
+| `LINE_COPY_MARKERS` | `&[&str]` | two Visual Studio tags | ~line 193 |
+| `is_line_copy_marker` | `fn` | `(name: &str) -> bool` | ~line 198 |
 
 **Section sources**
 - [clipboard.rs:28-199](file://crates/win/src/clipboard.rs#L28-L199)

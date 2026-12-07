@@ -158,7 +158,7 @@ Note that `switch-app` does **not** pin a separate `windows` feature list — it
 
 **Section sources**
 - [crates/app/Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
-- [crates/app/src/main.rs:1-120](file://crates/app/src/main.rs#L1-L120)
+- [crates/app/src/main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 
 ### `stub` crate
 
@@ -209,7 +209,7 @@ graph TD
 **Section sources**
 - [crates/core/src/lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [crates/app/src/main.rs:1-120](file://crates/app/src/main.rs#L1-L120)
+- [crates/app/src/main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
 
 ### Module-Level Class Diagram for `switch-core`
@@ -351,7 +351,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [crates/app/src/main.rs:1-120](file://crates/app/src/main.rs#L1-L120)
+- [crates/app/src/main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [crates/core/src/config.rs:1-40](file://crates/core/src/config.rs#L1-L40)
 - [crates/core/src/action.rs:1-40](file://crates/core/src/action.rs#L1-L40)
@@ -383,7 +383,7 @@ flowchart TD
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
 
 **Section sources**
-- [crates/app/src/main.rs:1-120](file://crates/app/src/main.rs#L1-L120)
+- [crates/app/src/main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
 
 ## Dependency Analysis
@@ -443,11 +443,11 @@ graph LR
 
 Common build/launch issues and their causes, drawn from the actual configuration:
 
-1. **"Binary switch.exe not found"** — `switch.bat` cannot locate `app\switch.exe`, `target\release\switch.exe`, or `target\debug\switch.exe`. Resolve by running `cargo build --workspace --release` (or `--profile dev` implicitly via `cargo build`). The script then queries `--print-config` and `--print-log` to avoid hardcoding paths.
+1. **"Binary switch.exe not found"** — `switch.bat` cannot locate `app\switch.exe`, `target\release\switch.exe`, or `target\debug\switch.exe`. Resolve by running `cargo build --release` (or plain `cargo build` for the debug profile). Building the whole workspace with one `--workspace` invocation is not a fix: it unifies the `windows` crate features and produces a `switch.exe` that dies in the loader with `0xC0000139`. The script then queries `--print-config` and `--print-log` to avoid hardcoding paths.
 
 2. **"Program did not return config path"** — `--print-config` returned nothing. This usually means the built binary could not initialize stdio; confirm the binary actually ran (check if a new process appears) and that `prepare_stdio()` succeeded.
 
-3. **Hotkey not reaching applications** — the `consume` flag controls whether the event is hidden from apps; in practice only the double rule hides presses, while a single rule fires on release and never hides its strokes. Use `--consume` to force hiding even when the config says otherwise, or inspect the journal path from `--print-log`.
+3. **Hotkey not reaching applications** — the `consume` flag controls whether the event is hidden from apps. Use `--consume` to force hiding even when the config says otherwise, or inspect the journal path from `--print-log`.
 
 4. **Stub debug action not logging** — pass `--log <path>` to `stub.exe`; it opens the file with `create(true)`/`append(true)`/`truncate(false)`. If the path is invalid, errors are printed to stderr.
 
@@ -456,7 +456,7 @@ Common build/launch issues and their causes, drawn from the actual configuration
 **Section sources**
 - [switch.bat:1-118](file://switch.bat#L1-L118)
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
-- [crates/app/src/main.rs:1-120](file://crates/app/src/main.rs#L1-L120)
+- [crates/app/src/main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 
 ## Conclusion
 

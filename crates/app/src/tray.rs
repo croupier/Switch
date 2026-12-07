@@ -1,7 +1,8 @@
-//! Иконка в системном лотке: левый клик — пауза/возобновление, правый — меню из пяти пунктов:
-//! назначить одиночный хоткей, назначить двойной хоткей, две галочки раскладки («Менять раскладку
-//! по Caps» и «Менять раскладку при перекодировке»), выйти. Первые два пункта открывают окно
-//! настройки (`switch-ui.exe`) на нужной вкладке, галочки правят `config.json` на месте.
+//! Иконка в системном лотке: левый клик — пауза/возобновление, правый — меню из шести пунктов:
+//! назначить одиночный хоткей, назначить двойной хоткей, три галочки («Менять раскладку
+//! по Caps» и «Менять раскладку при перекодировке», «Умная замена»), выйти. Первые два пункта
+//! открывают окно настройки (`switch-ui.exe`) на нужной вкладке, галочки правят `config.json` на
+//! месте, а «Выход» сперва спрашивает «Да/Нет» (см. [`confirm_exit`]).
 //!
 //! Трей нужен не «для красоты», а потому что с пререлиза программа стартует без окна: без
 //! иконки её нельзя ни выключить на время, ни остановить, только `taskkill`-ом.
@@ -44,9 +45,10 @@ use windows::Win32::UI::Shell::{
     NIF_INFO, NIIF_INFO, NIIF_WARNING, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, MSG, PostQuitMessage, PostThreadMessageW, TranslateMessage,
-    WM_QUIT,
+    DispatchMessageW, GetMessageW, IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
+    MessageBoxW, MSG, PostThreadMessageW, TranslateMessage, WM_QUIT,
 };
+use windows::core::PCWSTR;
 
 /// Картинки вшиты в exe: двойной клик по `switch.exe` не должен зависеть от соседней папки с
 /// ресурсами. Сырьё — `tools/make-tray-icons.py`, формат — сырой RGBA 32×32 без сжатия.
@@ -55,6 +57,11 @@ const ICON_OFF: &[u8] = include_bytes!("../assets/tray-off.rgba");
 /// Сторона картинки в пикселях. Должна совпадать с `SIZE` в генераторе, иначе `from_rgba`
 /// отвергнет буфер (размер байт = сторона² · 4).
 const ICON_SIZE: u32 = 32;
+
+/// Номер билда: его подставляет `build.rs`. Видно в подсказке трея и в стартовой строке журнала,
+/// на самой иконке его нет. `0` — приставки нет вовсе (релиз или сборка без `.git`), `NN+` —
+/// сборка с незакоммиченными правками.
+const BUILD: &str = env!("QEX_BUILD");
 
 /// Идентификаторы пунктов меню: по ним узнаём событие. `MenuEvent::set_event_handler` в
 /// библиотеке один на процесс, поэтому все пункты разбираем здесь же.
@@ -66,6 +73,7 @@ const SET_DOUBLE_HOTKEY: &str = "switch.set-double-hotkey";
 /// переименование поля настройки.
 const CAPS_LAYOUT: &str = "caps_switches_layout";
 const RECODE_LAYOUT: &str = "recode_switches_layout";
+const SMART_REPLACE: &str = "smart_replace";
 
 /// Идентификаторы вкладок окна настройки — те же строки, что принимает `switch-ui.exe --tab`.
 const TAB_SINGLE: &str = "hotkey";
@@ -87,7 +95,7 @@ thread_local! {
     static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
 }
 
-/// Два пункта-галочки меню одним списком.
+/// Три пункта-галочки меню одним списком.
 ///
 /// Перечисление нужно, чтобы у пункта было ровно одно место, где живут его id, имя поля конфига и
 /// надпись: четыре строки ниже (id, поле, подпись, чтение значения) расходятся иначе незаметно, а
@@ -98,18 +106,21 @@ enum Flag {
     Caps,
     /// «Менять раскладку при перекодировке» — конвейер перекодировки трогает раскладку или нет.
     Recode,
+    /// «Умная замена» — расширять выделение до пробела и править только латинские куски.
+    Smart,
 }
 
 impl Flag {
-    /// Оба пункта в том порядке, в котором они стоят в меню: сначала про Caps (его человек ищет),
-    /// потом про перекодировку.
-    const ALL: [Flag; 2] = [Flag::Caps, Flag::Recode];
+    /// Все пункты в том порядке, в котором они стоят в меню: сначала про Caps (его человек ищет),
+    /// потом про перекодировку, затем умная замена.
+    const ALL: [Flag; 3] = [Flag::Caps, Flag::Recode, Flag::Smart];
 
     /// Идентификатор пункта — он же имя поля `config.json`.
     fn field(self) -> &'static str {
         match self {
             Self::Caps => CAPS_LAYOUT,
             Self::Recode => RECODE_LAYOUT,
+            Self::Smart => SMART_REPLACE,
         }
     }
 
@@ -117,6 +128,7 @@ impl Flag {
         match self {
             Self::Caps => "Менять раскладку по Caps",
             Self::Recode => "Менять раскладку при перекодировке",
+            Self::Smart => "Умная замена",
         }
     }
 
@@ -126,6 +138,7 @@ impl Flag {
         match self {
             Self::Caps => cfg.caps_switches_layout,
             Self::Recode => cfg.recode_switches_layout,
+            Self::Smart => cfg.smart_replace,
         }
     }
 
@@ -144,6 +157,12 @@ impl Flag {
             (Self::Recode, false) => "Перекодировка подменяет только символы: раскладка остаётся \
                                       той, что была."
                 .to_string(),
+            (Self::Smart, true) => "Без выделения слово расширяется до пробела, и латиница \
+                                    правится только рядом с кириллицей: «моя k.,jdm» → «моя любовь»."
+                .to_string(),
+            (Self::Smart, false) => "Перекодировка берёт ровно выделение или одно последнее слово: \
+                                    расширение до пробела и умный разбор фразы выключены."
+                .to_string(),
         }
     }
 }
@@ -156,7 +175,7 @@ impl Flag {
 /// трея (оконная процедура), поэтому локаль потока — законный способ достать пункт, тот же приём,
 /// что и с [`TRAY`].
 struct Flags {
-    items: [CheckMenuItem; 2],
+    items: [CheckMenuItem; 3],
 }
 
 impl Flags {
@@ -164,6 +183,7 @@ impl Flags {
         match flag {
             Flag::Caps => &self.items[0],
             Flag::Recode => &self.items[1],
+            Flag::Smart => &self.items[2],
         }
     }
 
@@ -186,11 +206,23 @@ static THREAD_ID: AtomicU32 = AtomicU32::new(0);
 
 /// Надпись под курсором по текущему состоянию. Пользователь должен понять, что за кликом
 /// последует, до того как кликнет.
+///
+/// Номер билда — на время живых проверок: по наведению мыши видно, какая именно сборка сейчас в
+/// лотке. При `QEX_BADGE=0` (релиз) приставки нет.
 fn tooltip(on: bool) -> String {
-    if on {
-        "switch: перекодировка включена · левый клик — пауза · правый — меню".to_string()
+    let build = if BUILD == "0" {
+        String::new()
     } else {
-        "switch: на паузе, клавиши не перехватываются · левый клик — включить".to_string()
+        format!(" · билд {BUILD}")
+    };
+    if on {
+        format!(
+            "switch: перекодировка включена · левый клик — пауза · правый — меню{build}"
+        )
+    } else {
+        format!(
+            "switch: на паузе, клавиши не перехватываются · левый клик — включить{build}"
+        )
     }
 }
 
@@ -321,6 +353,86 @@ pub fn quit() {
     if let Some(worker) = WORKER.lock().expect("worker lock poisoned").take() {
         let _ = worker.join();
     }
+}
+
+/// Открыт ли уже вопрос «Выйти?»: второй клик по пункту не должен ставить второй модальный диалог —
+/// иначе человек отвечает на один, а выход приходит от другого.
+static CONFIRM: AtomicBool = AtomicBool::new(false);
+
+/// Спросить «Да/Нет» и остановить слушателя только по «Да».
+///
+/// Почему не прямо в обработчике: обработчик меню вызывается из оконной процедуры трея, а модальный
+/// `MessageBoxW` удержал бы очередь этого потока на себе — ровно та проблема, из-за которой клики уже
+/// копились в канале событий (см. заголовок модуля). Отдельная нить задаёт свой вопрос, нитка трея
+/// продолжает разбирать сообщения, а решение приходит в неё обычным `WM_QUIT`.
+fn confirm_exit(journal: &Arc<Journal>, quit: &Arc<AtomicBool>) {
+    if CONFIRM.swap(true, Ordering::SeqCst) {
+        // Флаг уже стоит: диалог открыт, снимет его эта нить, когда человек ответит.
+        journal.line("tray: вопрос о выходе уже задан — повторный клик пропущен");
+        return;
+    }
+    // id потока читаем сейчас: после выхода из цикла сообщений он обнуляется, и постить будет некуда.
+    let id = THREAD_ID.load(Ordering::SeqCst);
+    if id == 0 {
+        CONFIRM.store(false, Ordering::SeqCst);
+        journal.line("tray error: выход по меню невозможен — нить трея уже завершилась");
+        return;
+    }
+    let log = Arc::clone(journal);
+    let quitting = Arc::clone(quit);
+    let spawned = thread::Builder::new()
+        .name("switch-tray-confirm".into())
+        .spawn(move || {
+            let yes = confirm_dialog();
+            CONFIRM.store(false, Ordering::SeqCst);
+            if !yes {
+                log.line("tray: выход отменён человеком («Нет» в запросе)");
+                return;
+            }
+            quitting.store(true, Ordering::SeqCst);
+            // SAFETY: id принадлежит потоку трея этого же процесса; сообщение только кладётся в его
+            // очередь, `GetMessageW` в его цикле вернёт 0 и цикл выйдет штатно.
+            unsafe {
+                let _ = PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0));
+            }
+            log.line("tray: выход подтверждён («Да» в запросе)");
+        });
+    if let Err(err) = spawned {
+        CONFIRM.store(false, Ordering::SeqCst);
+        journal.line(&format!("tray error: запрос о выходе не показать: {err}"));
+        // Без диалога человек нажал «Выход» осознанно и второго шанса не получит — выходим сразу.
+        quit.store(true, Ordering::SeqCst);
+        unsafe {
+            let _ = PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+/// Модальный вопрос «Выйти?» системными кнопками «Да» и «Нет»: `true` — нажат «Да».
+///
+/// `MB_TOPMOST | MB_SETFOREGROUND` обязательны: у процесса нет своего окна, и без них вопрос тонет под
+/// свёрнутым приложением, а клик по пункту меню выглядит молчанием.
+fn confirm_dialog() -> bool {
+    let text = to_wide(
+        "qexSwitcher перестанет перехватывать клавиши, а перекодировка остановится.\n\
+         Чтобы вернуть его, запустите switch.exe снова.\n\nВыйти?",
+    );
+    let title = to_wide("Выход из qexSwitcher");
+    // SAFETY: оба буфера — валидные строки UTF-16 с завершающим нулём, живут до конца вызова;
+    // окно-владелец не указываем (его нет), модальный цикл ведёт сама система.
+    unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(text.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND,
+        ) == IDYES
+    }
+}
+
+/// Строка как массив UTF-16 с завершающим нулём — такой указатель ждёт `PCWSTR`.
+fn to_wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 /// Открыть окно настройки (`switch-ui.exe`) на нужной вкладке.
@@ -506,14 +618,14 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
         }
         check_items.push(item);
     }
-    // Вектор здесь заведомо из двух элементов (`Flag::ALL` именно такой), и `unwrap` нужен, чтобы
+    // Вектор здесь заведомо из трёх элементов (`Flag::ALL` именно такой), и `unwrap` нужен, чтобы
     // `Flags` хранил массив, а не вектор: индексы пунктов соответствуют порядку перечисления.
     FLAGS.with(|slot| {
         *slot.borrow_mut() = Some(Flags {
             items: check_items
                 .try_into()
                 .ok()
-                .expect("два пункта — два элемента"),
+                .expect("три пункта — три элемента"),
         })
     });
     if let Err(err) = menu.append(&PredefinedMenuItem::separator()) {
@@ -583,10 +695,9 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
         let config = config.clone();
         MenuEvent::set_event_handler(Some(Arc::new(move |event| {
             if event.id == QUIT {
-                quit.store(true, Ordering::SeqCst);
-                // Постим WM_QUIT в очередь этого же потока: `GetMessageW` вернёт 0, цикл выйдет,
-                // иконка снимется, а слушатель остановим ниже через stop_listen().
-                unsafe { PostQuitMessage(0) };
+                // Выход снимает перехват клавиш по всей системе, а иконка на Windows 11 живёт в
+                // свороте лотка и зовётся легко промахнувшись: сначала спрашиваем «Да/Нет».
+                confirm_exit(&journal, &quit);
             } else if event.id == SET_HOTKEY {
                 open_settings(TAB_SINGLE, &config, &journal);
             } else if event.id == SET_DOUBLE_HOTKEY {
@@ -595,18 +706,27 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
                 toggle_flag(&journal, &config, Flag::Caps);
             } else if event.id == RECODE_LAYOUT {
                 toggle_flag(&journal, &config, Flag::Recode);
+            } else if event.id == SMART_REPLACE {
+                toggle_flag(&journal, &config, Flag::Smart);
             }
         })));
     }
+    // Номер билда в журнале нужен живым проверкам: по нему видно, какая именно сборка поднялась
+    // после правки. При `QEX_BADGE=0` (релиз) приставки нет — лог остаётся как у установочной версии.
+    let build = if BUILD == "0" {
+        String::new()
+    } else {
+        format!(" · билд {BUILD}")
+    };
     journal.line(&format!(
         "tray: иконка в трее (левый клик — вкл/выкл, правый — меню: одиночный хоткей, двойной \
-         хоткей, галочки раскладки; конфиг {})",
+         хоткей, галочки раскладки и умная замена; конфиг {}{build})",
         config.display()
     ));
     THREAD_ID.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
 
     let mut msg = MSG::default();
-    // Возврат <= 0 — WM_QUIT: его постит либо наш обработчик меню «Выход» (`PostQuitMessage`),
+    // Возврат <= 0 — WM_QUIT: его постит либо нить вопроса «Выйти?» после «Да» ([`confirm_exit`]),
     // либо [`quit`] из потока, который решает перезапустить слушателя (`PostThreadMessageW`).
     // Оба исхода означают «цикл окончен». Сам цикл нужен затем, чтобы оконная процедура иконки
     // получала время работать.
@@ -800,4 +920,24 @@ fn toggle(journal: &Journal, engine: &Arc<Mutex<Engine>>, suppress: &AtomicBool)
         false,
         journal,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tooltip_names_the_build_except_in_release() {
+        // Тултип — единственное место, где видно номер сборки: на иконке бейджа нет (правка
+        // 2026-12-07 — «убираем бейдж с иконки, оставляем только в тайтле номер билда»), а по
+        // наведению мыши номер читается целиком, без обрезки до двух цифр.
+        for state in [true, false] {
+            assert_eq!(
+                tooltip(state).contains("билд"),
+                BUILD != "0",
+                "тултип: {}",
+                tooltip(state)
+            );
+        }
+    }
 }

@@ -8,7 +8,7 @@
 - [vk.rs](file://crates/win/src/vk.rs)
 - [Cargo.toml](file://crates/win/Cargo.toml)
 - [input.rs](file://crates/core/src/input.rs)
-- [record.rs](file://crates/app/src/record.rs)
+- [record.rs](file://crates/core/src/record.rs)
 </cite>
 
 ## Содержание
@@ -37,7 +37,7 @@
 - `crates/win/src/vk.rs` — отображает платформенно-независимые значения `PhysicalKey` в virtual-key коды Windows и обратно.
 - `crates/core/src/input.rs` — задаёт платформенно-независимый формат события, решение управления, тип ошибки и трейт бэкенда.
 - `crates/win/src/lib.rs` — подключает `KeyboardHook` к `WindowsBackend` и предоставляет `stop_listen`.
-- `crates/app/src/record.rs` — показывает, как рабочий процесс записи останавливает поток-слушатель, отправляя сообщение `WM_QUIT` из другого потока.
+- `crates/core/src/record.rs` — показывает, как рабочий процесс записи останавливает поток-слушатель, отправляя сообщение `WM_QUIT` из другого потока.
 
 ```mermaid
 graph TB
@@ -61,16 +61,16 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [record.rs:1-200](file://crates/app/src/record.rs#L1-L200)
+- [record.rs:97-148](file://crates/core/src/record.rs#L97-L148)
 
 **Источники раздела**
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
+- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 
@@ -84,7 +84,7 @@ graph TB
 - **Уборка модификаторов**: `wait_for_release` опрашивает `GetAsyncKeyState`, пока запрошенные клавиши не отпустят или не истечёт дедлайн. `held_keys` оставляет только клавиши со старшим битом. `force_release` синтезирует key-up для всё ещё нажатых модификаторов, чтобы последующая синтетика `Ctrl+C` не читалась как `Ctrl+Shift+C`.
 
 **Источники раздела**
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
@@ -124,9 +124,9 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 
 ## Подробный анализ компонентов
 
@@ -139,7 +139,7 @@ sequenceDiagram
 Простая регистрация хоткеев не даёт ни идентичности физической клавиши, ни различения сторон, ни произвольного наблюдения за всеми приложениями.
 
 **Источники раздела**
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [hook.rs:1-4](file://crates/win/src/hook.rs#L1-L4)
 
 ### Модель состояния KeyboardHook
 `KeyboardHook` — юнит-структура; всё постоянное состояние живёт в двух статиках уровня модуля:
@@ -164,7 +164,7 @@ classDiagram
 ```
 
 **Источники диаграммы**
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [hook.rs:23-55](file://crates/win/src/hook.rs#L23-L55)
 
 ### Жизненный цикл прослушивания и глобальная установка
 `listen` делает четыре шага:
@@ -172,7 +172,7 @@ classDiagram
 1. Захватить `HANDLER` и заменить содержимое новым `EventHandler`. Если предыдущий лок отравлен, `expect` внутри `listen` паникует, а не продолжает молча.
 2. Вызвать `pump_messages()`. После успеха или неудачи сохранённый обработчик сбрасывается в `None`, если отравление не мешает захвату.
 3. Установить `WH_KEYBOARD_LL` с id потока `0`. Нулевой id означает глобальный хук вместо привязки к вызывающему потоку.
-4. Сохранить id текущего потока и навсегда сесть в `GetMessageW`, транслируя и разбирая каждое сообщение. При выходе из цикла (когда `GetMessageW` возвращает `<= 0`) хук снимается, а сохранённый id обнуляется.
+4. Сохранить id текущего потока, запомнить миг установки в `PUMP_FROM` и сесть в `GetMessageW`, транслируя и разбирая каждое сообщение. Возврат `0` (в очереди висит `WM_QUIT`) штатно завершает цикл; отрицательный код фиксируется как настоящая ошибка (`PUMP_EXIT = 2`, код Windows в `PUMP_ERR`) и превращается в `BackendError::Listen`. Оба пути снимают хук и обнуляют сохранённый id потока.
 
 ```mermaid
 flowchart TD
@@ -206,10 +206,10 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hook.rs:55-95](file://crates/win/src/hook.rs#L55-L95)
+- [hook.rs:57-164](file://crates/win/src/hook.rs#L57-L164)
 
 **Источники раздела**
-- [hook.rs:28-95](file://crates/win/src/hook.rs#L28-L95)
+- [hook.rs:25-164](file://crates/win/src/hook.rs#L25-L164)
 
 ### dispatch и стратегия блокировок
 `dispatch(event)` реализует продуманную стратегию блокировок:
@@ -248,11 +248,11 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hook.rs:97-113](file://crates/win/src/hook.rs#L97-L113)
+- [hook.rs:166-180](file://crates/win/src/hook.rs#L166-L180)
 
 **Источники раздела**
-- [hook.rs:97-113](file://crates/win/src/hook.rs#L97-L113)
-- [input.rs:20-40](file://crates/core/src/input.rs#L20-L40)
+- [hook.rs:166-180](file://crates/win/src/hook.rs#L166-L180)
+- [input.rs:19-27](file://crates/core/src/input.rs#L19-L27)
 
 ### Детали колбэка hook_proc
 `hook_proc(code, wparam, lparam)` помечена `unsafe extern "system"`: подобный Windows ABI требует C-совместимого указателя функции. Её поведение при `HC_ACTION`:
@@ -299,16 +299,16 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hook.rs:115-121](file://crates/win/src/hook.rs#L115-L121)
-- [vk.rs:52-75](file://crates/win/src/vk.rs#L52-L75)
-- [input.rs:10-35](file://crates/core/src/input.rs#L10-L35)
+- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [vk.rs:42-64](file://crates/win/src/vk.rs#L42-L64)
+- [input.rs:8-27](file://crates/core/src/input.rs#L8-L27)
 
 **Источники раздела**
-- [hook.rs:115-121](file://crates/win/src/hook.rs#L115-L121)
+- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 
 ### quit и завершение цикла сообщений
-`quit()` читает `HOOK_THREAD` и при ненулевом значении постит `WM_QUIT` тому потоку через `PostThreadMessageW`. В цикле `GetMessageW` в итоге возвращает `<= 0`: цикл выходит, отрабатывает `UnhookWindowsHookEx`, id потока обнуляется. Вызов безопасен и без установленного хука — сохранённый id тогда равен `0`.
+`quit()` читает `HOOK_THREAD` и при ненулевом значении постит `WM_QUIT` тому потоку через `PostThreadMessageW`. В цикле `GetMessageW` в итоге возвращает `0`: цикл выходит, отрабатывает `UnhookWindowsHookEx`, id потока обнуляется. Вызов безопасен и без установленного хука — сохранённый id тогда равен `0`.
 
 ```mermaid
 stateDiagram-v2
@@ -322,12 +322,12 @@ stateDiagram-v2
 ```
 
 **Источники диаграммы**
-- [hook.rs:31-95](file://crates/win/src/hook.rs#L31-L95)
-- [lib.rs:43-51](file://crates/win/src/lib.rs#L43-L51)
+- [hook.rs:27-76](file://crates/win/src/hook.rs#L27-L76)
+- [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 **Источники раздела**
-- [hook.rs:31-95](file://crates/win/src/hook.rs#L31-L95)
-- [record.rs:60-120](file://crates/app/src/record.rs#L60-L120)
+- [hook.rs:27-76](file://crates/win/src/hook.rs#L27-L76)
+- [record.rs:97-148](file://crates/core/src/record.rs#L97-L148)
 
 ### send_keys и проверка SendInput
 `send_keys(keys, down)`:
@@ -342,8 +342,8 @@ stateDiagram-v2
 Проверка важна: частичный `SendInput` оставил бы часть клавиш нажатой, и следующее действие увидело бы несогласованное состояние модификаторов.
 
 **Источники раздела**
-- [inject.rs:19-62](file://crates/win/src/inject.rs#L19-L62)
-- [vk.rs:120-150](file://crates/win/src/vk.rs#L120-L150)
+- [inject.rs:17-51](file://crates/win/src/inject.rs#L17-L51)
+- [vk.rs:101-136](file://crates/win/src/vk.rs#L101-L136)
 
 ### wait_for_release, held_keys и force_release
 Три функции согласуют тайминг между поведением пользователя и инъекциями:
@@ -395,11 +395,11 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [inject.rs:64-108](file://crates/win/src/inject.rs#L64-L108)
-- [vk.rs:120-150](file://crates/win/src/vk.rs#L120-L150)
+- [inject.rs:61-108](file://crates/win/src/inject.rs#L61-L108)
+- [vk.rs:101-136](file://crates/win/src/vk.rs#L101-L136)
 
 **Источники раздела**
-- [inject.rs:64-108](file://crates/win/src/inject.rs#L64-L108)
+- [inject.rs:61-108](file://crates/win/src/inject.rs#L61-L108)
 
 ### Интеграция через WindowsBackend
 `WindowsBackend` оборачивает `KeyboardHook` для `listen` и делегирует `inject` в `inject::send_keys`. Он же предоставляет `stop_listen`, который просто зовёт `hook::quit`. Благодаря этому рекордер способен вызвать `WM_QUIT` без экземпляра `WindowsBackend` — опора на значение статики `HOOK_THREAD`.
@@ -423,9 +423,9 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [lib.rs:23-51](file://crates/win/src/lib.rs#L23-L51)
-- [inject.rs:19-62](file://crates/win/src/inject.rs#L19-L62)
-- [hook.rs:31-42](file://crates/win/src/hook.rs#L31-L42)
+- [lib.rs:21-45](file://crates/win/src/lib.rs#L21-L45)
+- [inject.rs:17-51](file://crates/win/src/inject.rs#L17-L51)
+- [hook.rs:49-66](file://crates/win/src/hook.rs#L49-L66)
 
 **Источники раздела**
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
@@ -458,8 +458,8 @@ graph LR
 
 **Источники диаграммы**
 - [Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
+- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 
 **Источники раздела**
@@ -491,7 +491,7 @@ graph LR
 - Процесс — владелец `HOOK_THREAD` — тот же, что принимает сообщения.
 
 **Источники раздела**
-- [hook.rs:44-95](file://crates/win/src/hook.rs#L44-L95)
+- [hook.rs:116-164](file://crates/win/src/hook.rs#L116-L164)
 
 ### ignore_injected не спасает от самосрабатываний при неверном использовании пути инъекции
 Хотя `KeyEvent::injected` заполняется из `LLKHF_INJECTED`, игнор внедрённых нажатий не предотвращает зацикливание при неверной настройке: инъектор может слать клавиши по другому пути, а вызывающий код — ошибочно трактовать синтетические события.
@@ -503,9 +503,9 @@ graph LR
 - Не слать через инъектор те же модификаторы, что у активных хоткеев, пока они физически нажаты.
 
 **Источники раздела**
-- [hook.rs:115-121](file://crates/win/src/hook.rs#L115-L121)
-- [inject.rs:19-108](file://crates/win/src/inject.rs#L19-L108)
-- [input.rs:10-59](file://crates/core/src/input.rs#L10-L59)
+- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [inject.rs:17-108](file://crates/win/src/inject.rs#L17-L108)
+- [input.rs:8-41](file://crates/core/src/input.rs#L8-L41)
 
 ### Зависший цикл сообщений, когда quit не доходит до потока хука
 Если `listen` блокируется навсегда, обычная причина — отсутствие `WM_QUIT`. `GetMessageW` будит поток только ради постовых или оконных сообщений, поэтому рабочий процесс записи без явной остановки повиснет навсегда.
@@ -517,9 +517,9 @@ graph LR
 - `UnhookWindowsHookEx` всегда выполняется до обнуления `HOOK_THREAD`, чтобы повторные quit не целились в несуществующий поток.
 
 **Источники раздела**
-- [hook.rs:31-95](file://crates/win/src/hook.rs#L31-L95)
-- [record.rs:60-120](file://crates/app/src/record.rs#L60-L120)
-- [lib.rs:43-51](file://crates/win/src/lib.rs#L43-L51)
+- [hook.rs:27-76](file://crates/win/src/hook.rs#L27-L76)
+- [record.rs:97-148](file://crates/core/src/record.rs#L97-L148)
+- [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ## Заключение
 Подсистема использует глобально установленный низкоуровневый хук клавиатуры, потому что обычная регистрация хоткеев не различает левые и правые модификаторы, не выражает продвинутые поведения на основе тапов и доставляет события только внутри оконной процедуры. Отдельный поток цикла сообщений владеет хуком, атомарно хранит свой id и корректно завершается при приходе `WM_QUIT`.

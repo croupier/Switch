@@ -38,7 +38,7 @@ This document explains:
 - The exact contracts of `InputBackend::listen` and `inject`, including error handling and thread-safety expectations.
 - How Windows routing turns a `WH_KEYBOARD_LL` callback into `Engine::on_key`.
 - The full end-to-end pipeline from physical press to `QEX_*` environment variables and clipboard recoding.
-- Cross-cutting policies: the 3-second stale gap, armed double-tap tracking, single-rule episodes, held-key consumption, and injection-loop prevention.
+- Cross-cutting policies: the 3-second stale gap, armed double-tap tracking, held-key consumption, and injection-loop prevention.
 - What a new non-Windows backend must implement, with a skeleton contract and test checklist.
 
 ## Project Structure
@@ -61,7 +61,7 @@ graph TB
         Action["Action launcher<br/>action.rs"]
         ClipboardContract["Clipboard + hotkeys traits"]
         Recoder["Recode pipeline"]
-        HotkeySpec["PhysicalKey + Spec"]
+        SpecTypes["PhysicalKey, Side, Spec<br/>hotkey.rs"]
         InputAbstraction["InputBackend<br/>input.rs"]
     end
 
@@ -70,7 +70,7 @@ graph TB
     Core --> Action
     Core --> ClipboardContract
     Core --> Recoder
-    Core --> HotkeySpec
+    Core --> SpecTypes
     Core --> InputAbstraction
 ```
 
@@ -85,7 +85,7 @@ The root comment in `lib.rs` states the contract directly: the kernel contains e
 
 | Symbol | Source | Responsibility |
 |---|---|---|
-| `Engine` | `engine.rs` | Maintains armed slots, single-rule episodes, held keys, the enabled flag, and timestamp ordering; returns `Outcome` per event. |
+| `Engine` | `engine.rs` | Maintains armed slots, per-rule episodes, held keys, enabled and muted flags, and timestamp ordering; returns `Outcome` per event. |
 | `Rule` | `engine.rs` | One matchable combination: kind, spec, press count, window, consume flag. |
 | `RuleKind` | `engine.rs` | `Hotkey` or `DoubleHotkey`. |
 | `Fire` | `engine.rs` | Immutable description of one matched rule, emitted without references to internal state. |
@@ -104,7 +104,7 @@ The public surface does not expose internal engine fields such as `armed`, `held
 **Section sources**
 - [lib.rs:9-21](file://crates/core/src/lib.rs#L9-L21)
 - [input.rs:9-59](file://crates/core/src/input.rs#L9-L59)
-- [engine.rs:9-90](file://crates/core/src/engine.rs#L9-L90)
+- [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)
 - [config.rs:14-68](file://crates/core/src/config.rs#L14-L68)
 
 ### The `InputBackend` Trait Contract
@@ -259,15 +259,15 @@ flowchart TD
     UpdatedTime --> Enabled{"Enabled?"}
     Enabled -->|No| ClearAndReturn["Reset and return default Outcome"]
     Enabled -->|Yes| IsRelease{"ev.down == false?"}
-    IsRelease -->|Yes| ReleaseLogic["Erase matching held entry<br/>consume only if previously hidden;<br/>single rules fire with a whole episode<br/>once nothing is held"]
+    IsRelease -->|Yes| ReleaseLogic["Erase matching held entry<br/>consume only if previously hidden;<br/>once hands are empty (toggles excluded),<br/>single rules with an intact episode emit Fire"]
     IsRelease -->|No| IsAutoRepeat{"Same key already held?"}
     IsAutoRepeat -->|Yes| PropagateConsume["Propagate existing hidden flag"]
     IsAutoRepeat -->|No| PushHeld["Push Held{key:false}"]
-    PushHeld --> EpisodeUp["Update single-rule episode:<br/>stray key sets foreign, group gathered sets complete"]
+    PushHeld --> EpisodeUp["Update the single-rule episode:<br/>a key outside the group sets foreign,<br/>the full group sets complete"]
     EpisodeUp --> ArmClear["Discard armed slot<br/>if rule rejects extra key"]
-    ArmClear --> TryRules{"Double rule completes?"}
-    TryRules -->|Window ok| Fire["Add Fire"]
-    TryRules -->|Needs first tap| Arm["Record Armed at_ms + pressed"]
+    ArmClear --> TryRules{"Any double rule completes?"}
+    TryRules -->|Double window ok| Fire["Add Fire"]
+    TryRules -->|Double needs first tap| Arm["Record Armed at_ms + pressed"]
     TryRules -->|No match| Finish["Keep armed slots"]
     Fire --> SetHidden{"rule.consume?"}
     SetHidden -->|Yes| MarkHidden["Mark consumed<br/>and hold flag true"]
@@ -281,18 +281,19 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [engine.rs:90-204](file://crates/core/src/engine.rs#L90-L204)
+- [engine.rs:108-150](file://crates/core/src/engine.rs#L108-L150)
+- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
 
 The state machine enforces four main constraints before producing `Fire`:
 
 1. Synthetic events can be rejected entirely through `ignore_injected`.
 2. Events separated by more than `STALE_GAP_MS = 3_000` clear any partially held, armed or episode state.
 3. An unexpected key between the two halves of a double-tap clears only the affected armed slot.
-4. A single-shot rule waits until no key is held at all; a stray key inside the episode disqualifies it until everything is released.
+4. A single-key rule waits until the hands are empty: the episode only fires on the release that leaves `held` with no non-toggle key, and a key outside the group disqualifies the whole episode until everything is released.
 
 **Section sources**
-- [engine.rs:23-90](file://crates/core/src/engine.rs#L23-L90)
-- [engine.rs:90-212](file://crates/core/src/engine.rs#L90-L212)
+- [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)
+- [engine.rs:92-216](file://crates/core/src/engine.rs#L92-L216)
 - [hook.rs:97-121](file://crates/win/src/hook.rs#L97-L121)
 
 ## Detailed Component Analysis
@@ -360,7 +361,7 @@ The hook callback returns `LRESULT(1)` for suppressed events so applications do 
 `deliver` is executed in the worker thread so journaling, console printing, clipboard access, child spawning, and synthetic key delays do not starve the hook callback.
 
 **Section sources**
-- [main.rs:520-636](file://crates/app/src/main.rs#L520-L636)
+- [main.rs:524-640](file://crates/app/src/main.rs#L524-L640)
 
 ### Full Event Pipeline: Press to Environment Variables
 
@@ -397,8 +398,8 @@ sequenceDiagram
 
 **Diagram sources**
 - [hook.rs:97-121](file://crates/win/src/hook.rs#L97-L121)
-- [engine.rs:90-212](file://crates/core/src/engine.rs#L90-L212)
-- [main.rs:520-750](file://crates/app/src/main.rs#L520-L750)
+- [engine.rs:92-216](file://crates/core/src/engine.rs#L92-L216)
+- [main.rs:524-754](file://crates/app/src/main.rs#L524-L754)
 - [action.rs:15-99](file://crates/core/src/action.rs#L15-L99)
 
 `Action::describe` converts a `Fire` into the `QEX_*` environment variable map:
@@ -416,23 +417,23 @@ Clipboard recoding runs before the external action. It waits for physical modifi
 
 **Section sources**
 - [action.rs:15-99](file://crates/core/src/action.rs#L15-L99)
-- [main.rs:637-790](file://crates/app/src/main.rs#L637-L790)
+- [main.rs:641-803](file://crates/app/src/main.rs#L641-L803)
 
 ### Stale-Gap Expiry Policy (`STALE_GAP_MS = 3_000`)
 
 `STALE_GAP_MS` protects against UI scenarios where the hook cannot observe all inputs, such as UAC elevation dialogs or fullscreen security prompts. The relevant logic is:
 
 1. Before updating internal state, compare `ev.at_ms` to `last_event_ms`.
-2. If the difference exceeds 3 seconds, call `reset()`, which clears `held` and `episode` and fills `armed` with `None`.
+2. If the difference exceeds 3 seconds, call `reset()`, which clears `held`, fills `armed` with `None`, returns every `episode` to its default and forgets the open Caps press.
 3. Then store the current timestamp regardless of enabled/disabled state.
-4. If disabled, reset again immediately and return an empty outcome.
+4. If disabled or muted, reset again immediately and return an empty outcome.
 
 Test evidence shows that a physically held control key is cleared when the next observed event arrives after the threshold, so a later correct combo requires a fresh physical press after resume rather than resurrecting the earlier one.
 
 **Section sources**
-- [engine.rs:53-54](file://crates/core/src/engine.rs#L53-L54)
-- [engine.rs:97-114](file://crates/core/src/engine.rs#L97-L114)
-- [engine.rs:478-494](file://crates/core/src/engine.rs#L478-L494)
+- [engine.rs:105-110](file://crates/core/src/engine.rs#L105-L110)
+- [engine.rs:268-285](file://crates/core/src/engine.rs#L268-L285)
+- [engine.rs:531-542](file://crates/core/src/engine.rs#L531-L542)
 
 ### Armed-Slot Tracking in `Armed`
 
@@ -452,23 +453,25 @@ The first tap of a double-hotkey never fires and is never marked consumed, becau
 **Section sources**
 - [engine.rs:14-21](file://crates/core/src/engine.rs#L14-L21)
 - [engine.rs:57-61](file://crates/core/src/engine.rs#L57-L61)
-- [engine.rs:139-168](file://crates/core/src/engine.rs#L139-L168)
-- [engine.rs:181-204](file://crates/core/src/engine.rs#L181-L204)
+- [engine.rs:143-190](file://crates/core/src/engine.rs#L143-L190)
+- [engine.rs:165-216](file://crates/core/src/engine.rs#L165-L216)
 
 ### Held-Key Consumption
 
 Held keys are tracked separately from rules. `Engine::held` remembers each press together with whether its output was requested to be hidden. Three behaviors depend on this:
 
-1. **Initial press.** If the completed double rule requests `consume`, the corresponding `Held.hidden` bit becomes true. Single-shot rules hide nothing: their decision arrives on release, when the keys have already reached applications.
+1. **Initial press.** Only a completed double rule (and the Caps tap policy) can request hiding, so the matching `Held.hidden` bit becomes true there. A single-key rule hides nothing: its decision is taken on release, after the presses already reached the applications — the `single_rule_hides_nothing` test pins this as a contract rather than an accident.
 2. **Auto-repeat.** A subsequent press of the same held key reports no `Fire` but preserves the previous `consume` decision.
 3. **Release.** A release matches a held key; if hidden, `Outcome.consume` is true so the application does not see an unmatched key-up. Once removed from `held`, further releases are transparent.
 
 Two tests verify that releasing a hidden modifier does not silently leave an inconsistent modifier state, and that a second physical completion after release is treated as a new eligible closure.
 
 **Section sources**
-- [engine.rs:63-69](file://crates/core/src/engine.rs#L63-L69)
-- [engine.rs:116-137](file://crates/core/src/engine.rs#L116-L137)
-- [engine.rs:505-531](file://crates/core/src/engine.rs#L505-L531)
+- [engine.rs:42-51](file://crates/core/src/engine.rs#L42-L51)
+- [engine.rs:142-150](file://crates/core/src/engine.rs#L142-L150)
+- [engine.rs:288-300](file://crates/core/src/engine.rs#L288-L300)
+- [engine.rs:447-464](file://crates/core/src/engine.rs#L447-L464)
+- [engine.rs:762-778](file://crates/core/src/engine.rs#L762-L778)
 
 ### How `ignore_injected` Breaks Synthetic Loops
 
@@ -489,8 +492,8 @@ The fix is two layers:
 Tests confirm that an injected press does not complete a `ctrl+shift` combination, while an engine created with `ignore_injected = false` accepts it.
 
 **Section sources**
-- [engine.rs:97-101](file://crates/core/src/engine.rs#L97-L101)
-- [engine.rs:460-478](file://crates/core/src/engine.rs#L460-L478)
+- [engine.rs:92-106](file://crates/core/src/engine.rs#L92-L106)
+- [engine.rs:447-466](file://crates/core/src/engine.rs#L447-L466)
 - [config.rs:49-68](file://crates/core/src/config.rs#L49-L68)
 
 ## Dependency Analysis
@@ -562,10 +565,10 @@ The implementation makes several deliberate performance choices around hook-thre
 Potential optimization targets for very large rule sets include indexing rules by primary key and filtering armed slots by partial-spec membership, while keeping constant-time per-event dispatch intact.
 
 **Section sources**
-- [engine.rs:116-204](file://crates/core/src/engine.rs#L116-L204)
+- [engine.rs:111-190](file://crates/core/src/engine.rs#L111-L190)
 - [hook.rs:86-95](file://crates/win/src/hook.rs#L86-L95)
-- [main.rs:541-636](file://crates/app/src/main.rs#L541-L636)
-- [main.rs:637-715](file://crates/app/src/main.rs#L637-L715)
+- [main.rs:545-640](file://crates/app/src/main.rs#L545-L640)
+- [main.rs:641-719](file://crates/app/src/main.rs#L641-L719)
 
 ## Troubleshooting Guide
 
@@ -583,9 +586,9 @@ Potential optimization targets for very large rule sets include indexing rules b
 The journal records listen start, fired rules, recode results, recode errors, and action outcomes, making it possible to trace which stage stopped processing.
 
 **Section sources**
-- [engine.rs:97-114](file://crates/core/src/engine.rs#L97-L114)
-- [engine.rs:139-155](file://crates/core/src/engine.rs#L139-L155)
-- [main.rs:541-750](file://crates/app/src/main.rs#L541-L750)
+- [engine.rs:92-118](file://crates/core/src/engine.rs#L92-L118)
+- [engine.rs:143-163](file://crates/core/src/engine.rs#L143-L163)
+- [main.rs:545-754](file://crates/app/src/main.rs#L545-L754)
 
 ## Conclusion
 
@@ -684,4 +687,4 @@ The `inject` default is already sufficient for a bootstrap backend that does not
 **Section sources**
 - [input.rs:33-56](file://crates/core/src/input.rs#L33-L56)
 - [lib.rs:22-51](file://crates/win/src/lib.rs#L22-L51)
-- [engine.rs:23-90](file://crates/core/src/engine.rs#L23-L90)
+- [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)

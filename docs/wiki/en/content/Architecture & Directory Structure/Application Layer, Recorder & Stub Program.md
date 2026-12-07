@@ -3,10 +3,12 @@
 <cite>
 **Referenced Files in This Document**
 - [crates/app/src/main.rs](file://crates/app/src/main.rs)
-- [crates/app/src/record.rs](file://crates/app/src/record.rs)
 - [crates/stub/src/main.rs](file://crates/stub/src/main.rs)
 - [switch.bat](file://switch.bat)
-- [crates/core/src/action.rs](file://crates/core/src/action.rs)
+- [crates/app/Cargo.toml](file://crates/app/Cargo.toml)
+- [crates/core/src/record.rs](file://crates/core/src/record.rs)
+- [crates/core/src/lib.rs](file://crates/core/src/lib.rs)
+- [crates/core/src/hotkey.rs](file://crates/core/src/hotkey.rs)
 </cite>
 
 ## Table of Contents
@@ -21,10 +23,12 @@
 9. Conclusion
 
 ## Introduction
-This document covers the user-facing layer of the workspace: the application entry point and its command set, the interactive key-recording loop, the built-in stub action used to confirm that hotkey actions work end-to-end, the program-resolution logic behind `Action::resolve`, and the `switch.bat` launcher that users start from a desktop shortcut or console session. It explains how arguments are parsed, how already-running instances are signaled, how recorded combinations are serialized back into configuration, what environment variables are attached to child processes, and which symptoms indicate common problems such as malformed JSON configuration or missing environment variables in spawned programs.
+This document covers the user-facing layer of the workspace: the application entry point and its command set, the interactive key-recording loop implemented by `switch_core::record` and invoked from the console entry point, the built-in stub action used to confirm that hotkey actions work end-to-end, the program-resolution logic behind `action::resolve`, and the `switch.bat` launcher that users start from a desktop shortcut or console session. It explains how arguments are parsed, how already-running instances are signaled, how recorded combinations are serialized back into configuration, what environment variables are attached to child processes, and which symptoms indicate common problems such as malformed JSON configuration, missing environment variables in spawned programs, a missing tray icon, or a recorder hanging because no new keystroke arrives after release.
+
+The recorder no longer belongs to the application crate. Its module was moved to `switch_core::record` so that the same event interface drives both the console entry point (`switch.exe --set-hotkey`) and the Tauri webview’s `codes_to_spec` command. The application crate imports it through `use switch_core::record::{self, Capture, Note};` and contributes only the console-side note formatting, argument routing, and the signal/reload flow that closes the edited file with an IPC message.
 
 ## Project Structure
-The relevant source files for this documentation live under three crates plus a launcher batch script:
+The relevant source files for this documentation live under three crates plus a launcher batch script; the recorder implementation itself is shared through the core crate:
 
 ```mermaid
 graph TB
@@ -32,88 +36,95 @@ graph TB
     BAT["switch.bat"]
   end
 
-  subgraph "App Crate"
-    MAIN["crates/app/src/main.rs<br/>Options, parse_args,<br/>signal flow, tray"]
-    RECORD["crates/app/src/record.rs<br/>--set-hotkey recorder"]
+  subgraph "App Crate (switch-app)"
+    MAIN["crates/app/src/main.rs<br/>Options, parse_args,<br/>signal flow, reload notify"]
+    TRAY["crates/app/src/tray.rs<br/>toggle / takeover / quit"]
   end
 
-  subgraph "Core Crate"
-    ACTION["crates/core/src/action.rs<br/>Action::resolve,<br/>describe, run"]
+  subgraph "Core Crate (switch-core)"
+    CORE_RECORD["core/src/record.rs<br/>Capture, Note, Recorded,<br/>record() loop, Recorder, hint()"]
+    HOTKEY["core/src/hotkey.rs<br/>Spec::parse, display, <br/>from_web_codes"]
+    ACTION["core/src/action.rs<br/>action::resolve, describe, run"]
   end
 
-  subgraph "Stub Crate"
+  subgraph "Stub Crate (switch-stub)"
     STUB["crates/stub/src/main.rs<br/>QEX_* reader"]
   end
 
   BAT --> MAIN
-  MAIN --> RECORD
+  MAIN --> CORE_RECORD
+  MAIN --> TRAY
   MAIN --> ACTION
+  MAIN --> HOTKEY
   ACTION --> STUB
 ```
 
 **Diagram sources**
-- [crates/app/src/main.rs:1-80](file://crates/app/src/main.rs#L1-L80)
-- [crates/app/src/record.rs:1-30](file://crates/app/src/record.rs#L1-L30)
-- [crates/core/src/action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
-- [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
+- [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
+- [crates/core/src/hotkey.rs:306-411](file://crates/core/src/hotkey.rs#L306-L411)
+- [crates/stub/src/main.rs:1-40](file://crates/stub/src/main.rs#L1-L40)
+- [switch.bat:9-25](file://switch.bat#L9-L25)
 
 **Section sources**
-- [crates/app/src/main.rs:1-80](file://crates/app/src/main.rs#L1-L80)
-- [switch.bat:1-25](file://switch.bat#L1-L25)
+- [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
+- [crates/core/src/lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
+- [switch.bat:9-25](file://switch.bat#L9-L25)
 
 ## Core Components
 The user-facing surface consists of four cooperating pieces:
 
 | Component | Role | Key behaviors described here |
 |---|---|---|
-| `crates/app/src/main.rs` | CLI entry point and long-running listener | Parses `Options`; handles `--spy-keys`, `--set-hotkey`, `--set-double-hotkey`, `--selftest`, `--signal reload|takeover`, `--print-config`, `--print-log`, and `--init`. Posts IPC signals to an existing window. Integrates with a tray subsystem on Windows. |
-| `crates/app/src/record.rs` | Interactive recorder | Listens through the input backend, accumulates `KeyEvent`s, stops on escape, timeout, or disconnect, and returns a human-readable combination string that falls back into `config.json`. |
-| `crates/stub/src/main.rs` | Built-in proof-of-hook program | Reads `QEX_RULE`, `QEX_SPEC`, `QEX_KEYS`, and `QEX_AT_MS` environment variables, writes a log line, and optionally shows a native message box so a spawned action clearly proves that hotkey context was delivered. |
-| `crates/core/src/action.rs` | Action resolution | Resolves the action program relative to the config directory and executable directory before delegating to `PATH`, inherits the config directory as working directory, merges extra `env` values, and attaches match metadata via `describe`. |
+| `crates/app/src/main.rs` | CLI entry point and long-running listener | Parses `Options`; handles `--spy-keys`, `--set-hotkey`, `--set-double-hotkey`, `--selftest`, `--signal reload\|takeover\|pause\|resume`, `--print-config`, `--print-log`, and `--init`. Posts IPC signals to an existing window. Integrates with the Windows tray subsystem and triggers config reload by restarting itself. |
+| `switch_core::record` | Interactive recorder | Listens through the input backend, accumulates `KeyEvent`s, stops on escape, timeout, cancel, or backend failure, and returns `Recorded::Done(combination)` alongside `Note` events describing keys added, removed, capped, finished, or cancelled. |
+| `crates/stub/src/main.rs` | Built-in proof-of-hook program | Reads the `QEX_RULE`, `QEX_SPEC` and `QEX_KEYS` environment variables (`QEX_AT_MS` arrives too but the stub never prints it), writes a log line, and optionally shows a native `MessageBoxW` so a spawned action clearly proves that hotkey context was delivered. |
+| `crates/core/src/action.rs` | Action resolution | Resolves the action program relative to the config directory and executable directory before delegating to `PATH`, inherits the configuration directory as working directory, merges extra `env` values, and attaches match metadata via `describe`. |
 
 **Section sources**
-- [crates/app/src/main.rs:1-200](file://crates/app/src/main.rs#L1-L200)
-- [crates/app/src/record.rs:1-60](file://crates/app/src/record.rs#L1-L60)
-- [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
-- [crates/core/src/action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
+- [crates/app/src/main.rs:74-131](file://crates/app/src/main.rs#L74-L131)
+- [crates/app/src/main.rs:1329-1449](file://crates/app/src/main.rs#L1329-L1449)
+- [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
+- [crates/stub/src/main.rs:1-80](file://crates/stub/src/main.rs#L1-L80)
 
 ## Architecture Overview
-At runtime, `switch.bat` locates `switch.exe`, discovers configuration and log paths through the binary’s own options, and launches either the listener, the recorder, or diagnostic commands. The listener owns hotkeys and, when a rule matches, resolves the configured action, then runs it. `Action::resolve` selects the target program path, builds the execution context, and the action runner spawns the program. The stub is the default executable most often tested; it surfaces exactly what switch forwarded so a user can verify that `Action.resolve` selected the file they expected and that `QEX_*` variables arrived.
+At runtime, `switch.bat` locates `switch.exe`, discovers configuration and journal paths through the binary’s own options, and launches either the listener, the recorder, or diagnostic commands. The listener owns hotkeys and, when a rule matches, resolves the configured action, then runs it. `action::resolve` selects the target program path, builds the execution context, and the action runner spawns the program. The stub is the default executable most often tested; it surfaces exactly what switch forwarded so a user can verify that `action::resolve` picked the expected file and that the `QEX_*` variables arrived.
+
+Recording starts at the caller in `main.rs` through `record_and_save`, which parses the current value, opens the platform input backend, calls `switch_core::record::record` with `Capture::Pass`, formats each `Note` through `console_note`, reparses the returned string as a stable `Spec`, warns about unusual combinations, prompts for confirmation, persists only the affected field, and finally notifies the running listener via IPC so it restarts with the new configuration. Because recording lives in the core crate, the same routine is reachable from the Tauri webview without duplicating timing, timeout, auto-repeat filtering, and termination logic.
 
 ```mermaid
 sequenceDiagram
   participant User as "User"
   participant Bat as "switch.bat"
-  participant App as "main.rs Options"
-  participant Signal as "IPC to Running Instance"
-  participant Tray as "Tray Integration"
-  participant Rec as "Recorder Loop"
+  participant Main as "main.rs Options"
+  participant RecCall as "record_and_save"
+  participant Rec as "switch_core::record::record"
   participant Act as "action.rs"
   participant Stub as "stub.exe"
 
   User->>Bat: launch shortcut
-  Bat->>App: --print-config / --print-log
-  Bat->>App: --set-hotkey or listen
-  App->>Rec: record combination
-  Rec-->>App: Done("ComboString")
-  Note over Rec,App: Serialized back into config.json by caller
-  Bat->>App: --selftest
-  App->>Act: resolve(config_dir, exe_dir)
-  Act-->>App: ResolvedAction
-  App->>Stub: spawn QEX_* env
+  Bat->>Main: --print-config / --print-log
+  Bat->>Main: --set-hotkey or listen
+  Main->>RecCall: load config + journal
+  RecCall->>Rec: record(backend, stop_listen, Capture::Pass, console_note)
+  Rec-->>RecCall: Recorded::Done(spec) + Note events
+  RecCall->>RecCall: Spec::parse(spec), warnings, ask_save
+  RecCall->>Config: config::set_hotkey(path, kind, spec)
+  RecCall->>Main: notify_reload(journal)
+  Main-->>Main: ipc::post(Reload)
+  Bat->>Main: --selftest
+  Main->>Act: resolve(config_dir, exe_dir)
+  Act-->>Main: ResolvedAction
+  Main->>Stub: spawn QEX_* env
   Stub-->>User: MessageBoxW or log line
-  User->>App: --signal reload/takeover
-  App->>Signal: find window, post message
-  App->>Tray: expose toggle / takeover / quit
 ```
 
 **Diagram sources**
-- [crates/app/src/main.rs:1-200](file://crates/app/src/main.rs#L1-L200)
-- [crates/app/src/record.rs:60-180](file://crates/app/src/record.rs#L60-L180)
-- [crates/core/src/action.rs:24-99](file://crates/core/src/action.rs#L24-L99)
-- [crates/stub/src/main.rs:14-90](file://crates/stub/src/main.rs#L14-L90)
-- [switch.bat:18-50](file://switch.bat#L18-L50)
+- [crates/app/src/main.rs:1329-1449](file://crates/app/src/main.rs#L1329-L1449)
+- [crates/core/src/record.rs:97-148](file://crates/core/src/record.rs#L97-L148)
+- [crates/core/src/hotkey.rs:313-346](file://crates/core/src/hotkey.rs#L313-L346)
+- [crates/stub/src/main.rs:11-37](file://crates/stub/src/main.rs#L11-L37)
+- [switch.bat:27-84](file://switch.bat#L27-L84)
 
 ## Detailed Component Analysis
 
@@ -122,14 +133,15 @@ sequenceDiagram
 
 | Option field | Primary command | Meaning handled by the parser and main flow |
 |---|---|---|
-| `config` | `-c <path>` | Overrides the search locations for the JSON configuration. |
-| `send` | `--selftest <combo>` | Sends a self-test combination instead of using the configured one. |
-| `selftest` | `--selftest` | Runs the internal self-check mode. |
+| `config` | `--config <path>` | Overrides the search locations for the JSON configuration; `-c` is not accepted, and a bare argument without a dash is rejected outright. |
+| `send` | `--send <combo>` | Sends a test combination to the system instead of using the configured one. |
+| `selftest` | `--selftest <combo>` | Runs the internal self-check mode with an optional explicit combo. |
 | `record` | `--set-hotkey`, `--set-double-hotkey` | Selects which config field should be overwritten interactively. |
 | `spy` | `--spy-keys` | Open keyboard observation without hiding presses from applications. |
-| `spy_ms` | `--spy-keys --timeout-ms N` | Limits spy-mode observation time; zero means indefinite. |
-| `consume` | `--consume` | Forces `consume` on for every rule; only the double rule actually hides presses. |
-| `signal` | `--signal reload` or `--signal takeover` | Post an IPC message to an already-running instance and exit immediately. |
+| `spy_ms` | `--spy-keys --spy-ms N` | Limits spy-mode observation time; zero means indefinite. |
+| `consume` | `--consume` | Forces `consume` on every rule without touching the config; it takes effect only for the double rule and the Caps tap, since a single rule is decided on release, when the keys already reached the applications. |
+| `signal` | `--signal reload` or `--signal takeover` (also `pause` and `resume`) | Post an IPC message to an already-running instance and exit immediately. |
+| `pause` | Internal `--pause pid` flag passed during restart. | Restores the muted-pause state carried over to the new process so the Tauri window watchdog does not see a dead parent. |
 | `count` | `--count N` | Number of self-test repetitions. |
 | `gap_ms` | `--gap-ms N` | Timing parameter reused by the listener and diagnostics. |
 | `hold_ms` | `--hold-ms N` | Timing parameter reused by the listener and diagnostics. |
@@ -140,11 +152,11 @@ sequenceDiagram
 | `print_log` | `--print-log` | Prints the journal path without creating it. |
 | `init` | `--init` | Ensures a default configuration exists and prints its location. |
 
-Main routes early-exit flags first: help, print-config, print-log, signal dispatch, and init all return before opening the journal or starting the listener. When no listening mode is requested, the loaded configuration and journal are passed into the application’s run function. A Windows-only restart flag allows a freshly started copy to replace an old process after configuration changes.
+Main routes early-exit flags first: help, print-config, print-log, signal dispatch, and init all return before opening the journal or starting the listener. When no listening mode is requested, the loaded configuration and journal are passed into the application’s run function. A Windows-only global restart flag records that the application received a Reload request. Instead of patching individual listeners in place, the current process exits and is relaunched, ensuring fresh reading of all five configurable areas.
 
 **Section sources**
-- [crates/app/src/main.rs:34-115](file://crates/app/src/main.rs#L34-L115)
-- [crates/app/src/main.rs:115-200](file://crates/app/src/main.rs#L115-L200)
+- [crates/app/src/main.rs:74-131](file://crates/app/src/main.rs#L74-L131)
+- [crates/app/src/main.rs:149-204](file://crates/app/src/main.rs#L149-L204)
 
 #### Command Flow
 ```mermaid
@@ -168,55 +180,66 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [crates/app/src/main.rs:115-200](file://crates/app/src/main.rs#L115-L200)
+- [crates/app/src/main.rs:132-204](file://crates/app/src/main.rs#L132-L204)
 
 ### Signal Handling and Tray Integration
-The `--signal` path is intentionally separate from recording and listening. Its job is to locate an existing window belonging to the running application and notify it to reload rules or hand control to another instance. After the signal attempt prints either confirmation or an error, the option processing branch returns immediately without starting a new listener.
+The `--signal` path is intentionally separate from recording and listening. Its job is to locate an existing window belonging to the running application and notify it to reload rules, hand control to another instance, mute, or resume the re-typing pipeline. On Windows, accepted names are normalized to lowercase and mapped to `Reload`, `Takeover`, `Pause`, or `Resume`; any other name produces a descriptive error including the received value. After the signal attempt prints either confirmation or an error, the option processing branch returns immediately without starting a new listener. Non-Windows builds return a localized error explaining that signals to the running listener are currently supported only on Windows.
 
-On Windows, a tray module is compiled alongside main. The documented purpose of the tray is to expose interactive operations without touching the console: toggling the recording behavior, requesting a takeover of an existing listener, and quitting gracefully. Because tray handling and hotkey capture are platform-specific, the crate gates those symbols behind Windows configuration.
+The `notify_reload` helper performs the same IPC call in a way tailored to configuration changes: it always logs the outcome, returns a human message telling the user whether the listener restarted or whether they must restart manually, and never treats the absence of a listener as a fatal condition because the filesystem change already happened.
 
-A Windows-only global restart flag records that the application received a Reload request. Instead of patching individual listeners in place, the current process exits and is relaunched by the helper mechanism, ensuring fresh reading of all five configurable areas.
+On Windows, a tray module is compiled alongside main and gated behind `[target.'cfg(windows)'.dependencies]` in the crate manifest. The documented purpose of the tray is to expose interactive operations without touching the console: toggling the encoding behavior, requesting a takeover of an existing listener, and quitting gracefully. Because tray handling and hotkey capture are platform-specific, the crate gates those symbols behind Windows features. The tray also participates in the shutdown path: after the listener exits normally, the process releases its IPC handle and quits the tray so no stale icon survives.
+
+A Windows-only global restart flag records that the application received a Reload request. The `restart_self` function clears the IPC handle and tray before spawning a detached child, strips any inherited `--pause` argument, injects the current muted PID when appropriate, and launches the executable with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` so the new instance inherits neither the launcher's console nor its Ctrl+C, and cannot be killed along with its parent.
 
 **Section sources**
-- [crates/app/src/main.rs:20-33](file://crates/app/src/main.rs#L20-L33)
-- [crates/app/src/main.rs:25-50](file://crates/app/src/main.rs#L25-L50)
-- [crates/app/src/main.rs:150-200](file://crates/app/src/main.rs#L150-L200)
+- [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
+- [crates/app/src/main.rs:173-185](file://crates/app/src/main.rs#L173-L185)
+- [crates/app/src/main.rs:505-552](file://crates/app/src/main.rs#L505-L552)
+- [crates/app/Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 
 ### `--set-hotkey` and `--set-double-hotkey` Recorder Loop
-The recorder is a standalone module that turns physical keystrokes into a stable combination string suitable for writing into configuration.
+Recording still behaves exactly like a press-and-hold combination capture, but the state machine and thread orchestration now live in `switch_core::record`. The application crate imports `record::{self, Capture, Note}` and delegates all low-level waiting and termination to `record::record`, passing a platform-independent `InputBackend`, a `stop_listen` closure, `Capture::Pass`, and a `console_note` sink.
 
-Key properties:
+Key properties of the shared recorder:
 
 | Concern | Implementation detail |
 |---|---|
-| Listening thread | Keyboard hook events are routed through `InputBackend.listen`, which blocks until an event arrives; therefore the hook runs in a scoped thread. |
-| Inter-thread communication | Events are pushed onto a channel produced by the hook and consumed by the recorder loop. |
-| Timeout control | Because the hooked thread only wakes on events, the recorder times out and explicitly calls a stop closure to remove the subscription. |
+| Listening thread | Keyboard hook events are routed through `InputBackend.listen`, which blocks until an event arrives; therefore the hook runs inside `thread::scope` alongside the main loop. |
+| Inter-thread communication | Events are pushed onto an `mpsc` channel produced by the hook handler and consumed by the recorder loop. |
+| Timeout control | Because the hooked thread only wakes on events, the recorder times out and explicitly calls the supplied `stop` closure to wake and join the listener. |
 | Combination termination | A press-and-hold model is used. Release of the last physical key ends the combination unless a later release is still pending. |
-| Escape | Pressing Esc before anything is recorded cancels immediately. If Esc becomes part of the sequence, it behaves as an ordinary key. |
+| Escape | Pressing Esc before anything is recorded cancels immediately; if Esc becomes part of the sequence it behaves as an ordinary key. |
 | Backspace | Removes the last recorded key rather than adding itself to the combination. Emptying the combination also triggers cancellation. |
 | Auto-repeat | Repeated key-down messages for a held key are ignored so holding Shift does not append duplicate entries. |
-| Result types | Returned values include successful completion, cancellation, timeout, and a failure string if the hook backend cannot subscribe. |
-| Output format | On success, the final combination string is printed and returned unchanged from the representation shown to the user, so serialization is lossless. |
+| Result types | Returned values include `Recorded::Done`, `Cancelled`, `TimedOut`, and `Failed` carrying the backend error. |
+| Output format | On success, the final combination string is printed through `Note::Finished` and returned unchanged from the representation shown to the user, so serialization is lossless. |
+| Cap | Excess tokens beyond `MAX_TOKENS` trigger a single `Note::Capped` event and are discarded. |
+| Hinting | `record::hint` warns about unusual selections such as modifiers alone; double-key recordings with more than one token receive a reliability warning. |
+| Platform gate | The recording module is exposed publicly from `switch_core` through `pub mod record`, making it available to both `switch.exe` and the Tauri `switch-ui` webview. |
 
-The loop waits per-event with a timeout derived from elapsed milliseconds. Each tick also checks whether accumulated timing implies the combination is finished. When events disappear because the listener failed or was stopped, the current accumulated state is returned rather than a misleading timeout.
+The loop waits per-event with a timeout derived from elapsed milliseconds. Each tick also checks whether accumulated timing implies the combination is finished. When events disappear because the listener failed or was stopped, the current accumulated state is returned rather than a misleading timeout, and a backend error replaces a timed-out result so the real cause remains visible.
+
+After `record::record` returns, `record_and_save` parses the string back through `Spec::parse`, validates the field being edited, warns about redundant or risky patterns, prompts once for confirmation, saves only the affected field through `config::set_hotkey`, logs the exact value written, notifies the running listener so it restarts, and reloads the configuration again so the console shows the same warnings the listener will encounter. Once the branch returns, `run()` clears the console input buffer (`switch_win::console::flush_input`), otherwise the `pause` at the end of a `switch.bat` item would consume the keys of the chord that was just recorded and the user would never see the result.
 
 **Section sources**
-- [crates/app/src/record.rs:1-25](file://crates/app/src/record.rs#L1-L25)
-- [crates/app/src/record.rs:26-85](file://crates/app/src/record.rs#L26-L85)
-- [crates/app/src/record.rs:85-150](file://crates/app/src/record.rs#L85-L150)
-- [crates/app/src/record.rs:150-220](file://crates/app/src/record.rs#L150-L220)
+- [crates/app/src/main.rs:1325-1339](file://crates/app/src/main.rs#L1325-L1339)
+- [crates/app/src/main.rs:1339-1428](file://crates/app/src/main.rs#L1339-L1428)
+- [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
+- [crates/core/src/record.rs:45-95](file://crates/core/src/record.rs#L45-L95)
+- [crates/core/src/record.rs:97-216](file://crates/core/src/record.rs#L97-L216)
 
 #### Recorder Event Flow
 ```mermaid
 flowchart TD
-  Start(["record() called"]) --> Channel["Create mpsc channel"]
+  Start(["record_and_save called"]) --> Current["Display current field value"]
+  Current --> Record["record::record(backend, stop, Capture::Pass, console_note)"]
+  Record --> Channel["Create mpsc channel"]
   Channel --> Hook["Spawn backend listener"]
   Hook --> Loop{"Wait for KeyEvent"}
   Loop -->|"Event"| Held{"Already held?"}
   Held -->|Yes| Keep["Ignore repeat"]
   Held -->|No| CheckEscape{"Empty combo and Esc?"}
-  CheckEscape -->|Yes| Cancel(["Return Cancelled"])
+  CheckEscape -->|Yes| Cancel(["Recorded::Cancelled"])
   CheckEscape -->|No| CheckBackspace{"Backspace?"}
   CheckBackspace -->|Yes| Pop["Remove last key"]
   Pop --> Empty{"Combo empty now?"}
@@ -225,17 +248,23 @@ flowchart TD
   CheckBackspace -->|No| Push["Add key to combo"]
   Push --> Released{"All keys released?"}
   Released -->|No| Loop
-  Released -->|Yes| Done(["Return Done(combination)"])
-  Loop -->|"Timeout"| FinishCheck{"Finished by timing?"}
+  Released -->|Yes| Done(["Recorded::Done(spec) + Note::Finished"])
+  Loop -->|"Timeout"| FinishCheck{"finished(now_ms)?"}
   FinishCheck -->|Yes| Done
   FinishCheck -->|No| Loop
   HookStop(["stop() closes hook"]) --> Join["Join listener thread"]
   Join --> Finalize(["Return outcome, preferring hook failure if present"])
+  Finalize --> Reparse["Spec::parse(spec) + hint check"]
+  Reparse --> Confirm{"ask_save OK?"}
+  Confirm -->|No| Abort(["File unchanged"])
+  Confirm -->|Yes| Save["config::set_hotkey"]
+  Save --> Notify["notify_reload(journal)"]
 ```
 
 **Diagram sources**
-- [crates/app/src/record.rs:45-150](file://crates/app/src/record.rs#L45-L150)
-- [crates/app/src/record.rs:150-220](file://crates/app/src/record.rs#L150-L220)
+- [crates/app/src/main.rs:1349-1419](file://crates/app/src/main.rs#L1349-L1419)
+- [crates/core/src/record.rs:185-274](file://crates/core/src/record.rs#L185-L274)
+- [crates/core/src/hotkey.rs:313-346](file://crates/core/src/hotkey.rs#L313-L346)
 
 ### `switch.bat`: Discovery, Menu, Editing, and Reuse Prevention
 `switch.bat` is designed for both interactive desktop use and scripted invocation through a shortcut. Its essential behaviors are:
@@ -244,20 +273,20 @@ flowchart TD
    - First, `%ROOT%\app\switch.exe`.
    - Second, `%ROOT%\target\release\switch.exe`.
    - Third, `%ROOT%\target\debug\switch.exe`.
-   - Failure aborts with a build instruction.
+   - Failure aborts with build instructions explaining why `cargo build --workspace --release` is unsuitable and suggesting separate profiles.
 
 2. **Configuration and log discovery**
    - The batch asks the compiled binary for the exact configuration and log paths. This avoids hardcoding directories because those paths belong to the configuration file, not to the batch file’s directory.
 
 3. **Editor selection**
-   - Notepad++ is preferred under both 32-bit and 64-bit program files locations, falling back to the system Notepad.
+   - Notepad++ is preferred under both 32-bit and 64-bit Program Files locations, falling back to the system Notepad.
 
 4. **Interactive menu**
    - Item 1 starts or replaces the key listener.
-   - Items 2 and 3 launch the recorder in a separate console and wait for completion.
+   - Items 2 and 3 launch the recorder with `start "" /wait` and block until it finishes; the recorder is a GUI-subsystem binary, so it attaches to the batch window console itself instead of getting a new one.
    - Item 4 runs the self-test with optional combination and repetition overrides.
    - Items 5 and 6 open the configuration and log in the chosen editor.
-   - Item 7 starts the listener while hiding trigger output from applications.
+   - Item 7 starts the listener with `--consume`, i.e. asking that the trigger be hidden from applications; for a single rule the request is a no-op, because it fires on release.
    - Item 0 exits.
 
 5. **Child-process isolation**
@@ -298,13 +327,13 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [switch.bat:8-25](file://switch.bat#L8-L25)
-- [switch.bat:26-55](file://switch.bat#L26-L55)
-- [switch.bat:56-95](file://switch.bat#L56-L95)
-- [switch.bat:96-118](file://switch.bat#L96-L118)
+- [switch.bat:9-25](file://switch.bat#L9-L25)
+- [switch.bat:27-47](file://switch.bat#L27-L47)
+- [switch.bat:49-95](file://switch.bat#L49-L95)
+- [switch.bat:97-125](file://switch.bat#L97-L125)
 
 **Section sources**
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-125](file://switch.bat#L1-L125)
 
 ### Built-in Proof-of-Hook Action: `stub.exe`
 `stub.exe` is intentionally minimal. Its purpose is to demonstrate that a hotkey rule reaches an actual child process with its metadata intact.
@@ -324,10 +353,10 @@ The program formats a timestamped line containing its process id, `QEX_RULE`, `Q
 This output design is important for debugging: if the stub appears with `QEX_RULE=?`, the problem is not the dialog but the action-spawning layer that failed to attach match metadata.
 
 **Section sources**
-- [crates/stub/src/main.rs:1-40](file://crates/stub/src/main.rs#L1-L40)
-- [crates/stub/src/main.rs:40-90](file://crates/stub/src/main.rs#L40-L90)
+- [crates/stub/src/main.rs:11-57](file://crates/stub/src/main.rs#L11-L57)
+- [crates/stub/src/main.rs:59-90](file://crates/stub/src/main.rs#L59-L90)
 
-### `Action::resolve` Program Resolution, Working Directory, and Extra Environment
+### `action::resolve` Program Resolution, Working Directory, and Extra Environment
 Program resolution follows three ordered steps before returning the executable path:
 
 1. Use the literal absolute path if it begins with an absolute path syntax.
@@ -345,16 +374,16 @@ The resolved action object exposes:
 | `args` | Cloned list of arguments from configuration. |
 | `cwd` | Always the configuration directory. |
 
-The action runner creates a child command from the resolved program, attaches arguments, sets the current directory to the configuration directory, applies extra configuration environment variables first, and then overlays the match-description variables. Because the match description is applied last, explicit `env` entries named identically to `QEX_*` would win, making `QEX_*` reserved for hotkey context.
+The action runner creates a child command from the resolved program, attaches arguments, sets the current directory to the configuration directory, applies extra configuration environment variables first, and then overlays the match-description variables. Because the match description is applied last, a user `env` entry named like a `QEX_*` variable is silently overwritten, which makes `QEX_*` reserved for hotkey context.
 
 Match metadata is composed from the fired rule’s kind, specification, human-readable joined keys, and timestamp in milliseconds. These are exposed to children as plain environment pairs; the stub consumes them without argument parsing, keeping the action contract small and testable. Child standard streams are discarded, and on Windows the child is created without attaching a visible console window unless it owns one.
 
 **Section sources**
-- [crates/core/src/action.rs:16-58](file://crates/core/src/action.rs#L16-L58)
-- [crates/core/src/action.rs:58-99](file://crates/core/src/action.rs#L58-L99)
+- [crates/core/src/action.rs:26-51](file://crates/core/src/action.rs#L26-L51)
+- [crates/core/src/action.rs:79-99](file://crates/core/src/action.rs#L79-L99)
 
 ## Dependency Analysis
-The user-facing chain is deliberately layered. `main.rs` depends on core configuration, engine, clipboard, hotkey, journal, and input abstractions, while the recorder isolates time-sensitive interaction through a single-channel interface. The stub crate has no internal dependencies beyond standard libraries and core journal utilities used for timestamps. Action resolution connects app-level configuration choices to OS process creation.
+The user-facing chain is deliberately layered. `main.rs` depends on core configuration, engine, clipboard, hotkey, journal, and input abstractions. The recorder module itself moved to `switch_core::record` and is re-exported there, so the application crate gains recording capability without duplicating the event loop. The Windows tray and IPC facilities are gated behind the `[target.'cfg(windows)'.dependencies]` section that adds `switch-win`, the `tray-icon` crate, and the `windows` dependency. The stub crate has no internal dependencies beyond standard libraries and the core journal utilities used for timestamps. Action resolution connects app-level configuration choices to OS process creation.
 
 ```mermaid
 graph LR
@@ -362,23 +391,27 @@ graph LR
   Main --> Engine["core engine"]
   Main --> Input["core input"]
   Main --> Journal["core journal"]
-  Main --> Recorder["record.rs"]
-  Recorder --> Input
+  Main --> Record["switch_core::record"]
+  Main --> Win["switch-win (Windows)"]
+  Record --> Input
   Main --> Action["core action"]
+  Main --> Tray["tray.rs (Windows)"]
   Action --> Process["OS child process"]
   Process --> Stub["stub.exe"]
   Launcher["switch.bat"] --> Main
 ```
 
 **Diagram sources**
-- [crates/app/src/main.rs:1-80](file://crates/app/src/main.rs#L1-L80)
-- [crates/app/src/record.rs:1-30](file://crates/app/src/record.rs#L1-L30)
-- [crates/core/src/action.rs:1-30](file://crates/core/src/action.rs#L1-L30)
-- [crates/stub/src/main.rs:1-14](file://crates/stub/src/main.rs#L1-L14)
-- [switch.bat:8-55](file://switch.bat#L8-L55)
+- [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
+- [crates/core/src/lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
+- [crates/app/Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
+- [crates/stub/src/main.rs:6-37](file://crates/stub/src/main.rs#L6-L37)
+- [switch.bat:12-47](file://switch.bat#L12-L47)
 
 **Section sources**
-- [crates/app/src/main.rs:1-80](file://crates/app/src/main.rs#L1-L80)
+- [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
+- [crates/app/Cargo.toml:1-25](file://crates/app/Cargo.toml#L1-L25)
+- [crates/core/src/lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 - [crates/core/src/action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
 
 ## Performance Considerations
@@ -387,10 +420,9 @@ Several user-facing characteristics have direct performance implications:
 - **Recorder blocking:** The keyboard hook thread blocks until an event arrives. The recorder therefore manages its own per-event timeout and explicitly stops the listener to keep the join fast. Prolonged idle periods should be terminated by the recorder’s waiting-timeout boundary rather than relying on background wakeups.
 - **Auto-repeat filtering:** Ignoring repeated key-down events for already-held keys prevents unnecessary vector growth and comparison overhead during long holds.
 - **Single-pass decision:** The recorder combines timing checks on every loop iteration so continuous auto-repeat traffic cannot stall detection of the “finished” condition.
-- **Action spawn cost:** `Action::run` passes null standard streams and avoids inheriting inherited child-console windows. This reduces pipe maintenance for typical silent actions.
+- **Action spawn cost:** `action::run` passes null standard streams and avoids inheriting inherited child-console windows. This reduces pipe maintenance for typical silent actions.
 - **Batch discovery:** `switch.bat` invokes the binary twice just to discover configuration and log paths. Users invoking the batch frequently should avoid placing expensive initialization inside those quick-print-only branches unless necessary.
-
-[No sources needed since this section provides general guidance]
+- **Self-test settling:** Long `--linger-ms` and `--settle-ms` values extend the duration of a self-test but are harmless for ordinary editing because they only apply to synthetic send sequences.
 
 ## Troubleshooting Guide
 
@@ -405,40 +437,42 @@ Recovery steps:
 4. Recompose the combination using the built-in recorder instead of editing it manually.
 5. Validate again through the recorder’s terminal feedback before restarting the listener.
 
-The recorder returns a clean, normalized combination string precisely because manual edits are prone to formatting mistakes. Letting it produce the JSON-compatible token sequence minimizes round trips between editing and validation.
+The recorder returns a clean, normalized combination string precisely because manual edits are prone to formatting mistakes. Letting it produce the JSON-compatible token sequence minimizes round trips between editing and validation. The caller additionally re-parses the string through `Spec::parse` before writing anything to disk, so an impossible result is rejected immediately rather than corrupting the file.
 
 **Section sources**
-- [crates/app/src/record.rs:35-60](file://crates/app/src/record.rs#L35-L60)
-- [crates/app/src/record.rs:220-260](file://crates/app/src/record.rs#L220-L260)
+- [crates/app/src/main.rs:1352-1431](file://crates/app/src/main.rs#L1352-L1431)
+- [crates/core/src/hotkey.rs:313-346](file://crates/core/src/hotkey.rs#L313-L346)
 
 ### Missing `QEX_*` Variables in Child Processes
-When the stub logs question marks for `QEX_RULE`, `QEX_SPEC`, `QEX_KEYS`, or `QEX_AT_MS`, the child was spawned, but the match description was not attached. Confirm these conditions:
+When the stub logs question marks for `QEX_RULE`, `QEX_SPEC` or `QEX_KEYS`, the child was spawned, but the match description was not attached; `QEX_AT_MS` is passed as well, yet the stub never prints it. Confirm these conditions:
 
 | Symptom | Likely cause | Verification step |
 |---|---|---|
-| All four variables show `?` | Rule never reached `Action::run`, or the wrong action path was invoked. | Use the self-test menu item to reproduce the exact path. |
+| All three printed variables show `?` | Rule never reached `action::run`, or the wrong action path was invoked. | Use the self-test menu item to reproduce the exact path. |
 | Only some variables show `?` | A partially constructed `Fire` context or stale configuration. | Restart the listener after configuration changes. |
-| Custom `QEX_*` values unexpectedly override defaults | The configuration defines an `env` entry sharing a `QEX_*` key. | Remove the conflicting custom entry. |
+| A custom `env` entry named `QEX_*` never takes effect | `describe` is overlaid last and overwrites that entry. | Rename the custom entry. |
 | Program runs with `QEX_*` but stub reads different values | Two different executables were resolved. | Check resolved action details or temporarily inspect the action path through logs. |
 
-Because `describe` assigns variables last, explicit `env` maps may shadow `QEX_*` names. Avoid naming custom environment variables after `QEX_RULE`, `QEX_SPEC`, `QEX_KEYS`, and `QEX_AT_MS`.
+Because `describe` assigns variables last, `QEX_*` shadow matching `env` names. Avoid naming custom environment variables after `QEX_RULE`, `QEX_SPEC`, `QEX_KEYS`, and `QEX_AT_MS` — such an entry is silently replaced.
 
 **Section sources**
-- [crates/core/src/action.rs:68-99](file://crates/core/src/action.rs#L68-L99)
-- [crates/stub/src/main.rs:40-75](file://crates/stub/src/main.rs#L40-L75)
+- [crates/core/src/action.rs:64-99](file://crates/core/src/action.rs#L64-L99)
+- [crates/stub/src/main.rs:29-61](file://crates/stub/src/main.rs#L29-L61)
 
 ### Tray Icon Does Not Appear
-Tray integration is compiled only for Windows. If the icon is missing:
+Tray integration is compiled only for Windows and declared in the Windows feature-gated dependency section. If the icon is missing:
 
 1. Confirm the binary was built for Windows and includes Windows-specific components.
 2. Ensure the tray code path is enabled by the Windows feature gate rather than being silently excluded.
 3. Verify that an instance actually started normally. Tray callbacks are owned by the running listener; a crash during listener setup will leave no icon.
-4. Check that the earlier IPC signal branch did not intercept the command unintentionally. Commands ending in `--signal reload` or `--signal takeover` are designed to contact an existing window and exit without owning the tray lifecycle themselves.
+4. Check that the earlier IPC signal branch did not intercept the command unintentionally. Commands ending in `--signal reload`, `--signal takeover`, `--signal pause`, or `--signal resume` are designed to contact an existing window and exit without owning the tray lifecycle themselves.
 5. Review the journal for a startup error printed before tray registration.
+6. Remember that the normal exit path calls both `shutdown()` on the IPC guard and `tray::quit()`, so an icon can survive only if the process terminates unexpectedly without reaching that cleanup.
 
 **Section sources**
-- [crates/app/src/main.rs:16-26](file://crates/app/src/main.rs#L16-L26)
-- [crates/app/src/main.rs:140-170](file://crates/app/src/main.rs#L140-L170)
+- [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
+- [crates/app/src/main.rs:236-279](file://crates/app/src/main.rs#L236-L279)
+- [crates/app/Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 
 ### Recorder Hangs Because No New Keystroke Arrives After Release
 The recorder intentionally uses a press-and-hold completion model. It stops only when:
@@ -452,11 +486,12 @@ The recorder intentionally uses a press-and-hold completion model. It stops only
 
 Common misinterpretations occur when a user presses a modifier, pauses, and expects automatic completion. A modifier remains physically held, so the recorder continues waiting for its release. To finish cleanly, release all modifiers. To abandon the session, press Escape immediately.
 
-If recording fails with a failure message instead of a timeout, the underlying input backend failed to establish its hook or crashed while subscribed. That error takes precedence over a timed-out empty session, because no keystroke stream existed in the first place.
+If recording fails with a failure message instead of a timeout, the underlying input backend failed to establish its hook or crashed while subscribed. That error takes precedence over a timed-out empty session, because no keystroke stream existed in the first place. Because the recorder lives in `switch_core`, both the console entry point and the Tauri webview share exactly this termination policy and the same `WAIT_TIMEOUT_MS`, `Note`, `Capture`, and `Recorded` contracts.
 
 **Section sources**
-- [crates/app/src/record.rs:60-115](file://crates/app/src/record.rs#L60-L115)
-- [crates/app/src/record.rs:115-220](file://crates/app/src/record.rs#L115-L220)
+- [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
+- [crates/core/src/record.rs:185-274](file://crates/core/src/record.rs#L185-L274)
+- [crates/app/src/main.rs:1329-1428](file://crates/app/src/main.rs#L1329-L1428)
 
 ## Conclusion
-The user-facing layer is organized around predictable entry points and explicit contracts. `main.rs` translates short commands into clearly separated responsibilities: instant informational requests, IPC signaling, configuration bootstrapping, recording, or launching the listener. `record.rs` isolates timing-sensitive interaction behind a small event interface, guaranteeing deterministic termination and a stable textual combination result. `stub.exe` makes the hotkey-to-action pipeline observable by printing exactly the metadata that `Action::resolve` and the action runner prepared. Finally, `switch.bat` wraps the whole workflow in a consistent launcher that finds binaries in a known order, asks the binary for its own configuration paths, isolates interactive modes in child consoles, and prevents multiple simultaneous listeners. Together, these pieces keep troubleshooting focused on a small set of well-understood interfaces: arguments, configuration files, environment variables, child process paths, and operating-system hooks.
+The user-facing layer is organized around predictable entry points and explicit contracts. `main.rs` translates short commands into clearly separated responsibilities: instant informational requests, IPC signaling, configuration bootstrapping, recording, or launching the listener. Recording no longer duplicates its loop in the application crate; instead it delegates to `switch_core::record`, whose `record` function owns the keyboard thread, the per-event timeout, auto-repeat filtering, backspace undo, escape cancellation, token capping, and deterministic termination, while the app side only formats console notes, reparses the outcome, prompts for confirmation, persists the changed field, and notifies the running listener. This separation lets the Tauri webview reuse identical recording behavior without rebuilding its own event machinery. `stub.exe` makes the hotkey-to-action pipeline observable by printing exactly the metadata that `action::resolve` and the action runner prepared. Finally, `switch.bat` wraps the whole workflow in a consistent launcher that finds binaries in a known order, asks the binary for its own configuration paths, isolates interactive modes in child consoles, and prevents multiple simultaneous listeners. Together, these pieces keep troubleshooting focused on a small set of well-understood interfaces: arguments, configuration files, environment variables, child process paths, IPC signals, and operating-system hooks.

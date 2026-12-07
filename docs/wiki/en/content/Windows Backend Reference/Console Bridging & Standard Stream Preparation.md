@@ -3,6 +3,7 @@
 <cite>
 **Referenced Files in This Document**
 - [crates/win/src/console.rs](file://crates/win/src/console.rs)
+- [crates/win/src/window.rs](file://crates/win/src/window.rs)
 - [crates/app/src/main.rs](file://crates/app/src/main.rs)
 - [crates/win/src/instance.rs](file://crates/win/src/instance.rs)
 - [crates/win/src/lib.rs](file://crates/win/src/lib.rs)
@@ -25,7 +26,7 @@
 
 This document explains the file `crates/win/src/console.rs`, which solves a classic Windows problem: the `switch.exe` binary is compiled with `windows_subsystem = "windows"` so that double-clicking produces no console window, but this simultaneously makes `stdout`/`stderr` invalid, causing every `println!` to panic. Meanwhile, `switch.bat` launches `switch.exe` from an interactive `cmd` window where recorder prompts and diagnostics must be visible.
 
-The module provides `prepare_stdio()`, called as the very first statement inside `main`, which inspects the running environment and decides which of four startup scenarios applies — a real console process (`cargo run`), a console launched from `cmd`, a GUI double-click, or a scheduler-run with no console — and prepares the standard streams accordingly, preserving any redirections that capture tools depend on.
+The module provides two public entry points — [`prepare_stdio()`](#preparestdio--idempotent-stdio-preparation) for process-startup preparation and [`flush_input()`](#flush_input--clearing-the-console-input-buffer) for clearing a stale keyboard buffer at the end of the interactive hotkey recorder. Both are invoked by the application crate's `main`. A third helper, [`open_device`](#open_devicename-write--opening-conin-conout-nul), opens console/device objects by name; a fourth, [`redirected`](#redirectedwhich---detecting-capture-tool-redirections), detects whether a standard handle points at a real pipe, file, or remote target. A single static memo, [`PREPARED`](#the-prepared-memo--why-the-tuple-is-kept), records the outcome of [`prepare_stdio()`](#preparestdio--idempotent-stdio-preparation) for diagnostics.
 
 ## Project Structure
 
@@ -53,11 +54,13 @@ graph TB
 
     AppMain --> Lib
     AppMain -->|"prepare_stdio()"| Console
+    AppMain -->|"flush_input()"| Console
     Console --> Ctx
     Console -->|"AttachConsole"| Ctx
     Console -->|"CreateFileW"| Conout
     Console -->|"CreateFileW"| Conin
     Console -->|"CreateFileW"| Nul
+    Console -->|"FlushConsoleInputBuffer"| Ctx
     Lib --> Instance
     Lib --> Hook
     Lib --> Clipboard
@@ -66,7 +69,8 @@ graph TB
 
 **Diagram sources**
 - [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/win/src/console.rs:1-187](file://crates/win/src/console.rs#L1-L187)
+- [crates/app/src/main.rs:132-144](file://crates/app/src/main.rs#L132-L144)
+- [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 **Section sources**
@@ -75,13 +79,12 @@ graph TB
 
 ## Core Components
 
-The module exposes exactly two public entry points and one static memo:
-
 | Symbol | Kind | Visibility | Purpose |
 | --- | --- | --- | --- |
 | `prepare_stdio()` | Function | `pub` | Inspect the runtime environment, optionally attach to the parent console, and replace `stdin`/`stdout`/`stderr` with safe devices while honoring existing redirections. Idempotent. |
+| `flush_input()` | Function | `pub` | Clear any buffered keyboard input on the current console input handle. Used once recording ends, so the blocking `pause` read at the end of the `switch.bat` recorder command does not return immediately. |
 | `probe()` | Function | `pub` | Emit a single diagnostic line describing what the process actually sees for the console window and each standard stream. Used by the `--stdio-probe` flag. |
-| `PREPARED` | `static` | `use` only (inner scope) | A `OnceLock<(bool, u8)>` memo recording whether the parent console was attached and how many handles were replaced. |
+| `PREPARED` | `static` | inner scope only | A `OnceLock<(bool, u8)>` memo recording whether the parent console was attached and how many handles were replaced. |
 
 Additionally, the module defines two inner helpers:
 
@@ -91,15 +94,16 @@ Additionally, the module defines two inner helpers:
 | `redirected(which)` | Function | `use` only | Detect whether a given standard handle is a real pipe/file/remote device rather than a console handle, so capture tools are left untouched. |
 
 **Section sources**
-- [crates/win/src/console.rs:1-187](file://crates/win/src/console.rs#L1-L187)
+- [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
 
 ## Architecture Overview
 
-At a high level, `prepare_stdio()` performs a short decision tree driven purely by Win32 queries — no allocation, no thread synchronization beyond `OnceLock`, and no blocking I/O. It is invoked once at program start, before any logging, configuration, or hook setup.
+At a high level, both public functions perform short decision trees driven purely by Win32 queries — no allocation, no thread synchronization beyond `OnceLock`, and no blocking I/O except `Pause`-adjacent state that `flush_input()` intentionally leaves alone. They are invoked twice in program lifetime: once at the very beginning of `main` (before any logging, configuration, or hook setup) and once on the record-mode return path (after the interactive recorder prompt finishes).
 
 ```mermaid
 flowchart TD
-    Start(["prepare_stdio() called"]) --> GetPrepared{"PREPARED already set?"}
+    Start(["Program start"]) --> Prep["prepare_stdio() called"]
+    Prep --> GetPrepared{"PREPARED already set?"}
     GetPrepared -->|Yes| ReturnMemo["Return cached (attached, replaced)"]
     GetPrepared -->|No| CheckConsole{"GetConsoleWindow() non-null?"}
     CheckConsole -->|Yes| AlreadyConsole["Already a console process<br/>(e.g. cargo run)<br/>return (true, 0)"]
@@ -124,12 +128,16 @@ flowchart TD
     Skip --> NextStream
     NextStream --> Done["Clear last-error, store PREPARED"]
     Done --> ReturnTuple["Return (attached, replaced)"]
-    ReturnMemo --> End(["Function returns"])
-    ReturnTuple --> End
+    ReturnTuple --> RecordCheck{"opts.record set?"}
+    RecordCheck -->|No| RunListener["Start listener mode"]
+    RecordCheck -->|Yes| Record["Run interactive record_and_save"]
+    Record --> Flush["flush_input(): clear buffered keys"]
+    Flush --> Outcome["Return recorder outcome to user"]
 ```
 
 **Diagram sources**
-- [crates/win/src/console.rs:1-187](file://crates/win/src/console.rs#L1-L187)
+- [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
+- [crates/app/src/main.rs:132-144](file://crates/app/src/main.rs#L132-L144)
 
 ## Detailed Component Analysis
 
@@ -179,12 +187,48 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [crates/win/src/console.rs:1-187](file://crates/win/src/console.rs#L1-L187)
-- [crates/app/src/main.rs:95-120](file://crates/app/src/main.rs#L95-L120)
+- [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
+- [crates/app/src/main.rs:132-144](file://crates/app/src/main.rs#L132-L144)
 
 **Section sources**
-- [crates/win/src/console.rs:90-155](file://crates/win/src/console.rs#L90-L155)
-- [crates/app/src/main.rs:95-120](file://crates/app/src/main.rs#L95-L120)
+- [crates/win/src/console.rs:101-143](file://crates/win/src/console.rs#L101-L143)
+- [crates/app/src/main.rs:132-144](file://crates/app/src/main.rs#L132-L144)
+
+### `flush_input()` — clearing the console input buffer
+
+`flush_input()` solves a specific interaction between the interactive hotkey recorder and the console subsystem. The recording runs inside the console that launched `switch.exe` — the `switch.bat` menu window, or whatever terminal the person started the flag from — and that window holds the focus while keys are being captured. While it is focused, every physical key pressed by the user enters **both** the low-level keyboard hook (which captures the combination) **and** the stdin buffer of that console. Once the recorder finishes, the blocking `pause` read at the end of the command would drain the already-buffered keys instantly, returning before the user can see the final result line (`применено` / `отменено, файл не изменён`).
+
+The fix is straightforward: immediately before returning from the record branch, `flush_input()` discards any keystrokes sitting in the console input buffer so that `pause` truly blocks waiting for a fresh keypress from the user.
+
+Implementation details:
+
+1. **Fetch the input handle.** `GetStdHandle(STD_INPUT_HANDLE)` is called; if the identifier is malformed, the library returns `Err` and the function returns early without side effects.
+2. **Reject non-console handles.** Invalid or null handles are rejected, and `FILE_TYPE_CHAR` is the only accepted type. This matters because, in GUI double-click mode, the input handle may be the `NUL` surrogate produced earlier by `open_device("NUL", ...)`: `NUL` opened through `CreateFileW` reports `FILE_TYPE_CHAR`, yet there is nothing meaningful to flush there, and attempting it would be pointless work. The guard silently returns for those cases.
+3. **Call `FlushConsoleInputBuffer`.** The call clears the pending input queue. It is wrapped in `let _ =` because the operation is best-effort — even if it fails, the rest of the recorder pipeline is unaffected.
+4. **Reset the last error.** `SetLastError(WIN32_ERROR(0))` clears any Win32 error code left behind by `FlushConsoleInputBuffer`, so subsequent Win32 calls in other modules do not interpret it as their own failure.
+
+The function is imported via `switch_win::console::flush_input()` and is guarded by `#[cfg(windows)]` because the surrounding record-mode branch is Windows-specific. It is placed directly before the `return outcome;` statement, ensuring it always executes for the recorder flow.
+
+```mermaid
+flowchart TD
+    Enter(["flush_input() called"]) --> GetHandle["GetStdHandle(STD_INPUT_HANDLE)"]
+    GetHandle --> Got{"Handle valid?"}
+    Got -->|Err| ReturnQuietly(["return (no-op)"])
+    Got -->|Ok| Type["GetFileType(handle)"]
+    Type --> Char{"Is FILE_TYPE_CHAR?"}
+    Char -->|No| ReturnQuietly
+    Char -->|Yes| Flush["FlushConsoleInputBuffer(handle)"]
+    Flush --> ClearErr["SetLastError(WIN32_ERROR(0))"]
+    ClearErr --> Exit(["return"])
+```
+
+**Diagram sources**
+- [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
+- [crates/app/src/main.rs:587-596](file://crates/app/src/main.rs#L587-L596)
+
+**Section sources**
+- [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
+- [crates/app/src/main.rs:587-596](file://crates/app/src/main.rs#L587-L596)
 
 ### `open_device(name, write)` — opening `CONIN$`, `CONOUT$`, `NUL`
 
@@ -197,12 +241,13 @@ sequenceDiagram
 
 The share-mode constant deserves emphasis. Consoles are shared resources — `cmd`, a PowerShell tab, and multiple child processes may hold references to the same `CONOUT$` buffer concurrently. Opening with exclusive access would fail outright, which is why the module defines `SHARE_READ_WRITE` as `FILE_SHARE_READ | FILE_SHARE_WRITE`.
 
-Because `CONOUT$` and `NUL` are opened with the same parameters except for the device name, their returned `HANDLE`s are of type `CHAR` (console character buffers), indistinguishable from an inherited console handle by type inspection alone. This is precisely why `prepare_stdio()` records the recorded `attached` and `replaced` counts in `PREPARED` — those are the only reliable signals of which of the two paths was taken.
+Because `CONOUT$` and `NUL` are opened with the same parameters except for the device name, their returned `HANDLE`s are of type `CHAR` (console character buffers), indistinguishable from an inherited console handle by type inspection alone. This is precisely why [`prepare_stdio()`](#preparestdio--idempotent-stdio-preparation) records the recorded `attached` and `replaced` counts in `PREPARED` — those are the only reliable signals of which of the two paths was taken.
 
 ```mermaid
 classDiagram
     class ConsoleModule {
         +prepare_stdio() void
+        +flush_input() void
         +probe() String
         -open_device(name, write) Option
         -redirected(which) bool
@@ -215,6 +260,7 @@ classDiagram
         +AttachConsole(mode) BOOL
         +GetConsoleWindow() HWND
         +SetStdHandle(id, handle) BOOL
+        +FlushConsoleInputBuffer(handle) BOOL
         +SetLastError(error) void
     }
     class Devices {
@@ -228,10 +274,10 @@ classDiagram
 ```
 
 **Diagram sources**
-- [crates/win/src/console.rs:1-187](file://crates/win/src/console.rs#L1-L187)
+- [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
 
 **Section sources**
-- [crates/win/src/console.rs:30-65](file://crates/win/src/console.rs#L30-L65)
+- [crates/win/src/console.rs:32-74](file://crates/win/src/console.rs#L32-L74)
 
 ### `redirected(which)` — detecting capture tool redirections
 
@@ -260,10 +306,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [crates/win/src/console.rs:67-92](file://crates/win/src/console.rs#L67-L92)
+- [crates/win/src/console.rs:76-95](file://crates/win/src/console.rs#L76-L95)
 
 **Section sources**
-- [crates/win/src/console.rs:67-92](file://crates/win/src/console.rs#L67-L92)
+- [crates/win/src/console.rs:76-95](file://crates/win/src/console.rs#L76-L95)
 
 ### `probe()` — diagnostic reporting for `--stdio-probe`
 
@@ -297,11 +343,11 @@ stateDiagram-v2
 ```
 
 **Diagram sources**
-- [crates/win/src/console.rs:157-187](file://crates/win/src/console.rs#L157-L187)
-- [crates/app/src/main.rs:95-115](file://crates/app/src/main.rs#L95-L115)
+- [crates/win/src/console.rs:146-177](file://crates/win/src/console.rs#L146-L177)
+- [crates/app/src/main.rs:141-145](file://crates/app/src/main.rs#L141-L145)
 
 **Section sources**
-- [crates/win/src/console.rs:157-187](file://crates/win/src/console.rs#L157-L187)
+- [crates/win/src/console.rs:146-177](file://crates/win/src/console.rs#L146-L177)
 
 ### The `PREPARED` memo — why the tuple is kept
 
@@ -316,16 +362,31 @@ The module stores `(bool, u8)` in a `OnceLock` rather than relying solely on han
 Because all three yield the same `CHAR` handle type, the only way to tell whether the process attached to a real console versus fell back to `NUL` is the recorded counts. This distinction matters for diagnostics and for callers who want to know how much interception occurred. The memo is also naturally idempotent: calling `prepare_stdio()` twice computes once and reuses the result.
 
 **Section sources**
-- [crates/win/src/console.rs:94-98](file://crates/win/src/console.rs#L94-L98)
-- [crates/win/src/console.rs:90-155](file://crates/win/src/console.rs#L90-L155)
+- [crates/win/src/console.rs:97-104](file://crates/win/src/console.rs#L97-L104)
+- [crates/win/src/console.rs:101-143](file://crates/win/src/console.rs#L101-L143)
 
 ### Side effect: `SetLastError(WIN32_ERROR(0))`
 
-The final statement of `prepare_stdio()`'s initialization closure calls `SetLastError(WIN32_ERROR(0))`. This clears any error code that might have been left behind by `AttachConsole` or `CreateFileW`. Without it, a subsequent Win32 call in another module — notably `instance.rs`, which reads `GetLastError()` immediately after `CreateMutexW` — could interpret a stale error as its own failure. Clearing it unconditionally is safe here because the caller did not request an error-indicating return value for this call.
+The final statement of [`prepare_stdio()`](#preparestdio--idempotent-stdio-preparation)'s initialization closure calls `SetLastError(WIN32_ERROR(0))`. This clears any error code that might have been left behind by `AttachConsole` or `CreateFileW`. Without it, a subsequent Win32 call in another module — notably `instance.rs`, which reads `GetLastError()` immediately after `CreateMutexW` — could interpret a stale error as its own failure. Clearing it unconditionally is safe here because the caller did not request an error-indicating return value for this call.
+
+The same discipline is applied inside [`flush_input()`](#flush_input--clearing-the-console-input-buffer): after `FlushConsoleInputBuffer`, any failure code is zeroed so later calls in other modules do not see stale state.
 
 **Section sources**
-- [crates/win/src/console.rs:145-148](file://crates/win/src/console.rs#L145-L148)
-- [crates/win/src/instance.rs:46-70](file://crates/win/src/instance.rs#L46-L70)
+- [crates/win/src/console.rs:136-142](file://crates/win/src/console.rs#L136-L142)
+- [crates/win/src/console.rs:189-194](file://crates/win/src/console.rs#L189-L194)
+
+### The console window is not the terminal window
+
+`console.rs` answers a single question: does this process have usable standard handles? It derives the answer from `GetConsoleWindow()` and `AttachConsole`, and for a console reached through ConPTY those calls describe the *console object*, not the window a person sees on screen. Measurements on the development machine (2026-12-06, `.sandbox/restart-stand.log`) show `GetConsoleWindow()` returning the invisible helper window `PseudoConsoleWindow` owned by `cmd.exe`, while the top-level window belongs to the terminal host — `windowsterminal.exe` with class `CASCADIA_HOSTING_WINDOW_CLASS`, or legacy `conhost.exe` with `ConsoleWindowClass`.
+
+That gap is why the shipped code never claims to know the visible window. The tray works around it instead: `open_settings` launches the settings process and immediately grants it the foreground right through `allow_foreground(pid)` (`window.rs:157-161`), because Windows lets only a process that holds that right put its window on top — otherwise the person sees a click and nothing else. On a repeated menu item the already-running window is raised by its exact title: `raise_by_title(SETTINGS_TITLE)` (`window.rs:136-149`) goes through `FindWindowW`, then `SW_RESTORE` and `SetForegroundWindow`. The same owner/pid mismatch shows up inside the settings window itself, where the webview content lives in a child window owned by `msedgewebview2.exe`; `foreground_within(hwnd)` (`window.rs:173-183`) resolves the foreground window up to its top level so activation there still counts as "our window is in front".
+
+A title-marker bridge (`#QEXSW<token>#` stamped into the console title and matched with `EnumWindows`) was written for the console recorder, but it lives on the `feat/hotkey-recording-polish` branch only — no such module exists in this tree, and the settings window does not need it.
+
+**Section sources**
+- [crates/win/src/window.rs:126-185](file://crates/win/src/window.rs#L126-L185)
+- [crates/win/src/console.rs:90-155](file://crates/win/src/console.rs#L90-L155)
+- [crates/app/src/tray.rs:451-530](file://crates/app/src/tray.rs#L451-L530)
 
 ## Dependency Analysis
 
@@ -336,7 +397,7 @@ graph LR
     Console["console.rs"]
     Win32Foundation["Win32::Foundation<br/>HANDLE, WIN32_ERROR"]
     FileSystem["Win32::Storage::FileSystem<br/>CreateFileW, GetFileType,<br/>OPEN_EXISTING, SHARE_*"]
-    ConsoleApi["Win32::System::Console<br/>AttachConsole, GetStdHandle,<br/>GetConsoleWindow, SetStdHandle"]
+    ConsoleApi["Win32::System::Console<br/>AttachConsole, GetStdHandle,<br/>GetConsoleWindow, SetStdHandle,<br/>FlushConsoleInputBuffer"]
     Core["windows::core::PCWSTR"]
     StdLib["std::sync::OnceLock", "str::encode_utf16"]
 
@@ -356,23 +417,24 @@ External consumers:
 | --- | --- | --- |
 | `crates/app/src/main.rs` | `switch_win::console::prepare_stdio()` | Called as the very first statement in `main`, guarded by `#[cfg(windows)]`. |
 | `crates/app/src/main.rs` | `switch_win::console::probe()` | Called conditionally when `--stdio-probe` is detected. |
+| `crates/app/src/main.rs` | `switch_win::console::flush_input()` | Called on the record-mode return path, guarded by `#[cfg(windows)]`, just before returning the recorder outcome. |
 | `crates/win/src/lib.rs` | `mod console;` | Declares the module; no additional re-export beyond `pub mod console`. |
 
-Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")]` at the top of its translation unit, marking the entire binary as a GUI process. This is what makes `prepare_stdio()` necessary in the first place.
+Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")]` at the top of its translation unit, marking the entire binary as a GUI process. This is what makes [`prepare_stdio()`](#preparestdio--idempotent-stdio-preparation) necessary in the first place.
 
 **Section sources**
 - [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/app/src/main.rs:95-120](file://crates/app/src/main.rs#L95-L120)
+- [crates/app/src/main.rs:132-144](file://crates/app/src/main.rs#L132-L144)
+- [crates/app/src/main.rs:587-596](file://crates/app/src/main.rs#L587-L596)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 ## Performance Considerations
 
-- `prepare_stdio()` is O(1) in practice: at most three `GetStdHandle`/`GetFileType` calls plus up to three `CreateFileW` and three `SetStdHandle` calls, all synchronous and extremely fast. It runs exactly once thanks to `OnceLock`.
-- No heap allocations occur beyond the temporary UTF-16 vectors constructed per device open attempt, and those are freed immediately.
-- `PROBE()` allocates a formatted `String` once per invocation; this is only exercised explicitly via `--stdio-probe`, so cost is negligible.
+- [`prepare_stdio()`](#preparestdio--idempotent-stdio-preparation) is O(1) in practice: at most three `GetStdHandle`/`GetFileType` calls plus up to three `CreateFileW` and three `SetStdHandle` calls, all synchronous and extremely fast. It runs exactly once thanks to `OnceLock`.
+- [`flush_input()`](#flush_input--clearing-the-console-input-buffer) performs at most one `GetStdHandle`, one `GetFileType`, and one `FlushConsoleInputBuffer` call, then zeroes the last error. It is skipped entirely when the input handle is invalid or not a console, so the common GUI-double-click path is effectively a couple of integer comparisons.
+- No heap allocations occur beyond the temporary UTF-16 vectors constructed per device open attempt in `open_device`, and those are freed immediately.
+- `probe()` allocates a formatted `String` once per invocation; this is only exercised explicitly via `--stdio-probe`, so cost is negligible.
 - Because `SetStdHandle` succeeds atomically and the whole init is serialized by `OnceLock`, there are no race windows where one thread sees partially prepared streams.
-
-[No sources needed since this section provides general guidance derived from the analysis above]
 
 ## Troubleshooting Guide
 
@@ -386,7 +448,7 @@ Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")
 
 **Section sources**
 - [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/app/src/main.rs:95-105](file://crates/app/src/main.rs#L95-L105)
+- [crates/app/src/main.rs:132-144](file://crates/app/src/main.rs#L132-L144)
 
 ### Symptom: output disappears when `--print-config` is invoked from `cmd`
 
@@ -397,8 +459,8 @@ Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")
 **Resolution.** Confirm that `prepare_stdio()` runs as the very first thing in `main`, before argument parsing and before any `println!`. Note that `--print-config` and `--print-log` branches in `main` execute *after* `prepare_stdio()`, so they are protected. Verify `switch.bat` does not wrap the executable in a way that isolates it from its console (the current script uses plain `%EXE%` invocation, which is correct).
 
 **Section sources**
-- [crates/app/src/main.rs:95-120](file://crates/app/src/main.rs#L95-L120)
-- [crates/win/src/console.rs:67-92](file://crates/win/src/console.rs#L67-L92)
+- [crates/app/src/main.rs:132-144](file://crates/app/src/main.rs#L132-L144)
+- [crates/win/src/console.rs:76-95](file://crates/win/src/console.rs#L76-L95)
 
 ### Symptom: tests break because stdio was replaced with `NUL`
 
@@ -409,7 +471,7 @@ Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")
 **Resolution.** The module's design already guards against this: `redirected()` detects pipes and leaves them untouched. The dedicated unit test `prepare_stdio_leaves_test_harness_pipes_alone` asserts exactly this contract — it calls `prepare_stdio()` twice, retrieves `STD_OUTPUT_HANDLE`, verifies it is still valid, and asserts it is *not* substituted for a special device. If tests still break, confirm this assertion passes and that `prepare_stdio()` is not being called from elsewhere in a test fixture that lacks proper isolation.
 
 **Section sources**
-- [crates/win/src/console.rs:189-187](file://crates/win/src/console.rs#L189-L187)
+- [crates/win/src/console.rs:201-210](file://crates/win/src/console.rs#L201-L210)
 
 ### Symptom: `instance.rs` reports a spurious failure after `prepare_stdio()`
 
@@ -418,19 +480,32 @@ Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")
 **Resolution.** The module now calls `SetLastError(WIN32_ERROR(0))` at the end of initialization specifically to prevent this. If a new Win32 call is added inside the closure, ensure it happens before the `SetLastError` zeroing, or re-zero afterwards. `instance.rs` reads `GetLastError()` right after `CreateMutexW`, so it expects a clean slate.
 
 **Section sources**
-- [crates/win/src/console.rs:145-148](file://crates/win/src/console.rs#L145-L148)
-- [crates/win/src/instance.rs:46-70](file://crates/win/src/instance.rs#L46-L70)
+- [crates/win/src/console.rs:136-142](file://crates/win/src/console.rs#L136-L142)
+- [crates/win/src/instance.rs:43-60](file://crates/win/src/instance.rs#L43-L60)
+
+### Symptom: recorder ends before the user sees the `применено` / `отменено` result line
+
+**Cause.** The interactive recorder opens its console window on top of the running process and grabs focus. Every key pressed while the window is focused is written to the low-level hook **and** to the console stdin buffer. After the recorder returns, the blocking `pause` at the end of the command line consumes those buffered keys instantly, so the final status line appears and vanishes before anyone can read it.
+
+**Diagnosis.** Observe the recorder sequence: the confirmation prompt flashes, then the window closes, and the terminal returns without ever displaying the `применено` or `отменено, файл не изменённый` message. Running the same command outside of `switch.bat` (e.g. `cargo run -- --set-hotkey`) exhibits the same symptom because the input buffer comes from the same underlying console.
+
+**Resolution.** The fix is [`flush_input()`](#flush_input--clearing-the-console-input-buffer), inserted immediately before the record branch returns in `main`. It fetches the stdin handle with `GetStdHandle(STD_INPUT_HANDLE)`, rejects invalid/null handles and any non-`FILE_TYPE_CHAR` target (notably the `NUL` surrogate created when no real console exists), and calls `FlushConsoleInputBuffer`. With the buffer cleared, `pause` genuinely blocks for the user's next keypress and the result line stays visible long enough to read. If it still fails, check that the handler path is reached (it is guarded by `#[cfg(windows)]`) and that the input handle type is indeed `FILE_TYPE_CHAR` — a non-console handle causes an early return by design, which is acceptable because in that case the messages have already been printed.
+
+**Section sources**
+- [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
+- [crates/app/src/main.rs:587-596](file://crates/app/src/main.rs#L587-L596)
 
 ## Conclusion
 
-`crates/win/src/console.rs` is a small, tightly-scoped module that resolves a genuinely tricky interaction between three separate concerns:
+`crates/win/src/console.rs` is a small, tightly-scoped module that resolves a genuinely tricky interaction between several separate concerns:
 
 1. The `windows_subsystem = "windows"` attribute on `switch.exe`, which removes the console entirely on double-click.
 2. The expectation from `switch.bat` and users that prompts and diagnostics remain visible in the `cmd` window that launched the program.
 3. External capture tools (batch `for /f`, PowerShell `-Redirect`, `cargo test`) that expect unmodified pipe/file handles and will break if they are swapped for console devices.
+4. The interactive recorder's focus-stealing behavior, which leaks keystrokes into the console stdin buffer and makes the final confirmation line disappear before it can be read.
 
-It achieves all three through four explicit mechanisms: an early-exit fast path for already-console processes, an `ATTACH_PARENT_PROCESS` attempt, a redirect-aware per-stream replacement loop, and a recorded `(attached, replaced)` memo that carries semantic context beyond what handle type inspection can reveal. The side effect of clearing the Win32 last-error code is a deliberate integration boundary that prevents `instance.rs` from misreading stale failures. The `--stdio-probe` diagnostic surface, together with the harness-preservation unit test, provides operational visibility without changing production behaviour.
+It achieves all of these through four explicit mechanisms: an early-exit fast path for already-console processes, an `ATTACH_PARENT_PROCESS` attempt, a redirect-aware per-stream replacement loop, a recorded `(attached, replaced)` memo that carries semantic context beyond what handle type inspection can reveal, and an optional buffer-clearing call that neutralizes leaked keystrokes after recording. The side effect of clearing the Win32 last-error code is a deliberate integration boundary that prevents `instance.rs` from misreading stale failures. The `--stdio-probe` diagnostic surface, together with the harness-preservation unit test, provides operational visibility without changing production behaviour.
 
-For maintainers extending the module, the recommended approach is to preserve the ordering invariant — console device first, `NUL` second, always honor `redirected()` output first — and to record any new semantic outcome in the `PREPARED` tuple if it affects downstream diagnostics.
+For maintainers extending the module, the recommended approach is to preserve the ordering invariant — console device first, `NUL` second, always honor `redirected()` output first — and to record any new semantic outcome in the `PREPARED` tuple if it affects downstream diagnostics. New Win32 cleanup steps should follow the existing pattern of resetting `SetLastError` afterwards so that unrelated modules continue to see a clean error state.
 
 [No sources needed since this section summarizes without analyzing specific files]

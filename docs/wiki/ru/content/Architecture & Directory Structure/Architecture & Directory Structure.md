@@ -1,7 +1,7 @@
 # Архитектура и структура каталогов
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [Cargo.toml](file://Cargo.toml)
 - [crates/core/Cargo.toml](file://crates/core/Cargo.toml)
 - [crates/win/Cargo.toml](file://crates/win/Cargo.toml)
@@ -27,7 +27,7 @@
 - [crates/win/src/window.rs](file://crates/win/src/window.rs)
 - [crates/win/src/ipc.rs](file://crates/win/src/ipc.rs)
 - [crates/app/src/main.rs](file://crates/app/src/main.rs)
-- [crates/app/src/record.rs](file://crates/app/src/record.rs)
+- [crates/core/src/record.rs](file://crates/core/src/record.rs)
 - [crates/stub/src/main.rs](file://crates/stub/src/main.rs)
 </cite>
 
@@ -44,17 +44,17 @@
 10. [Приложения](#приложения)
 
 ## Введение
-В документе описаны архитектура и структура каталогов workspace QEX Switch — утилиты перекодировки раскладки клавиатуры. Она перехватывает комбинации клавиш и либо переписывает текст в буфере обмена, либо запускает внешний вспомогательный процесс. Workspace намеренно разбит на четыре крейта с разделением по платформам: `switch-core` хранит не зависящий от платформы движок; `switch-win` отвечает за интеграцию с железом на Windows; `switch-app` собирает пользовательский бинарник `switch.exe`; `switch-stub` даёт `stub.exe` — проверочную программу, которая читает переменные окружения `QEX_*`, установленные приложением при срабатывании действия.
+В документе описаны архитектура и структура каталогов workspace QEX Switch — утилиты перекодировки раскладки клавиатуры. Она перехватывает комбинации клавиш и либо переписывает текст в буфере обмена, либо запускает внешний вспомогательный процесс. Workspace объявляет пять крейтов с разделением по платформам: `switch-core` хранит не зависящий от платформы движок; `switch-win` отвечает за интеграцию с железом на Windows; `switch-app` собирает пользовательский бинарник `switch.exe`; `switch-stub` даёт `stub.exe` — проверочную программу, которая читает переменные окружения `QEX_*`, установленные приложением при срабатывании действия; `switch-ui` собирает окно настройки на Tauri — `switch-ui.exe`. В `default-members` входят только первые четыре, поэтому обычный `cargo build` крейт Tauri не трогает.
 
 Вся конструкция держится на одной абстракции — `InputBackend`: это единственная точка интеграции с железом, поэтому вызовы Win32 спрятаны за трейтом. Бэкенд для другой ОС сводится к реализации того же трейта — логику ядра трогать не нужно.
 
 **Источники раздела**
-- [crates/core/src/lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
+- [crates/core/src/lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 - [crates/app/src/main.rs:1-40](file://crates/app/src/main.rs#L1-L40)
-- [crates/stub/src/main.rs:1-20](file://crates/stub/src/main.rs#L1-L20)
+- [crates/stub/src/main.rs:1-37](file://crates/stub/src/main.rs#L1-L37)
 
 ## Структура проекта
-В корне репозитория объявлен Cargo workspace с четырьмя крейтами-участниками. Общие метаданные пакета (`version`, `edition`) и версии зависимостей живут в корневом манифесте; каждый крейт перечисляет только то, чем действительно пользуется.
+В корне репозитория объявлен Cargo workspace с пятью крейтами-участниками; четыре из них перечислены в `default-members` (окно на Tauri `switch-ui` собирается отдельно). Общие метаданные пакета (`version`, `edition`) и версии зависимостей живут в корневом манифесте; каждый крейт перечисляет только то, чем действительно пользуется.
 
 ```mermaid
 graph TB
@@ -73,6 +73,7 @@ graph TB
 
     subgraph "Пользовательское приложение"
         App["switch-app (switch.exe)<br/>CLI / рекордер / трей"]
+        Ui["switch-ui (switch-ui.exe)<br/>окно настройки на Tauri"]
     end
 
     subgraph "Проверочная заглушка"
@@ -87,29 +88,32 @@ graph TB
     Win --> Core
     App --> Core
     App --> Win
-    Core -.->|используется stub во время работы| App
     App -->|"запускает"| Stub
+    Ui --> Core
+    Ui --> Win
+    Stub --> Core
 ```
 
 **Источники схемы**
-- [Cargo.toml:1-42](file://Cargo.toml#L1-L42)
+- [Cargo.toml:5-44](file://Cargo.toml#L5-L44)
 - [crates/core/Cargo.toml:1-10](file://crates/core/Cargo.toml#L1-L10)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
-- [crates/app/Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
-- [crates/stub/Cargo.toml:1-14](file://crates/stub/Cargo.toml#L1-L14)
+- [crates/app/Cargo.toml:1-25](file://crates/app/Cargo.toml#L1-L25)
+- [crates/stub/Cargo.toml:1-18](file://crates/stub/Cargo.toml#L1-L18)
 
 Что важно в такой компоновке:
 - `switch-core` не зависит от `windows`, поэтому его легко тестировать и переносить.
 - `switch-win` зависит и от `switch-core`, и от крейта `windows`.
 - `switch-app` зависит от `switch-core` и условно — от `switch-win` через `[target.'cfg(windows)'.dependencies]`.
-- `switch-stub` зависит только от `switch-core`.
+- `switch-stub` зависит от `switch-core` (метка времени журнала) и под `cfg(windows)` — от `windows` ради `MessageBoxW`.
+- `switch-ui` зависит от `switch-core`, `serde` и `tauri`, а под `cfg(windows)` ещё и от `switch-win`; в `default-members` он не входит.
 
 **Источники раздела**
-- [Cargo.toml:1-42](file://Cargo.toml#L1-L42)
+- [Cargo.toml:5-44](file://Cargo.toml#L5-L44)
 - [crates/core/Cargo.toml:1-10](file://crates/core/Cargo.toml#L1-L10)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
-- [crates/app/Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
-- [crates/stub/Cargo.toml:1-14](file://crates/stub/Cargo.toml#L1-L14)
+- [crates/app/Cargo.toml:1-25](file://crates/app/Cargo.toml#L1-L25)
+- [crates/stub/Cargo.toml:1-18](file://crates/stub/Cargo.toml#L1-L18)
 
 ## Основные компоненты
 `switch-core` открывает публичную поверхность движка через `lib.rs`, который реэкспортирует `Config`, `Engine`, `Fire`, `Outcome`, `Rule`, `RuleKind`, `Spec`, `PhysicalKey`, `Side`, `KeyId`, `SpecError` и типы бэкенда ввода (`InputBackend`, `BackendError`, `Control`, `EventHandler`, `KeyEvent`). У каждого модуля одна ответственность:
@@ -124,26 +128,26 @@ graph TB
 - `clipboard` — договорённость приложения и бэкенда о резервной копии, снимке, чтении и ожидании, плюс оркестрация `recode_selection`.
 
 **Источники раздела**
-- [crates/core/src/lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
+- [crates/core/src/lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [crates/core/src/engine.rs:1-60](file://crates/core/src/engine.rs#L1-L60)
+- [crates/core/src/engine.rs:8-137](file://crates/core/src/engine.rs#L8-L137)
 - [crates/core/src/action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
-- [crates/core/src/config.rs:1-40](file://crates/core/src/config.rs#L1-L40)
-- [crates/core/src/recode.rs:1-20](file://crates/core/src/recode.rs#L1-L20)
+- [crates/core/src/config.rs:171-295](file://crates/core/src/config.rs#L171-L295)
+- [crates/core/src/recode.rs:26-90](file://crates/core/src/recode.rs#L26-L90)
 - [crates/core/src/journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
-- [crates/core/src/clipboard.rs:1-130](file://crates/core/src/clipboard.rs#L1-L130)
+- [crates/core/src/clipboard.rs:21-160](file://crates/core/src/clipboard.rs#L21-L160)
 
 ## Обзор архитектуры
-Во время работы приложение поднимает поток с циклом сообщений Windows, который ставит низкоуровневый хук клавиатуры. Входящие нажатия превращаются в `KeyEvent` и подаются в движок, а тот отдаёт `Outcome{fires, consume}`. Потреблённое событие не доходит до приложений; срабатывание запускает действие или перекодировку буфера обмена.
+Во время работы приложение поднимает поток с циклом сообщений Windows, который ставит низкоуровневый хук клавиатуры. Входящие нажатия превращаются в `KeyEvent` и подаются в движок, а тот отдаёт `Outcome{fires, consume, caps}`. Потреблённое событие не доходит до приложений; срабатывание запускает действие или перекодировку буфера обмена. Одинарная комбинация решается на отпускании всего набора, поэтому задним числом она ничего не прячет; `consume` — у двойного правила и тапа Caps.
 
 ```mermaid
 graph TB
     subgraph "Ядро (switch-core)"
         Engine["Engine::on_key()"]
         Rules["rules + armed[] + held[]"]
-        Outcome["Outcome{fires, consume}"]
+        Outcome["Outcome{fires, consume, caps}"]
         Recode["recode()"]
-        Action["Action.resolve + run()"]
+        Action["action::resolve + run()"]
         Journal["Journal"]
         Clipboard["Протокол Clipboard"]
     end
@@ -154,7 +158,7 @@ graph TB
         Inject["SendInput"]
         ClipboardWin["COM-буфер обмена Win32"]
         Instance["Именной мьютекс (один экземпляр)"]
-        IPC["PostThreadMessageW reload/takeover"]
+        IPC["PostMessageW reload/takeover/pause/resume"]
         Focus["Фильтр фокуса (стоп-лист консолей)"]
     end
 
@@ -174,14 +178,14 @@ graph TB
 ```
 
 **Источники схемы**
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
-- [crates/core/src/engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
+- [crates/win/src/hook.rs:116-206](file://crates/win/src/hook.rs#L116-L206)
+- [crates/core/src/engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
 - [crates/core/src/action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
-- [crates/core/src/recode.rs:1-200](file://crates/core/src/recode.rs#L1-L200)
+- [crates/core/src/recode.rs:91-197](file://crates/core/src/recode.rs#L91-L197)
 - [crates/core/src/journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
-- [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
-- [crates/win/src/ipc.rs:1-60](file://crates/win/src/ipc.rs#L1-L60)
-- [crates/win/src/focus.rs:1-80](file://crates/win/src/focus.rs#L1-L80)
+- [crates/win/src/instance.rs:12-60](file://crates/win/src/instance.rs#L12-L60)
+- [crates/win/src/ipc.rs:45-105](file://crates/win/src/ipc.rs#L45-L105)
+- [crates/win/src/focus.rs:22-95](file://crates/win/src/focus.rs#L22-L95)
 
 ## Подробный разбор компонентов
 
@@ -221,7 +225,7 @@ classDiagram
         +listen()
     }
 
-    class ErrorHandler {
+    class EventHandler {
         <<dyn FnMut(KeyEvent) -> Control>>
     }
 
@@ -234,15 +238,15 @@ classDiagram
 
 **Источники схемы**
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [crates/win/src/lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
+- [crates/win/src/hook.rs:49-68](file://crates/win/src/hook.rs#L49-L68)
 
 **Источники раздела**
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
+- [crates/win/src/lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 
 ### Сопоставление правил в Engine
-`Engine` владеет `rules`, `armed`, `episode`, `held`, `ignore_injected`, `last_event_ms` и переключателем `enabled`. Каждый вызов `on_key` выполняет: отсев инъекций, сброс по длинному перерыву (порог 3 с), проверку включённости, обработку отпускания (одиночные правила срабатывают, когда зажатых клавиш не осталось вовсе), подавление автоповтора, обновление серий одиночных правил, чистку состояния armed по другим клавишам и оценку завершения двойных правил. Двойные хоткеи используют отметки времени `Armed` и `window_ms`; потребление правила ставит `consume` и помечает зажатую клавишу, чтобы её отпускание тоже осталось скрытым, — это работает только у двойного правила.
+`Engine` владеет `rules`, `armed`, `episode`, `held`, `ignore_injected`, `last_event_ms`, двумя независимыми выключателями `enabled` и `muted` и полями Caps — `caps_hold_ms` и `caps_press`. Каждый вызов `on_key` выполняет: отсев инъекций, сброс по длинному перерыву (порог 3 с), гейт enabled/muted, обработку отпускания, подавление автоповтора, чистку состояния armed, когда в серию вмешалась посторонняя клавиша, и оценку завершения правил. Одинарное правило срабатывает на отпускании всей комбинации и ничего не прячет; двойные хоткеи используют отметки времени `Armed` и `window_ms`, и только они — вместе с тапом Caps — ставят `consume` и помечают зажатую клавишу `hidden`, чтобы её отпускание тоже пропало.
 
 ```mermaid
 flowchart TD
@@ -255,14 +259,13 @@ flowchart TD
     LastMs --> Enabled
     Enabled -->|Нет| ReturnEmpty2["reset(), return Outcome::default()"]
     Enabled -->|Да| IsRelease{"!ev.down?"}
-    IsRelease -->|Да| ReleaseHandled["скрытые отпускания потребляющих клавиш?<br/>одиночные правила срабатывают при пустом held"]
+    IsRelease -->|Да| ReleaseHandled["скрытые отпускания потребляющих клавиш?"]
     IsRelease -->|Нет| AutoRepeat{"клавиша уже зажата?"}
     AutoRepeat -->|Да| ReturnConsume["вернуть только outcome.consume"]
     AutoRepeat -->|Нет| PushHeld["held.push(key)"]
-    PushHeld --> UpdateEpisode["обновить серии одиночных правил:<br/>чужая клавиша — дисквалификация,<br/>группа собрана — complete"]
-    UpdateEpisode --> PruneArmed["чистка armed по другим клавишам"]
-    PruneArmed --> EvaluateRules["оценка каждого двойного rule.spec.completes"]
-    EvaluateRules --> Decide{"валидное двойное срабатывание?"}
+    PushHeld --> PruneArmed["чистка armed по другим клавишам"]
+    PruneArmed --> EvaluateRules["оценка каждого rule.spec.completes"]
+    EvaluateRules --> Decide{"press_count == 1 или валидное двойное?"}
     Decide -->|Да| MarkConsume{"rule.consume?"}
     Decide -->|Нет| NextRule["следующее правило"]
     MarkConsume --> SetHidden["held.hidden = true"]
@@ -273,27 +276,30 @@ flowchart TD
 ```
 
 **Источники схемы**
-- [crates/core/src/engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
+- [crates/core/src/engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
 
 **Источники раздела**
-- [crates/core/src/engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
+- [crates/core/src/engine.rs:165-466](file://crates/core/src/engine.rs#L165-L466)
 
 ### Разбор спецификации хоткея
 `hotkey` задаёт `Side`, `NamedKey`, `KeyId`, `PhysicalKey`, а также `Spec` и `SpecError`. Имена клавиш нормализуются без учёта регистра, поддерживаются алиасы вроде `win/windows/super/meta/cmd`, `ctrl/control`, `alt/option`, `backspace/bs`, цифры дополнительного блока с префиксом `num`, `f1..f24` и именованные клавиши `space`, `enter`, `tab`, `escape`, знаки препинания. `known_names()` описывает весь словарь, который используют приглашения CLI и тесты.
 
 **Источники раздела**
-- [crates/core/src/hotkey.rs:1-200](file://crates/core/src/hotkey.rs#L1-L200)
+- [crates/core/src/hotkey.rs:6-199](file://crates/core/src/hotkey.rs#L6-L199)
+- [crates/core/src/hotkey.rs:286-430](file://crates/core/src/hotkey.rs#L286-L430)
 
 ### Таблицы перекодировки для буфера обмена
 `recode` сопоставляет коды виртуальных клавиш (`Virtual-Key`) парам символов латиницы и кириллицы в статических массивах: `LETTERS` (0x41..=0x5A), `DIGITS` (0x30..=0x39) и пунктуация `OEM`. Таблица поиска строится лениво один раз через `OnceLock` и поддерживает замену в обе стороны, кроме неоднозначных пар, которые отдаёт `skipped()`. Тесты закрепляют оба направления и описанные неоднозначности.
 
+Кроме посимвольного `recode` модуль даёт `recode_smart` — умную замену для смешанного текста. Если в строке есть и кириллица, и латиница, направление выбирается один раз на весь вызов: чинятся только латинские куски (человек бил по русским клавишам с английской раскладкой), а уже правильные кириллические слова не трогаются. При одном алфавите в тексте результат совпадает с `recode`. Этот режим включает галочка трея `smart_replace`, и работает она только когда выделения нет: вместе с ней конвейер сам расширяет набор аккордом правых `RCtrl+RShift+←` — не больше `MAX_EXPAND = 10` тапов и только пока в набранном нет границы слова, а заход за перевод строки отдаётся как `Outcome::CrossedLine`, и тогда не трогается ничего. Выделение, которое человек сделал сам, переписывается целиком обычным `recode` и при включённой галочке: на «ффф aaa» это даёт «aaa ффф».
+
 Известное ограничение: строки — это кортежи `(vk, en0, en1, ru0, ru1)`, а не структуры. Записи короткие, но смысл полей зависит от позиции и зафиксирован только в комментариях.
 
 **Источники раздела**
-- [crates/core/src/recode.rs:1-200](file://crates/core/src/recode.rs#L1-L200)
+- [crates/core/src/recode.rs:26-197](file://crates/core/src/recode.rs#L26-L197)
 
 ### Определение и запуск действия
-`Action.resolve` принимает абсолютный путь либо относительный, который сначала разрешается относительно каталога конфига, затем каталога исполняемого файла, и в конце — по `PATH`; если точного имени нет, добавляется `.exe`. `describe` сериализует контекст срабатывания в `QEX_RULE`, `QEX_SPEC`, `QEX_KEYS`, `QEX_AT_MS`. `run` запускает дочерний процесс с этими переменными окружения, передаёт текущий каталог, дополнительные переменные из конфига и обнуляет stdio; в Windows добавляется `CREATE_NO_WINDOW`, поэтому окна потомка не видны.
+`action::resolve` принимает абсолютный путь либо относительный, который сначала разрешается относительно каталога конфига, затем каталога исполняемого файла, и в конце — по `PATH`; если точного имени нет, добавляется `.exe`. `describe` сериализует контекст срабатывания в `QEX_RULE`, `QEX_SPEC`, `QEX_KEYS`, `QEX_AT_MS`. `run` запускает дочерний процесс с этими переменными окружения, передаёт текущий каталог, дополнительные переменные из конфига и обнуляет stdio; в Windows добавляется `CREATE_NO_WINDOW`, поэтому окна потомка не видны.
 
 **Источники раздела**
 - [crates/core/src/action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
@@ -302,14 +308,14 @@ flowchart TD
 `config` ищет `config.json` по порядку: явный путь → рядом с бинарником → `./config.json`; если файла нет, создаётся конфигурация по умолчанию. `LoadedConfig` хранит путь, родительский каталог, разобранную конфигурацию, флаг `created` и предупреждения. Значения по умолчанию фиксируют `hotkey = "ctrl+shift"`, `double_hotkey = "shift"`, `double_press_window_ms = 350`, `consume_hotkey = true`, `ignore_injected = true` и действие по умолчанию `stub.exe --log stub.log`.
 
 **Источники раздела**
-- [crates/core/src/config.rs:1-40](file://crates/core/src/config.rs#L1-L40)
-- [crates/core/src/config.rs:140-220](file://crates/core/src/config.rs#L140-L220)
+- [crates/core/src/config.rs:41-125](file://crates/core/src/config.rs#L41-L125)
+- [crates/core/src/config.rs:155-277](file://crates/core/src/config.rs#L155-L277)
 
 ### Ведение журнала
-`Journal` открывает настроенный путь журнала в режиме дополнения (создавая файл), ставит в начало строки `stamp()` в локальном формате `%Y-%m-%d %H:%M:%S%.3f`, пишет атомарно под `Mutex<Option<File>>` и при желании дублирует строки в stderr. Так оператор получает неизменяемую запись с меткой времени на каждое действие, а при разработке остаются видны диагностические сообщения.
+`Journal` открывает настроенный путь журнала в режиме дополнения (создавая файл), ставит в начало строки `stamp()` в локальном формате `%Y-%m-%d %H:%M:%S%.3f` и два пробела, пишет под одним `Mutex<Sink>`, у которого поле `file` — это `Option<File>`, и при желании дублирует строки в stderr. После `log_max_bytes` (по умолчанию 1 МиБ) файл перекатывается в `<name>.1`, а всё, что было в этой копии, теряется — кольцо из одного перекатывания, а не архив; `log_max_bytes = 0` снимает потолок, пустой `log_file` значит «только консоль». Неоткрываемый журнал не фатален: журнал продолжает работать и сообщает `file_failed()`. Запись потому с метками времени, но ограниченная.
 
 **Источники раздела**
-- [crates/core/src/journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
+- [crates/core/src/journal.rs:21-142](file://crates/core/src/journal.rs#L21-L142)
 
 ### Бэкенд Windows: поток хука и цикл сообщений
 `hook.rs` реализует `InputBackend` через `WH_KEYBOARD_LL`. Свободная функция `hook_proc` превращает поля `KBDLLHOOKSTRUCT` в `KeyEvent` (флаг `LLKHF_INJECTED` попадает в `event.injected`), вызывает обработчик из статической `HANDLER` под `Mutex` и при пропуске возвращает `CallNextHookEx`. `pump_messages` регистрирует хук, сохраняет id потока-владельца в `HOOK_THREAD` и крутит цикл `GetMessageW`, который выходит по `WM_QUIT`; `quit()` отправляет `WM_QUIT` в другой поток.
@@ -317,81 +323,87 @@ flowchart TD
 Так как обработчик живёт в статической переменной, хук и цикл сообщений фактически одиночны на процесс, а межпоточная пробудка избегает взаимных блокировок, когда запись нужно прекратить досрочно.
 
 **Источники раздела**
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [crates/win/src/hook.rs:116-206](file://crates/win/src/hook.rs#L116-L206)
 
 ### Бэкенд Windows: инъекция, виртуальные клавиши, фокус и владелец окна
 - `inject.rs` вызывает `SendInput` через `vk::encode`, ждёт физического отпускания клавиш по `GetAsyncKeyState` перед синтетическим `Ctrl+C` и даёт `force_release`, чтобы снять залипшие модификаторы.
 - `vk.rs` разбирает входящие виртуальные клавиши в `PhysicalKey` (в том числе определяет левую или правую сторону модификатора) и кодирует их обратно для инъекции, различая расширенные клавиши (правые модификаторы и блок навигации).
 - `focus.rs` хранит стоп-списки классов консолей (`CASCADIA_HOSTING_WINDOW_CLASS`, `PseudoConsoleWindow`, `ConsoleWindowClass`) и терминальных процессов; `blocked_reason` не даёт перекодировать текст в терминалах, где `Ctrl+C` завершил бы процесс.
 - `window.rs` создаёт служебное окно (message-only), зарегистрированное один раз на процесс: оно становится владельцем для операций с буфером обмена и убирает гонку с пустым снимком.
-- `instance.rs` оставляет единственный слушатель через мьютекс экземпляра с именем `Local\QEX.Switch.listener`; второй запуск отказывает с описательной ошибкой.
+- `instance.rs` оставляет единственный слушатель через мьютекс экземпляра с именем `Local\QEX.Switch.listener`; если имя занято, новый запуск не отказывается от старта, а вытесняет работающую копию: `acquire_listener` в `main.rs` шлёт `ipc::Signal::Takeover`, до двух секунд ждёт освобождения мьютекса и лишь потом снимает старого владельца принудительно через `process::terminate`.
 
 **Источники раздела**
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [crates/win/src/vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
-- [crates/win/src/focus.rs:1-200](file://crates/win/src/focus.rs#L1-L200)
-- [crates/win/src/window.rs:1-115](file://crates/win/src/window.rs#L1-L115)
-- [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
+- [crates/win/src/focus.rs:22-149](file://crates/win/src/focus.rs#L22-L149)
+- [crates/win/src/window.rs:29-101](file://crates/win/src/window.rs#L29-L101)
+- [crates/win/src/instance.rs:12-60](file://crates/win/src/instance.rs#L12-L60)
 
 ### Бэкенд Windows: полный снимок буфера обмена
 `clipboard.rs` реализует договор о полном снимке, который нужен конвейеру: перечислить все форматы, отнести каждый к тексту/изображению/файлам/смешанному содержимому, прочитать текст, байт в байт скопировать всё, кроме неподдерживаемых дескрипторов объектов, и позже восстановить. Там же объяснено, почему часть форматов (`MSDEVLineSelect`, теги построчного копирования Visual Studio, `DataObject`, `Ole Private Data`) приходится пропускать — они чреваты порчей кучи, — и почему копии изображений и файлов сознательно сохраняются, хотя их данные могут потеряться.
 
 **Источники раздела**
-- [crates/win/src/clipboard.rs:1-200](file://crates/win/src/clipboard.rs#L1-L200)
+- [crates/win/src/clipboard.rs:46-198](file://crates/win/src/clipboard.rs#L46-L198)
 
-### IPC: перезагрузка и вытеснение через PostThreadMessageW
-`ipc.rs` реализует односторонние сигналы `Reload` и `Takeover` между разными копиями `switch.exe`. Сообщения различаются строками `RegisterWindowMessageW` — `QEX.Switch.reload` и `QEX.Switch.takeover`; получатель регистрирует класс `QEX.Switch.listener`, находит его через `FindWindowExW` и отправляет сигнал, кладя PID отправителя в `lParam`. Рабочий поток получателя крутит цикл `GetMessageW`; `shutdown()` завершает его, отправляя `WM_QUIT` через `PostThreadMessageW`. Такой путь выбран сознательно вместо `ReadDirectoryChangesW`: он сглаживает сохранения редактора и отделяет намеренную перезагрузку от случайной правки.
+### IPC: сигналы через PostMessageW — Reload, Takeover, Pause, Resume
+`ipc.rs` реализует односторонние сигналы `Reload`, `Takeover`, `Pause` и `Resume` между разными копиями `switch.exe`. Сообщения различаются строками `RegisterWindowMessageW` — `QEX.Switch.reload`, `QEX.Switch.takeover`, `QEX.Switch.pause` и `QEX.Switch.resume`; получатель регистрирует класс `QEX.Switch.listener`, находит его через `FindWindowExW` и доставляет сигнал через `PostMessageW`, кладя PID отправителя в `lParam`. Рабочий поток получателя крутит цикл `GetMessageW`; `shutdown()` завершает его, отправляя `WM_QUIT` через `PostThreadMessageW`. Такой путь выбран сознательно вместо `ReadDirectoryChangesW`: он сглаживает сохранения редактора и отделяет намеренную перезагрузку от случайной правки.
 
 **Источники раздела**
-- [crates/win/src/ipc.rs:1-200](file://crates/win/src/ipc.rs#L1-L200)
+- [crates/win/src/ipc.rs:49-193](file://crates/win/src/ipc.rs#L49-L193)
+- [crates/win/src/ipc.rs:333-375](file://crates/win/src/ipc.rs#L333-L375)
 
 ### Приложение пользователя: CLI, рекордер и трей
-`main.rs` разбирает аргументы `--config`, `--send`, `--selftest`, `--set-hotkey`, `--set-double-hotkey`, `--spy`, `--spy-keys`, `--signal reload|takeover`, `--count`, `--gap-ms`, `--hold-ms`, `--linger-ms`, `--settle-ms`, `--init`, `--print-config`, `--print-log` и `--stdio-probe`. В Windows он подготавливает stdio для GUI-подсистем, открывает `Journal`, собирает `Options`, а затем входит в `run`. Статический атомарный флаг `RESTART` вызывает самоперезапуск после `--signal reload`, чтобы записанный конфиг вступил в силу. `record.rs` реализует интерактивный рекордер комбинаций: отдельный поток слушателя присылает `KeyEvent` по каналу `mpsc`, рекордер ждёт через `recv_timeout`, следит за `held`, чтобы гасить повторы, трактует Backspace как откат, а Escape как отмену, и по завершении вызывает `stop_listen()`, чтобы разблокировать слушателя.
+`main.rs` разбирает аргументы `--config`, `--send`, `--selftest`, `--set-hotkey`, `--set-double-hotkey`, `--spy`, `--spy-keys`, `--signal reload|takeover`, `--count`, `--gap-ms`, `--hold-ms`, `--linger-ms`, `--settle-ms`, `--init`, `--print-config`, `--print-log` и `--stdio-probe`. В Windows он подготавливает stdio для GUI-подсистем, открывает `Journal`, собирает `Options`, а затем входит в `run`. Статический атомарный флаг `RESTART` вызывает самоперезапуск после `--signal reload`, чтобы записанный конфиг вступил в силу. `crates/core/src/record.rs` — уже не крейт приложения — реализует интерактивный рекордер комбинаций: отдельный поток слушателя присылает `KeyEvent` по каналу `mpsc`, рекордер ждёт через `recv_timeout`, следит за `held`, чтобы гасить повторы, трактует Backspace как откат, а Escape как отмену, и по завершении вызывает `stop_listen()`, чтобы разблокировать слушателя.
 
 Заметное ограничение: `main.rs` монолитен — разбор CLI, сборка опций и оркестрация конвейера лежат в одном большом файле вместо более дробных модулей.
 
 **Источники раздела**
-- [crates/app/src/main.rs:1-200](file://crates/app/src/main.rs#L1-L200)
-- [crates/app/src/record.rs:1-200](file://crrates/app/src/record.rs#L1-L200)
+- [crates/app/src/main.rs:132-255](file://crates/app/src/main.rs#L132-L255)
+- [crates/app/src/main.rs:1682-1729](file://crates/app/src/main.rs#L1682-L1729)
+- [crates/core/src/record.rs:97-274](file://crates/core/src/record.rs#L97-L274)
 
 ### Проверочная заглушка
-`stub.exe` разбирает `--log`, `--popup`, `--note` и `--help`, печатает единую строку с `QEX_RULE`, `QEX_SPEC`, `QEX_KEYS`, `QEX_AT_MS` и текстом заметки, дописывает её в указанный файл журнала, а в Windows по желанию показывает `MessageBoxW`. Это самый маленький возможный потребитель договора о действиях: он доказывает, что сопоставление правил дошло до запуска процесса.
+`stub.exe` разбирает `--log`, `--popup`, `--note` и `--help`, печатает единую строку с `QEX_RULE`, `QEX_SPEC`, `QEX_KEYS` и текстом заметки (`QEX_AT_MS` приходит потомку, но не печатается), дописывает её в указанный файл журнала, а в Windows по желанию показывает `MessageBoxW`. Это самый маленький возможный потребитель договора о действиях: он доказывает, что сопоставление правил дошло до запуска процесса.
 
 **Источники раздела**
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
 
 ## Анализ зависимостей
-Граф зависимостей крейтов — строгая ациклическая цепочка: `core` не зависит ни от чего платформенного, `win` зависит от `core`, `app` зависит от обоих, `stub` зависит только от `core`.
+Граф зависимостей крейтов — строгая ациклическая цепочка: `core` не зависит ни от чего платформенного, `win` зависит от `core`, `app` зависит от обоих, `stub` зависит от `core`, а `ui` — от `core` и на Windows от `win`; это единственный крейт, тянущий Tauri, и потому его нет в `default-members`.
 
 ```mermaid
 graph LR
     Core["switch-core<br/>(без зависимостей от ОС)"] 
     Win["switch-win"] 
     App["switch-app (switch.exe)"] 
-    Stub["switch-stub (stub.exe)"] 
+    Stub["switch-stub (stub.exe)"]
+    Ui["switch-ui (switch-ui.exe)"] 
     WinCore["крейт windows"]
 
     App --> Core
     App --> Win
     Win --> Core
     Stub --> Core
+    Ui --> Core
+    Ui --> Win
     Win --> WinCore
 ```
 
 **Источники схемы**
 - [crates/core/Cargo.toml:1-10](file://crates/core/Cargo.toml#L1-L10)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
-- [crates/app/Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
-- [crates/stub/Cargo.toml:1-14](file://crates/stub/Cargo.toml#L1-L14)
-- [Cargo.toml:1-42](file://Cargo.toml#L1-L42)
+- [crates/app/Cargo.toml:1-25](file://crates/app/Cargo.toml#L1-L25)
+- [crates/stub/Cargo.toml:1-18](file://crates/stub/Cargo.toml#L1-L18)
+- [Cargo.toml:5-44](file://Cargo.toml#L5-L44)
+- [crates/ui/Cargo.toml:1-28](file://crates/ui/Cargo.toml#L1-L28)
 
 Межкрейтовые контракты держатся на трейтах:
 - `InputBackend` — единственная граница с ОС; `switch-win` даёт `WindowsBackend`.
 - `Hotkeys` и `Clipboard` — абстракции, от которых зависит приложение; `switch-win::clipboard` реализует `Clipboard`.
-- `Peek`, `Backup`, `BufferKind`, `RecodeSelectionOutcome` — протокол буфера обмена, который показывает `core::clipboard`.
+- `Peek`, `Backup`, `BufferKind`, `Outcome` (приложение импортирует его как `RecodeOutcome`) — протокол буфера обмена, который показывает `core::clipboard`.
 
 **Источники раздела**
-- [crates/core/src/clipboard.rs:1-130](file://crates/core/src/clipboard.rs#L1-L130)
+- [crates/core/src/clipboard.rs:50-160](file://crates/core/src/clipboard.rs#L50-L160)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 
 ## Вопросы производительности
@@ -406,39 +418,39 @@ graph LR
 ## Руководство по поиску неисправностей
 Частые симптомы и их источник в коде:
 
-- **Второй `switch.exe` молча проигнорирован**: `instance::acquire` завершается с `ERROR_ALREADY_EXISTS`; так задумано, иначе два слушателя спорили бы за хоткей. См. `crates/win/src/instance.rs`.
+- **Второй `switch.exe` вытесняет первого**: `instance::acquire` сообщает `ERROR_ALREADY_EXISTS`, после чего `acquire_listener` шлёт `Takeover`, ждёт шагами по 50 мс до двух секунд и лишь потом зовёт `process::terminate` — так задумано, чтобы собранная заново программа заменила висячую иконку со старыми правилами, а не два слушателя спорили за хоткей. См. `crates/win/src/instance.rs`.
 - **Хоткеи не срабатывают**: проверьте сбросы по истечении `STALE_GAP_MS` из-за перерывов длиннее 3 с (например, экран UAC); сверьте `ignore_injected` со своей нагрузкой; посмотрите ошибки `Journal::open`, идущие из `config::log_path`. См. `crates/core/src/engine.rs`.
 - **Перекодировка буфера прервана**: если снимок сообщает о потерянных данных (форматы изображений, файлов или дескрипторов объектов), возвращается `Outcome::NotRestorable`, и исходный буфер идеально не восстановить. См. `crates/win/src/clipboard.rs`.
 - **Мешает терминал**: `focus::blocked_reason` блокирует классы и процессы консоли; если в терминале перекодировки нет, посмотрите `CONSOLE_CLASSES` и `CONSOLE_PROCESSES`. См. `crates/win/src/focus.rs`.
-- **Перезагрузка не применяется**: убедитесь, что `--signal reload` доходит до работающего слушателя; проверьте, что класс сообщения `QEX.Switch.listener` существует и `PostThreadMessageW` до него достаёт. См. `crates/win/src/ipc.rs`.
-- **Заглушка не получает `QEX_*`**: убедитесь, что `action::describe` заполнил переменные окружения и что `Action.resolve` не сорвался на пустом или неразрешённом имени программы. См. `crates/core/src/action.rs`.
+- **Перезагрузка не применяется**: убедитесь, что `--signal reload` доходит до работающего слушателя; проверьте, что класс сообщения `QEX.Switch.listener` существует и `PostMessageW` до его окна достаёт. См. `crates/win/src/ipc.rs`.
+- **Заглушка не получает `QEX_*`**: убедитесь, что `action::describe` заполнил переменные окружения и что `action::resolve` не сорвался на пустом или неразрешённом имени программы. См. `crates/core/src/action.rs`.
 
 **Источники раздела**
-- [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
-- [crates/core/src/engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
-- [crates/win/src/clipboard.rs:1-200](file://crates/win/src/clipboard.rs#L1-L200)
-- [crates/win/src/focus.rs:1-200](file://crates/win/src/focus.rs#L1-L200)
-- [crates/win/src/ipc.rs:1-200](file://crates/win/src/ipc.rs#L1-L200)
+- [crates/win/src/instance.rs:43-62](file://crates/win/src/instance.rs#L43-L62)
+- [crates/core/src/engine.rs:268-286](file://crates/core/src/engine.rs#L268-L286)
+- [crates/win/src/clipboard.rs:134-198](file://crates/win/src/clipboard.rs#L134-L198)
+- [crates/win/src/focus.rs:34-88](file://crates/win/src/focus.rs#L34-L88)
+- [crates/win/src/ipc.rs:333-375](file://crates/win/src/ipc.rs#L333-L375)
 - [crates/core/src/action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
 
 ## Заключение
-QEX Switch разделяет платформенно-нейтральное поведение и системную обвязку за счёт чистого деления на ядро и бэкенд. `switch-core` владеет правилами, таблицами перекодировки, конфигом, журналом и запуском действий; `switch-win` прячет каждый вызов Win32 за трейтом `InputBackend` и смежными протоколами. Благодаря этому движок остаётся тестируемым на синтетических `KeyEvent`, а бэкенд для другой ОС — вопрос реализации трейта, а не правок логики движка. Мьютекс экземпляра, IPC через PostThreadMessageW, дополняемый журнал и включение Win32 через `#[cfg(windows)]` дают устойчивость в эксплуатации. Известные ограничения — позиционные кортежи в таблицах перекодировки и монолитный `main.rs` — это осознанные инженерные компромиссы, а не финальные проектные решения.
+QEX Switch разделяет платформенно-нейтральное поведение и системную обвязку за счёт чистого деления на ядро и бэкенд. `switch-core` владеет правилами, таблицами перекодировки, конфигом, журналом и запуском действий; `switch-win` прячет каждый вызов Win32 за трейтом `InputBackend` и смежными протоколами. Благодаря этому движок остаётся тестируемым на синтетических `KeyEvent`, а бэкенд для другой ОС — вопрос реализации трейта, а не правок логики движка. Мьютекс экземпляра с вытеснением, IPC через PostMessageW, дополняемый с перекатыванием журнал и включение Win32 через `#[cfg(windows)]` дают устойчивость в эксплуатации. Известные ограничения — позиционные кортежи в таблицах перекодировки и монолитный `main.rs` — это осознанные инженерные компромиссы, а не финальные проектные решения.
 
 [Источники не нужны: раздел подводит итог без разбора конкретных файлов]
 
 ## Приложения
 
 ### Сводка по сквозным аспектам
-- **Мьютекс экземпляра**: именной мьютекс `Local\QEX.Switch.listener` не даёт двум слушателям затенить друг друга.
-- **IPC**: `PostThreadMessageW` доставляет сигналы `Reload`/`Takeover` через границы процессов, используя зарегистрированные сообщения `QEX.*`.
-- **Журнал**: `Journal::open` создаёт и дополняет файл с метками времени и при желании дублирует строки в stderr.
+- **Мьютекс экземпляра**: именной мьютекс `Local\QEX.Switch.listener` не даёт двум слушателям затенить друг друга; пришелец вытесняет прежнего, а не выходит сам.
+- **IPC**: `PostMessageW` доставляет `Reload`/`Takeover`/`Pause`/`Resume` через границы процессов, используя зарегистрированные сообщения `QEX.*`; `PostThreadMessageW` нужен лишь чтобы разбудить цикл сообщений через `WM_QUIT`.
+- **Журнал**: `Journal::open` создаёт и дополняет файл с метками времени, дублирует строки в stderr и перекатывает файл в `<name>.1` после `log_max_bytes`.
 - **Условная компиляция `#[cfg(windows)]`**: последовательно применяется во всём `win`, плюс отдельная компиляция подсистем трея, консоли и окон во флагах `app` и `stub`.
 
 **Источники раздела**
-- [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
-- [crates/win/src/ipc.rs:1-200](file://crates/win/src/ipc.rs#L1-L200)
-- [crates/core/src/journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
-- [crates/app/src/main.rs:1-40](file://crates/app/src/main.rs#L1-L40)
+- [crates/win/src/instance.rs:14-60](file://crates/win/src/instance.rs#L14-L60)
+- [crates/win/src/ipc.rs:49-105](file://crates/win/src/ipc.rs#L49-L105)
+- [crates/core/src/journal.rs:49-124](file://crates/core/src/journal.rs#L49-L124)
+- [crates/app/src/main.rs:1-48](file://crates/app/src/main.rs#L1-L48)
 
 ### Последовательность данных: от нажатия клавиши до перекодировки буфера обмена
 ```mermaid
@@ -447,9 +459,9 @@ sequenceDiagram
     participant Hook as "WH_KEYBOARD_LL (поток хука)"
     participant VK as "vk::decode"
     participant Eng as "Engine::on_key()"
-    participant Out as "Outcome{fires, consume}"
-    participant Act as "Action.resolve + run()"
-    participant Clip as "Clipboard.snapshot/peel"
+    participant Out as "Outcome{fires, consume, caps}"
+    participant Act as "action::resolve + run()"
+    participant Clip as "Clipboard.snapshot/peek"
     participant Re as "recode()"
 
     User->>Hook: физическое нажатие клавиши
@@ -475,8 +487,8 @@ sequenceDiagram
 ```
 
 **Источники схемы**
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
-- [crates/win/src/vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
-- [crates/core/src/engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
+- [crates/win/src/hook.rs:184-206](file://crates/win/src/hook.rs#L184-L206)
+- [crates/win/src/vk.rs:42-137](file://crates/win/src/vk.rs#L42-L137)
+- [crates/core/src/engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
 - [crates/core/src/action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
-- [crates/core/src/recode.rs:1-200](file://crates/core/src/recode.rs#L1-L200)
+- [crates/core/src/recode.rs:106-186](file://crates/core/src/recode.rs#L106-L186)

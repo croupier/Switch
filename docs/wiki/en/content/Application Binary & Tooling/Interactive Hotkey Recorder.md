@@ -2,7 +2,7 @@
 
 <cite>
 **Referenced Files in This Document**
-- [record.rs](file://crates/app/src/record.rs)
+- [record.rs](file://crates/core/src/record.rs)
 - [main.rs](file://crates/app/src/main.rs)
 - [config.rs](file://crates/core/src/config.rs)
 - [hotkey.rs](file://crates/core/src/hotkey.rs)
@@ -26,7 +26,7 @@
 
 ## Introduction
 
-This document explains the interactive hotkey recorder that lets a user type a keyboard shortcut and persist it into `config.json`. It is implemented in `crates/app/src/record.rs` and wired into the command-line entry point through `--set-hotkey` / `--set-double-hotkey`, which route into `record_and_save()` inside `crates/app/src/main.rs`.
+This document explains the interactive hotkey recorder that lets a user type a keyboard shortcut and persist it into `config.json`. It is implemented in `crates/core/src/record.rs` and wired into the command-line entry point through `--set-hotkey` / `--set-double-hotkey`, which route into `record_and_save()` inside `crates/app/src/main.rs`.
 
 The recorder is deliberately unusual compared with ordinary GUI input handling, because Windows low-level keyboard hooks impose three hard constraints:
 
@@ -68,8 +68,8 @@ graph TB
 ```
 
 **Diagram sources**
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
-- [record.rs:1-60](file://crates/app/src/record.rs#L1-L60)
+- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
+- [record.rs:1-60](file://crates/core/src/record.rs#L1-L60)
 - [config.rs](file://crates/core/src/config.rs)
 - [hotkey.rs](file://crates/core/src/hotkey.rs)
 - [input.rs](file://crates/core/src/input.rs)
@@ -77,8 +77,8 @@ graph TB
 - [lib.rs (win)](file://crates/win/src/lib.rs)
 
 **Section sources**
-- [record.rs:1-60](file://crates/app/src/record.rs#L1-L60)
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
+- [record.rs:1-60](file://crates/core/src/record.rs#L1-L60)
+- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
 
 ## Core Components
 
@@ -96,14 +96,14 @@ graph TB
 The comment block in the source notes that the variant set is deliberately testable: `#[derive(Debug, PartialEq, Eq)]` lets tests assert equality against recorded results and distinguish "recording was cancelled" from other outcomes.
 
 **Section sources**
-- [record.rs:30-56](file://crates/app/src/record.rs#L30-L56)
+- [record.rs:30-56](file://crates/core/src/record.rs#L30-L56)
 
 ### `WAIT_TIMEOUT_MS` constant
 
 `pub const WAIT_TIMEOUT_MS: u64 = 120_000;` defines how long the recorder waits for the first press before declaring that nobody intends to record anything. One hundred and twenty seconds gives a human comfortably long to re-read prompts, find the right key, or press Ctrl+C to abort. It also bounds the idle period so a hung hook cannot pin a thread forever.
 
 **Section sources**
-- [record.rs:26-27](file://crates/app/src/record.rs#L26-L27)
+- [record.rs:26-27](file://crates/core/src/record.rs#L26-L27)
 
 ### `Recorder` state machine
 
@@ -119,7 +119,7 @@ The comment block in the source notes that the variant set is deliberately testa
 `Default` seeds `combo` and `held` as empty vectors, sets `started_at_ms` to the current millisecond timestamp via `now_ms()`, and leaves `capped_hinted` false.
 
 **Section sources**
-- [record.rs:100-124](file://crates/app/src/record.rs#L100-L124)
+- [record.rs:100-124](file://crates/core/src/record.rs#L100-L124)
 
 ### Event pipeline overview
 
@@ -157,11 +157,11 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [record.rs:57-103](file://crates/app/src/record.rs#L57-L103)
-- [record.rs:126-170](file://crates/app/src/record.rs#L126-L170)
+- [record.rs:57-103](file://crates/core/src/record.rs#L57-L103)
+- [record.rs:126-170](file://crates/core/src/record.rs#L126-L170)
 
 **Section sources**
-- [record.rs:57-170](file://crates/app/src/record.rs#L57-L170)
+- [record.rs:57-170](file://crates/core/src/record.rs#L57-L170)
 
 ## Architecture Overview
 
@@ -193,12 +193,12 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [main.rs:340-350](file://crates/app/src/main.rs#L340-L350)
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
+- [main.rs:344-354](file://crates/app/src/main.rs#L344-L354)
+- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
 
 **Section sources**
-- [main.rs:1260-1288](file://crates/app/src/main.rs#L1260-L1288)
-- [main.rs:340-350](file://crates/app/src/main.rs#L340-L350)
+- [main.rs:1279-1307](file://crates/app/src/main.rs#L1279-L1307)
+- [main.rs:344-354](file://crates/app/src/main.rs#L344-L354)
 
 ## Detailed Component Analysis
 
@@ -217,7 +217,7 @@ flowchart TD
 Note that the `stop()` call happens *after* the loop returns, which is precisely what constraint #2 requires: the hook thread cannot self-terminate on a timer, so the owner must push it awake.
 
 **Section sources**
-- [record.rs:57-103](file://crates/app/src/record.rs#L57-L103)
+- [record.rs:57-103](file://crates/core/src/record.rs#L57-L103)
 
 ### `Recorder::run()` — iteration-driven timing
 
@@ -232,7 +232,7 @@ Note that the `stop()` call happens *after* the loop returns, which is precisely
 Because both the idle check and the dead-listener check are evaluated every loop iteration, there is no possibility of a busy-wait loop spinning when autorepeat events arrive: `recv_timeout` releases the CPU between iterations.
 
 **Section sources**
-- [record.rs:126-170](file://crates/app/src/record.rs#L126-L170)
+- [record.rs:126-170](file://crates/core/src/record.rs#L126-L170)
 
 ### `on_key()` — semantics per event direction
 
@@ -275,11 +275,11 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [record.rs:171-200](file://crates/app/src/record.rs#L171-L200)
-- [record.rs:201-230](file://crates/app/src/record.rs#L201-L230)
+- [record.rs:171-200](file://crates/core/src/record.rs#L171-L200)
+- [record.rs:201-230](file://crates/core/src/record.rs#L201-L230)
 
 **Section sources**
-- [record.rs:171-230](file://crates/app/src/record.rs#L171-L230)
+- [record.rs:171-230](file://crates/core/src/record.rs#L171-L230)
 
 ### Time helpers — `left_ms()` and `finished()`
 
@@ -294,7 +294,7 @@ flowchart TD
 `current()` translates state into a `Recorded`: an empty combo yields `TimedOut`; otherwise it builds the display string via `display(&combo)`.
 
 **Section sources**
-- [record.rs:232-270](file://crates/app/src/record.rs#L232-L270)
+- [record.rs:232-270](file://crates/core/src/record.rs#L232-L270)
 
 ### `display()` — forming the spec string
 
@@ -307,14 +307,14 @@ flowchart TD
 A future TODO notes that the tool could ask whether side matters and collapse `LCtrl+LShift` into `ctrl+shift` for users who alternate between left and right modifiers.
 
 **Section sources**
-- [record.rs:272-305](file://crates/app/src/record.rs#L272-L305)
+- [record.rs:272-305](file://crates/core/src/record.rs#L272-L305)
 
 ### `hint()` — modifier-only warning
 
 `hint(spec)` parses the resulting spec and, if *every* token is a modifier, returns a message telling the user that a single `hotkey` consisting only of modifiers will fire on every keystroke — acceptable for `double_hotkey` but dangerous for `hotkey`. Non-modifier combos get `None`, so no warning is shown. This is invoked in `record_and_save()` only when `kind == RuleKind::Hotkey`.
 
 **Section sources**
-- [record.rs:307-325](file://crates/app/src/record.rs#L307-L325)
+- [record.rs:307-325](file://crates/core/src/record.rs#L307-L325)
 
 ### `record_and_save()` — persistence flow
 
@@ -338,7 +338,7 @@ A future TODO notes that the tool could ask whether side matters and collapse `L
 12. Reload the file and re-print any warnings (for example overlap between `hotkey` and `double_hotkey`) so the user sees exactly what the listener will observe at next startup.
 
 **Section sources**
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
+- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
 
 ### Unit tests — verifying the state machine
 
@@ -359,7 +359,7 @@ The `mod tests` block validates every invariant of `on_key()`, `finished()`, and
 Helper functions `recorder()` (zero-start timestamp), `replay()` (direct `on_key` + `finished`), and `replay_run()` (loop-mimicking replay counting consumed events) support these checks.
 
 **Section sources**
-- [record.rs:327-570](file://crates/app/src/record.rs#L327-L570)
+- [record.rs:327-570](file://crates/core/src/record.rs#L327-L570)
 
 ## Dependency Analysis
 
@@ -385,12 +385,12 @@ graph LR
 ```
 
 **Diagram sources**
-- [record.rs:22-28](file://crates/app/src/record.rs#L22-L28)
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
+- [record.rs:22-28](file://crates/core/src/record.rs#L22-L28)
+- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
 
 **Section sources**
-- [record.rs:22-28](file://crates/app/src/record.rs#L22-L28)
-- [main.rs:1120-1150](file://crates/app/src/main.rs#L1120-L1150)
+- [record.rs:22-28](file://crates/core/src/record.rs#L22-L28)
+- [main.rs:1139-1169](file://crates/app/src/main.rs#L1139-L1169)
 
 ## Performance Considerations
 
@@ -418,9 +418,9 @@ Three distinct causes produce this symptom. Diagnose them in order:
 Practical check: confirm the process holds the expected hook handle and that `--set-hotkey` is run as a fresh process. The module header's constraint #1 exists precisely to prevent these classes of deadlock.
 
 **Section sources**
-- [record.rs:57-103](file://crates/app/src/record.rs#L57-L103)
-- [record.rs:126-170](file://crates/app/src/record.rs#L126-L170)
-- [main.rs:1141-1150](file://crates/app/src/main.rs#L1141-L1150)
+- [record.rs:57-103](file://crates/core/src/record.rs#L57-L103)
+- [record.rs:126-170](file://crates/core/src/record.rs#L126-L170)
+- [main.rs:1160-1169](file://crates/app/src/main.rs#L1160-L1169)
 
 ### "Combination contains random keys"
 
@@ -439,8 +439,8 @@ If random keys still appear in practice, the likely causes are:
 To recover, cancel with Esc (if before the first key) or Backspace (to roll back the last key, which also cancels once the combo is empty).
 
 **Section sources**
-- [record.rs:232-270](file://crates/app/src/record.rs#L232-L270)
-- [main.rs:1277-1288](file://crates/app/src/main.rs#L1277-L1288)
+- [record.rs:232-270](file://crates/core/src/record.rs#L232-L270)
+- [main.rs:1296-1307](file://crates/app/src/main.rs#L1296-L1307)
 
 ## Conclusion
 
@@ -461,5 +461,5 @@ The `Recorded` enum cleanly separates success, user cancellation, idle timeout, 
 5. The spec is round-trip-parsed, persisted, journaled, and the running listener is notified for immediate reload. A final config reload reprints any warnings about overlapping fields.
 
 **Section sources**
-- [main.rs:912-999](file://crates/app/src/main.rs#L912-L999)
-- [main.rs:1317-1348](file://crates/app/src/main.rs#L1317-L1348)
+- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
+- [main.rs:1336-1367](file://crates/app/src/main.rs#L1336-L1367)

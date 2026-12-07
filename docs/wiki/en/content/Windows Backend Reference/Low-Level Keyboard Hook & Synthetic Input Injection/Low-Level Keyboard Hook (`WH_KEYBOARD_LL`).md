@@ -65,18 +65,18 @@ graph TB
 ```
 
 **Diagram sources**
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
-- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
-- [inject.rs:1-80](file://crates/win/src/inject.rs#L1-L80)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
+- [engine.rs:8-190](file://crates/core/src/engine.rs#L8-L190)
+- [journal.rs:38-124](file://crates/core/src/journal.rs#L38-L124)
+- [inject.rs:17-51](file://crates/win/src/inject.rs#L17-L51)
 
 **Section sources**
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 
 ## Core Components
 
@@ -107,8 +107,8 @@ These live in `switch_core` and are shared between the platform layers and the r
 `now_ms()` returns monotonic milliseconds since process start, derived from a lazily-initialized `Instant`.
 
 **Section sources**
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
-- [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
+- [hook.rs:184-206](file://crates/win/src/hook.rs#L184-L206)
+- [input.rs:8-59](file://crates/core/src/input.rs#L8-L59)
 
 ## Architecture Overview
 
@@ -151,9 +151,9 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [hook.rs:60-121](file://crates/win/src/hook.rs#L60-L121)
+- [hook.rs:116-206](file://crates/win/src/hook.rs#L116-L206)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
+- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
 
 ## Detailed Component Analysis
 
@@ -173,10 +173,10 @@ The module comment documents the core reason the low-level hook was chosen. `Reg
 3. After return, acquire the `HANDLER` lock again and set it back to `None`.
 4. Return the underlying `Result` from `pump_messages`.
 
-Note the ordering nuance: if `pump_messages` panics after step 2 but before step 3, the `HANDLER` remains `Some(...)`. In normal execution (non-panic paths) the cleanup always runs because it is outside the `if let Ok(mut guard)` block that only handles the successful unlock case for the final reset.
+Note the ordering nuance: if `pump_messages` panics, step 3 never runs and `HANDLER` stays `Some(...)`. On every non-panic path — whether `pump_messages` returns `Ok` or `Err` — the cleanup runs, because it sits in `listen()` after the call. A poisoned `HANDLER` mutex is the only case that leaves the stale handler in place, which is why the reset is written as `if let Ok(mut guard)`.
 
 **Section sources**
-- [hook.rs:38-52](file://crates/win/src/hook.rs#L38-L52)
+- [hook.rs:48-66](file://crates/win/src/hook.rs#L48-L66)
 
 ### Static ownership semantics
 
@@ -187,8 +187,8 @@ Note the ordering nuance: if `pump_messages` panics after step 2 but before step
 `quit()` is documented as safe to call even without an active hook — when `id == 0` it simply no-ops. This lets call sites (such as `stop_listen()` in `win/lib.rs`, used by console recording that needs to wake up a sleeping pump) be written without extra coordination.
 
 **Section sources**
-- [hook.rs:20-57](file://crates/win/src/hook.rs#L20-L57)
-- [lib.rs:36-46](file://crates/win/src/lib.rs#L36-L46)
+- [hook.rs:21-76](file://crates/win/src/hook.rs#L21-L76)
+- [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ### `pump_messages()` — step-by-step walkthrough
 
@@ -196,10 +196,10 @@ Note the ordering nuance: if `pump_messages` panics after step 2 but before step
 
 1. **Module handle.** `GetModuleHandleW(None)` retrieves the handle of the current executable/module. This is required because `SetWindowsHookExW` expects a module handle when the hook callback lives in a different DLL — here the callback is a C-ABI function pointer exported by the same process image. Failure propagates as `BackendError::Listen(e.to_string())`.
 2. **Install the hook.** `SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), Some(module.into()), 0)` registers the low-level keyboard hook globally (thread-id `0`). Failure again becomes `BackendError::Listen`.
-3. **Record the thread.** `HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst)` pins the running thread id so `quit()` can target it later. If hook installation had failed before this point, `HOOK_THREAD` would still hold a stale non-zero value from a previous run; in practice `listen()` overwrites it each time.
-4. **Message loop.** Loop on `GetMessageW(&mut msg, None, 0, 0)`. When the result is `<= 0` (normally because `WM_QUIT` was delivered), break.
-5. **Translate and dispatch.** Each iteration calls `TranslateMessage` (to generate `WM_CHAR` from key-down/up pairs) and then `DispatchMessageW`, which invokes the hook procedures installed by `SetWindowsHookExW`. This is where `hook_proc` gets called.
-6. **Cleanup.** On exit, `UnhookWindowsHookEx(hook)` removes the hook, and `HOOK_THREAD.store(0, Ordering::SeqCst)` resets the sentinel so a fresh `listen()` can be started cleanly.
+3. **Record the thread.** `HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst)` pins the running thread id so `quit()` can target it later, and `PUMP_FROM` remembers the install moment. If `SetWindowsHookExW` refused, the function returns before this line, so `HOOK_THREAD` keeps the `0` written by the previous clean run and `quit()` stays a no-op.
+4. **Message loop.** Loop on `GetMessageW(&mut msg, None, 0, 0)`. A result of `0` is the delivered `WM_QUIT`: the loop breaks with `PUMP_EXIT = 1`. A negative result is a genuine failure: it breaks with `PUMP_EXIT = 2` and stores the Win32 code in `PUMP_ERR`.
+5. **Translate and dispatch.** Each iteration calls `TranslateMessage` (to generate `WM_CHAR` from key-down/up pairs) and then `DispatchMessageW` for the thread's own window messages. `hook_proc` is not called from here: the system invokes it for every keystroke while the hook stands, independently of this loop.
+6. **Cleanup.** On exit, `PUMP_TO` records the leaving moment, `UnhookWindowsHookEx(hook)` removes the hook, and `HOOK_THREAD.store(0, Ordering::SeqCst)` resets the sentinel so a fresh `listen()` can be started cleanly. Only `PUMP_EXIT = 2` turns the return into `BackendError::Listen`; otherwise `pump_messages` yields `Ok(())`.
 
 The failure propagation chain is important: any Win32 call that fails before the loop short-circuits to `BackendError::Listen`, carrying the human-readable error string produced by `e.to_string()`. Those strings flow upward to the caller and are typically recorded by the journal layer.
 
@@ -220,12 +220,12 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hook.rs:59-88](file://crates/win/src/hook.rs#L59-L88)
+- [hook.rs:116-164](file://crates/win/src/hook.rs#L116-L164)
 
 **Section sources**
-- [hook.rs:59-88](file://crates/win/src/hook.rs#L59-L88)
+- [hook.rs:116-164](file://crates/win/src/hook.rs#L116-L164)
 
-### `dispatch(event)` — avoiding deadlocks by bounding the critical section
+### `dispatch()` — avoiding deadlocks by bounding the critical section
 
 `dispatch` is deliberately structured around a three-tier lock acquisition:
 
@@ -254,11 +254,11 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hook.rs:90-101](file://crates/win/src/hook.rs#L90-L101)
+- [hook.rs:166-180](file://crates/win/src/hook.rs#L166-L180)
 
 **Section sources**
-- [hook.rs:90-101](file://crates/win/src/hook.rs#L90-L101)
-- [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
+- [hook.rs:166-180](file://crates/win/src/hook.rs#L166-L180)
+- [engine.rs (on_key):268-466](file://crates/core/src/engine.rs#L268-L466)
 
 ### `hook_proc` — the C-ABI entrypoint
 
@@ -297,8 +297,8 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hook.rs:103-121](file://crates/win/src/hook.rs#L103-L121)
-- [vk.rs:22-58](file://crates/win/src/vk.rs#L22-L58)
+- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [vk.rs (decode):42-64](file://crates/win/src/vk.rs#L42-L64)
 
 ### State transition diagram — install → loop → dispatch → consume/stop → cleanup
 
@@ -349,8 +349,8 @@ timeline
 ```
 
 **Diagram sources**
-- [hook.rs:38-88](file://crates/win/src/hook.rs#L38-L88)
-- [lib.rs:36-46](file://crates/win/src/lib.rs#L36-L46)
+- [hook.rs:48-206](file://crates/win/src/hook.rs#L48-L206)
+- [lib.rs:37-54](file://crates/win/src/lib.rs#L37-L54)
 
 ## Dependency Analysis
 
@@ -372,10 +372,10 @@ graph LR
 ```
 
 **Diagram sources**
-- [hook.rs:1-15](file://crates/win/src/hook.rs#L1-L15)
-- [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
+- [hook.rs:6-19](file://crates/win/src/hook.rs#L6-L19)
+- [input.rs:9-59](file://crates/core/src/input.rs#L9-L59)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
-- [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
+- [engine.rs:1-6](file://crates/core/src/engine.rs#L1-L6)
 
 ### Coupling and cohesion observations
 
@@ -384,8 +384,8 @@ graph LR
 - **Indirect coupling via `Engine`**: The rule engine is referenced only through the generic `FnMut` trait object. This is what allows the hot path to stay size-constant and avoids compile-time cycles between `win` and `core` beyond the shared trait boundary.
 
 **Section sources**
-- [hook.rs:1-15](file://crates/win/src/hook.rs#L1-L15)
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
+- [hook.rs:6-19](file://crates/win/src/hook.rs#L6-L19)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 
 ## Performance Considerations
 
@@ -403,22 +403,22 @@ Several properties of the design have direct performance implications:
 
 ### Hook installs silently failing under restricted permissions
 
-`SetWindowsHookExW` can fail when the process lacks sufficient integrity level or when a UAC prompt blocks inter-process injection. In these cases the error surfaces as `BackendError::Listen(error_string)`. Because `listen()` stores `HANDLER = Some(...)` *before* calling `pump_messages()`, a failure path that does not unwind past the store leaves `HANDLER` in the `Some` state — but the `list en()` body still executes the post-return `HANDLER = None` reset, which is why the cleanup branch is placed outside the `if let Ok(mut guard)` block that only covers the non-error unlock case.
+`SetWindowsHookExW` can fail when the process lacks sufficient integrity level or when a UAC prompt blocks inter-process injection. In these cases the error surfaces as `BackendError::Listen(error_string)`. Because `listen()` stores `HANDLER = Some(...)` *before* calling `pump_messages()`, a failed install still reaches the post-return cleanup: the `HANDLER = None` reset sits after the call and runs on both the `Ok` and the `Err` path. A poisoned mutex is the only case that skips it, which is why the reset is written as `if let Ok(mut guard)`.
 
-What you will observe: no keystrokes at all, and `listen()` returning `Err(BackendError::Listen(_))`. Check the journal — `BackendError::Listen` is emitted alongside a human-readable Win32 error message, which usually indicates elevation or sandbox restrictions.
+What you will observe: no keystrokes at all, and `listen()` returning `Err(BackendError::Listen(_))`. The caller writes the error into the journal through `Journal::line`, so the record carries the `BackendError::Listen` text together with a human-readable Win32 message, which usually indicates elevation or sandbox restrictions.
 
 **Section sources**
-- [hook.rs:38-88](file://crates/win/src/hook.rs#L38-L88)
-- [input.rs:30-45](file://crates/core/src/input.rs#L30-L45)
-- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
+- [hook.rs:57-131](file://crates/win/src/hook.rs#L57-L131)
+- [input.rs:29-41](file://crates/core/src/input.rs#L29-L41)
+- [journal.rs:109-124](file://crates/core/src/journal.rs#L109-L124)
 
 ### Meaning of `BackendError::Listen` errors in the journal
 
 `BackendError::Listen(String)` is the sole channel by which Win32 failures leave the `unsafe` boundary of `pump_messages`. The string comes from `e.to_string()` on the underlying `windows-rs` error value. Typical contents name the Win32 API that failed (for example `SetWindowsHookExW`). Consumers should surface this verbatim in logs or status UI, because it is the only diagnostic available for hook-install problems.
 
 **Section sources**
-- [hook.rs:59-70](file://crates/win/src/hook.rs#L59-L70)
-- [input.rs:30-45](file://crates/core/src/input.rs#L30-L45)
+- [hook.rs:116-128](file://crates/win/src/hook.rs#L116-L128)
+- [input.rs (BackendError):29-41](file://crates/core/src/input.rs#L29-L41)
 
 ### Stuck message pumps when `WM_QUIT` never reaches the hook thread
 
@@ -447,19 +447,19 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hook.rs:54-88](file://crates/win/src/hook.rs#L54-L88)
-- [lib.rs:36-46](file://crates/win/src/lib.rs#L36-L46)
+- [hook.rs:68-76](file://crates/win/src/hook.rs#L68-L76)
+- [lib.rs (stop_listen):47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ### Consumed keystrokes in synthetic-input paths
 
-When a rule responds with `Control::Consume`, the hook returns `LRESULT(1)` without calling `CallNextHookEx`. This hides the event from the system's message pipeline. Synthetic input (`SendInput` in `inject.rs`) bypasses the hook entirely — it posts directly to the target window's queue. Therefore, a keystroke that the hook consumes will not propagate to applications, but the synthetic path will still deliver keystrokes of its choosing. The documentation in `inject.rs` explicitly notes that consumed keystrokes are invisible to `GetAsyncKeyState`-style queries, which is correct behavior: the framework only needs to release the exact keys that physically reached the system, not ones it hid.
+When a rule responds with `Control::Consume`, the hook returns `LRESULT(1)` without calling `CallNextHookEx`. This hides the event from the system's message pipeline. Synthetic input (`SendInput` in `inject.rs`) is injected below the hook and still reaches `hook_proc`, marked through `LLKHF_INJECTED`; what the hook hid never shows up in the asynchronous key state. Therefore, a keystroke that the hook consumes will not propagate to applications, but the synthetic path will still deliver keystrokes of its choosing. The documentation in `inject.rs` explicitly notes that consumed keystrokes are invisible to `GetAsyncKeyState`-style queries, which is correct behavior: the framework only needs to release the exact keys that physically reached the system, not ones it hid.
 
 This separation is also why `Engine::on_key` ignores injected events when `ignore_injected` is set — otherwise a synthetic Ctrl+C could be mistaken for a user shortcut sequence.
 
 **Section sources**
-- [hook.rs:103-121](file://crates/win/src/hook.rs#L103-L121)
-- [inject.rs:1-80](file://crates/win/src/inject.rs#L1-L80)
-- [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
+- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [inject.rs:72-87](file://crates/win/src/inject.rs#L72-L87)
+- [engine.rs:268-274](file://crates/core/src/engine.rs#L268-L274)
 
 ## Conclusion
 

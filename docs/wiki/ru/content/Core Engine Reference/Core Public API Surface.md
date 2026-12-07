@@ -61,7 +61,7 @@ graph TB
 
 **Источники диаграммы**
 - [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
-- [main.rs:1-90](file://crates/app/src/main.rs#L1-L90)
+- [main.rs:1-94](file://crates/app/src/main.rs#L1-L94)
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [main.rs:1-40](file://crates/stub/src/main.rs#L1-L40)
 
@@ -147,7 +147,7 @@ graph LR
 
 **Источники диаграммы**
 - [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
-- [main.rs:1-120](file://crates/app/src/main.rs#L1-L120)
+- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [main.rs:1-40](file://crates/stub/src/main.rs#L1-L40)
 
@@ -179,7 +179,7 @@ sequenceDiagram
 
 **Источники диаграммы**
 - [lib.rs:16-16](file://crates/core/src/lib.rs#L16-L16)
-- [main.rs:1-120](file://crates/app/src/main.rs#L1-L120)
+- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 Важные ожидания:
@@ -191,7 +191,7 @@ sequenceDiagram
 **Источники раздела**
 - [lib.rs:16-16](file://crates/core/src/lib.rs#L16-L16)
 - [engine.rs:1-60](file://crates/core/src/engine.rs#L1-L60)
-- [main.rs:1-120](file://crates/app/src/main.rs#L1-L120)
+- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 
 ### Разбор Spec: репрезентативная сигнатура
 Спецификации хоткеев приходят из файла конфигурации строками. Парсер превращает их в проверенный `Spec`, иначе — в `SpecError`.
@@ -303,7 +303,7 @@ graph LR
 
 **Источники диаграммы**
 - [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
-- [main.rs:1-120](file://crates/app/src/main.rs#L1-L120)
+- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [main.rs:1-40](file://crates/stub/src/main.rs#L1-L40)
 

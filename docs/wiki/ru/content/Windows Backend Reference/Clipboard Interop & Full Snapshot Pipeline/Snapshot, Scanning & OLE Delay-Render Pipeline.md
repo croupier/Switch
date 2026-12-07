@@ -1,7 +1,7 @@
 # Конвейер снимка, сканирования и отложенной OLE-отрисовки
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [clipboard.rs](file://crates/win/src/clipboard.rs)
 - [clipboard.rs](file://crates/core/src/clipboard.rs)
 - [Cargo.toml](file://crates/win/Cargo.toml)
@@ -154,20 +154,20 @@ sequenceDiagram
 Зачем собственный `Vec<u8>` и никаких изменений: блокировка даёт лишь временный доступ на чтение; копирование гарантирует, что данные переживут снятие блокировки, а запись в заблокированную область испортила бы системный учёт перемещаемых глобальных блоков. `copy_block` никогда не меняет блок и никогда его не освобождает.
 
 **Источники раздела**
-- [clipboard.rs:340-370](file://crates/win/src/clipboard.rs#L340-L370)
+- [clipboard.rs:316-333](file://crates/win/src/clipboard.rs#L316-L333)
 
 ### Разбор по форматам: `copy_format(id, name)`
 `copy_format` сразу выходит на объектных дескрипторах (растры, метакартинки, `DataObject`, `Ole Private Data`), где `GlobalLock` бессмысленен и разрушителен. Затем вызывается `GetClipboardData(id)`; нулевой результат передаётся наверх как `None`, что означает «отложенная отрисовка либо отсутствие формата». С корректным дескриптором управление переходит к `copy_block`.
 
 **Источники раздела**
-- [clipboard.rs:372-390](file://crates/win/src/clipboard.rs#L372-L390)
+- [clipboard.rs:335-347](file://crates/win/src/clipboard.rs#L335-L347)
 - [clipboard.rs:420-460](file://crates/win/src/clipboard.rs#L420-L460)
 
 ### Вспомогательные функции для текста: `utf16_text` и `read_text`
 `read_text()` запрашивает `CF_UNICODETEXT` и, если байты пришли, передаёт их в `utf16_text`: тот трактует их как единицы UTF-16 little-endian (длина = число байтов / 2), срезает хвостовые NUL и возвращает `None` для пустой строки.
 
 **Источники раздела**
-- [clipboard.rs:445-470](file://crates/win/src/clipboard.rs#L445-L470)
+- [clipboard.rs:380-398](file://crates/win/src/clipboard.rs#L380-L398)
 
 ### Двухфазность внутри `snapshot()`
 Фаза 1 — перечислить и классифицировать, ещё до любого доступа к байтам:
@@ -249,7 +249,7 @@ flowchart LR
 ```
 
 **Источники диаграммы**
-- [clipboard.rs:340-370](file://crates/win/src/clipboard.rs#L340-L370)
+- [clipboard.rs:316-333](file://crates/win/src/clipboard.rs#L316-L333)
 - [clipboard.rs:395-445](file://crates/win/src/clipboard.rs#L395-L445)
 
 ### Таблица решений по разбору форматов во время снимка

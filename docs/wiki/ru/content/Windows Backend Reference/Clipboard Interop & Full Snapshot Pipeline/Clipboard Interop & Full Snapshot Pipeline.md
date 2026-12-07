@@ -1,7 +1,7 @@
 # Работа с буфером обмена и конвейер полного снимка
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [clipboard.rs](file://crates/win/src/clipboard.rs)
 - [window.rs](file://crates/win/src/window.rs)
 - [lib.rs (win)](file://crates/win/src/lib.rs)
@@ -39,9 +39,9 @@
 ```mermaid
 graph TB
     subgraph "Switch Workspace"
-        Core["crates/core<br/>движок, действия, трейт буфера обмена"]
+        Core["crates/core<br/>движок, действия, буфер обмена, запись клавиш"]
         Win["crates/win<br/>clipboard + window + hook"]
-        App["crates/app<br/>main + tray + record"]
+        App["crates/app<br/>main + tray"]
         Console["crates/win/console.rs<br/>CONOUT$/CONIN$/NUL"]
     end
 
@@ -52,16 +52,16 @@ graph TB
 ```
 
 **Источники диаграмм**
-- [lib.rs (win):1-20](file://crates/win/src/lib.rs#L1-L20)
-- [console.rs:34-39](file://crates/win/src/console.rs#L34-L39)
-- [Cargo.toml:38-40](file://Cargo.toml#L38-L40)
+- [lib.rs (win):1-54](file://crates/win/src/lib.rs#L1-L54)
+- [console.rs (open_device):34-65](file://crates/win/src/console.rs#L34-L65)
+- [Cargo.toml:35-37](file://Cargo.toml#L35-L37)
 
 `console.rs` важна здесь, потому что это единственное другое место крейта Windows, где открываются специальные имена устройств — `CONOUT$`, `CONIN$` и `NUL` — с семантикой Win32 `CreateFileW`. Эти открытия к снимку буфера обмена отношения не имеют, но разделяют тот же подход к владению низкоуровневым дескриптором.
 
 **Источники раздела**
-- [lib.rs (win):1-51](file://crates/win/src/lib.rs#L1-L51)
-- [console.rs:34-39](file://crates/win/src/console.rs#L34-L39)
-- [Cargo.toml:38-40](file://Cargo.toml#L38-L40)
+- [lib.rs (win):1-54](file://crates/win/src/lib.rs#L1-L54)
+- [console.rs (open_device):34-65](file://crates/win/src/console.rs#L34-L65)
+- [Cargo.toml:35-37](file://Cargo.toml#L35-L37)
 
 ## Основные компоненты
 
@@ -81,39 +81,39 @@ graph TB
 Структура хранит эти значения в себе, а не протаскивает их через каждый вызов: `dyn Clipboard` сам по себе не может владеть дескриптором, принадлежащим Win32.
 
 **Источники раздела**
-- [clipboard.rs:203-245](file://crates/win/src/clipboard.rs#L203-L245)
+- [clipboard.rs:211-236](file://crates/win/src/clipboard.rs#L211-L236)
 
-### `WinClipboard::open` и `close`
+### `open()` и `close()`
 
 `open` спрашивает у `crate::window::owner()` окно только для сообщений текущего потока и затем повторяет `OpenClipboard` до `tries.max(1)` раз, запоминая последнюю ошибку, когда не удалась ни одна попытка. Закрытие ошибки игнорирует: либо буфер уже закрыт, либо процесс его и не держал.
 
 Поскольку `OpenClipboard` может быть кратко занят Проводником, браузером или службой журнала буфера обмена, обе стороны опрашивают, а не падают немедленно.
 
 **Источники раздела**
-- [clipboard.rs:246-291](file://crates/win/src/clipboard.rs#L246-L291)
+- [clipboard.rs:247-269](file://crates/win/src/clipboard.rs#L247-L269)
 
 ### `list_formats` и `format_ids`
 
 `list_formats` открывает буфер, перечисляет каждый ID формата, начиная с нуля, достаёт из каждого ID человекочитаемое имя через `GetClipboardFormatNameW`, а для нераспознанных ID отступает к текстовому имени константы или к `"формат #{id}"`. Повторяется один раз, если первое перечисление ничего не вернуло: сразу после `CloseClipboard` новый `OpenClipboard` способен показать пустой набор, даже когда форматы есть.
 
 **Источники раздела**
-- [clipboard.rs:292-312](file://crates/win/src/clipboard.rs#L292-L312)
-- [clipboard.rs:550-572](file://crates/win/src/clipboard.rs#L550-L572)
+- [clipboard.rs:544-562](file://crates/win/src/clipboard.rs#L544-L562)
+- [clipboard.rs (format_ids):272-283](file://crates/win/src/clipboard.rs#L272-L283)
 
 ### `read_blocks` и `copy_format`
 
 Когда список известен, `read_blocks` заново открывает буфер по разу на попытку и прогоняет каждый перечисленный формат через `copy_format`. `None` в возвращённой тройке означает либо что отложенная отрисовка не дала данных, либо что дескриптор — ссылка на объект, а не перемещаемая память. После цикла `close` освобождает владение.
 
 **Источники раздела**
-- [clipboard.rs:527-548](file://crates/win/src/clipboard.rs#L527-L548)
-- [clipboard.rs:355-367](file://crates/win/src/clipboard.rs#L355-L367)
+- [clipboard.rs:522-540](file://crates/win/src/clipboard.rs#L522-L540)
+- [clipboard.rs (copy_format):338-347](file://crates/win/src/clipboard.rs#L338-L347)
 
 ### `peek`
 
 `peek` открывает буфер ровно один раз за вызов, читает `CF_UNICODETEXT` через `read_text`, строит полный список форматов, вычисляет `buffer_kind`, собирает имена нетекстовых форматов для диагностики и определения строки целиком, после чего снова закрывает. Он нарочно легче, чем `snapshot`: не забирает произвольную глобальную память и ничего не просит отрисовать у OLE.
 
 **Источники раздела**
-- [clipboard.rs:574-601](file://crates/win/src/clipboard.rs#L574-L601)
+- [clipboard.rs:566-593](file://crates/win/src/clipboard.rs#L566-L593)
 
 ## Обзор архитектуры
 
@@ -155,9 +155,9 @@ sequenceDiagram
 ```
 
 **Источники диаграмм**
-- [clipboard.rs:355-481](file://crates/win/src/clipboard.rs#L355-L481)
-- [clipboard.rs:527-572](file://crates/win/src/clipboard.rs#L527-L572)
-- [clipboard.rs:603-691](file://crates/win/src/clipboard.rs#L603-L691)
+- [clipboard.rs (snapshot):598-674](file://crates/win/src/clipboard.rs#L598-L674)
+- [clipboard.rs (read_blocks):522-540](file://crates/win/src/clipboard.rs#L522-L540)
+- [clipboard.rs (render_pending):457-483](file://crates/win/src/clipboard.rs#L457-L483)
 
 ## Подробный анализ компонентов
 
@@ -187,7 +187,7 @@ sequenceDiagram
 Разделение осознанное: `is_text_format` отвечает на практический вопрос *«может ли этот формат нести полезный нам текст»*, а `is_content_format` — на вопрос безопасности *«если мы потеряем этот формат при снятии, должно ли прерваться всё рекодирование»*. Служебные спутники вроде локали и null — ни текст, ни содержимое.
 
 **Источники раздела**
-- [clipboard.rs:36-148](file://crates/win/src/clipboard.rs#L36-L148)
+- [clipboard.rs:44-66](file://crates/win/src/clipboard.rs#L44-L66)
 
 ### `is_text_format`
 
@@ -196,8 +196,8 @@ sequenceDiagram
 Спутник-читатель нацелен только на `CF_UNICODETEXT`. Именно на этот формат большинство приложений смотрит первым, поэтому `peek.text` обычно получает данные, даже когда более старый легаси-текст тоже присутствует.
 
 **Источники раздела**
-- [clipboard.rs:68-82](file://crates/win/src/clipboard.rs#L68-L82)
-- [clipboard.rs:391-399](file://crates/win/src/clipboard.rs#L391-L399)
+- [clipboard.rs:69-74](file://crates/win/src/clipboard.rs#L69-L74)
+- [clipboard.rs (read_text):392-398](file://crates/win/src/clipboard.rs#L392-L398)
 
 ### `CONTENT_NAMES` и `is_content_format`
 
@@ -212,17 +212,17 @@ sequenceDiagram
 Содержимое значимо настолько, что его потеря считается фатальной: движок отказывается перезаписывать буфер пользователя, если что-то наблюдаемое не вернётся. Поэтому полный снимок копирует все форматы, а не только текст.
 
 **Источники раздела**
-- [clipboard.rs:84-110](file://crates/win/src/clipboard.rs#L84-L110)
+- [clipboard.rs:90-102](file://crates/win/src/clipboard.rs#L90-L102)
 
 ### `is_object_handle` и `OBJECT_HANDLE_NAMES`
 
-Некоторые форматы заявляются в списке, но кладут данные не в перемещаемый блок глобальной памяти. `CF_BITMAP` и `CF_ENHMETAFILE` отдают дескрипторы объектов GDI; `DataObject` и `Ole Private Data` — ссылки на объекты OLE. Звать `GlobalLock` для них мало того что бесполезно: практические пробы роняли процесс с `STATUS_HEAP_CORRECTION` (`0xc0000374`) в `ntdll.dll`, иногда наружу это выводилось как .NET `Application Error`.
+Некоторые форматы заявляются в списке, но кладут данные не в перемещаемый блок глобальной памяти. `CF_BITMAP` и `CF_ENHMETAFILE` отдают дескрипторы объектов GDI; `DataObject` и `Ole Private Data` — ссылки на объекты OLE. Звать `GlobalLock` для них мало того что бесполезно: практические пробы роняли процесс с `STATUS_HEAP_CORRUPTION` (`0xc0000374`) в `ntdll.dll`, иногда наружу это выводилось как .NET `Application Error`.
 
 Защита пропускает любой из этих ID и имён. Форматы, отнесённые к дескрипторам объектов, попадают прямо в список потерь: их нельзя привести к `TYMED_HGLOBAL`, а это единственный тип носителя, который понимает `render_pending`.
 
 **Источники раздела**
-- [clipboard.rs:112-129](file://crates/win/src/clipboard.rs#L112-L129)
-- [clipboard.rs:634-638](file://crates/win/src/clipboard.rs#L634-L638)
+- [clipboard.rs:111-115](file://crates/win/src/clipboard.rs#L111-L115)
+- [clipboard.rs (is_object_handle):623-631](file://crates/win/src/clipboard.rs#L623-L631)
 
 ### `IMAGE_NAMES` и `FILE_NAMES`
 
@@ -234,9 +234,9 @@ sequenceDiagram
 Обе учитываются в `buffer_kind`, поэтому конвейер верно определяет смешанные и чисто графические буферы, даже когда числовой ID отсутствует.
 
 **Источники раздела**
-- [clipboard.rs:131-142](file://crates/win/src/clipboard.rs#L131-L142)
+- [clipboard.rs:119-127](file://crates/win/src/clipboard.rs#L119-L127)
 
-### `buffer_kind(listed)`
+### `buffer_kind()`
 
 `buffer_kind` ровно один раз проходит по списку форматов и выставляет три независимых бита:
 
@@ -273,10 +273,10 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [clipboard.rs:131-169](file://crates/win/src/clipboard.rs#L131-L169)
+- [clipboard.rs:134-171](file://crates/win/src/clipboard.rs#L134-L171)
 
 **Источники раздела**
-- [clipboard.rs:131-169](file://crates/win/src/clipboard.rs#L131-L169)
+- [clipboard.rs:134-171](file://crates/win/src/clipboard.rs#L134-L171)
 
 ### `LINE_COPY_MARKERS` и `is_line_copy_marker`
 
@@ -295,14 +295,14 @@ Notepad++ и подобные редакторы вносят два зарег�
 
 Значит, наличие любого из маркеров — признак того, что «пользователь ничего не выделял», а не того, что «это строка целиком». Поведение вставки решается по реальным байтам: в них ищут перевод строки.
 
-Чтение тела маркера заканчивается ошибкой `ERROR_INVALID_HANDLE`. Запись любого из этих форматов обратно в буфер через `SetClipboardData` роняет процесс с `STATUS_HEAP_CORRECTION`. Следствия:
+Чтение тела маркера заканчивается ошибкой `ERROR_INVALID_HANDLE`. Запись любого из этих форматов обратно в буфер через `SetClipboardData` роняет процесс с `STATUS_HEAP_CORRUPTION`. Следствия:
 
 - Они исключены из содержимого в `is_content_format`.
 - Их игнорируют при восстановлении буфера.
 - Они служат лишь односторонним сигналом в `peek`: найден → явного выделения нет → обычная замена текста при вставке подавляется.
 
 **Источники раздела**
-- [clipboard.rs:144-174](file://crates/win/src/clipboard.rs#L144-L174)
+- [clipboard.rs (LINE_COPY_MARKERS):188-200](file://crates/win/src/clipboard.rs#L188-L200)
 
 ### Открытие устройств: `CONOUT$`, `CONIN$` и `NUL`
 
@@ -319,8 +319,8 @@ Notepad++ и подобные редакторы вносят два зарег�
 С конвейером буфера обмена эти открытия кода не разделяют; они здесь, потому что следуют тому же принципу: особые имена ресурсов ОС трактуются как обычные файл-подобные дескрипторы, а полученный дескриптор проверяют на пригодность, прежде чем отдать наверх.
 
 **Источники раздела**
-- [console.rs:31-39](file://crates/win/src/console.rs#L31-L39)
-- [console.rs:95-129](file://crates/win/src/console.rs#L95-L129)
+- [console.rs (open_device):34-65](file://crates/win/src/console.rs#L34-L65)
+- [console.rs (prepare_stdio):101-142](file://crates/win/src/console.rs#L101-L142)
 
 ### `window.rs`: класс `QEX.Switch.ClipboardOwner` и почему он обязателен
 
@@ -351,8 +351,8 @@ stateDiagram-v2
 ```
 
 **Источники диаграмм**
-- [window.rs:1-30](file://crates/win/src/window.rs#L1-L30)
-- [window.rs:33-57](file://crates/win/src/window.rs#L33-L57)
+- [window.rs (CLASS_NAME):29-34](file://crates/win/src/window.rs#L29-L34)
+- [window.rs (owner):54-68](file://crates/win/src/window.rs#L54-L68)
 
 #### Локальность по потоку
 
@@ -390,10 +390,10 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [window.rs:59-115](file://crates/win/src/window.rs#L59-L115)
+- [window.rs (owner):54-118](file://crates/win/src/window.rs#L54-L118)
 
 **Источники раздела**
-- [window.rs:1-115](file://crutes/win/src/window.rs#L1-L115)
+- [window.rs (owner):48-118](file://crates/win/src/window.rs#L48-L118)
 
 ### Отложенные форматы, инициализация COM и почему буфер обязан оставаться закрытым
 
@@ -434,11 +434,11 @@ sequenceDiagram
 ```
 
 **Источники диаграмм**
-- [clipboard.rs:508-524](file://crates/win/src/clipboard.rs#L508-L524)
-- [clipboard.rs:481-525](file://crates/win/src/clipboard.rs#L481-L525)
+- [clipboard.rs (ensure_com):506-511](file://crates/win/src/clipboard.rs#L506-L511)
+- [clipboard.rs (render_pending):457-498](file://crates/win/src/clipboard.rs#L457-L498)
 
 **Источники раздела**
-- [clipboard.rs:481-525](file://crates/win/src/clipboard.rs#L481-L525)
+- [clipboard.rs (pending):633-651](file://crates/win/src/clipboard.rs#L633-L651)
 
 ### Логика решений `snapshot`
 
@@ -477,10 +477,10 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [clipboard.rs:603-691](file://crates/win/src/clipboard.rs#L603-L691)
+- [clipboard.rs:598-674](file://crates/win/src/clipboard.rs#L598-L674)
 
 **Источники раздела**
-- [clipboard.rs:603-691](file://crates/win/src/clipboard.rs#L603-L691)
+- [clipboard.rs:598-674](file://crates/win/src/clipboard.rs#L598-L674)
 
 ### `set_text`, `put_bytes` и целостность восстановления
 
@@ -496,9 +496,9 @@ flowchart TD
 Если любая проверка не проходит, `restore` сообщает имя формата и режим отказа, чтобы вызывающая сторона могла отказаться от дальнейших правок. Вернуть ровно исходные байты важно: иначе порча кодировки, обрезание или подмена неожиданного лишнего формата выглядели бы неотличимо от успеха.
 
 **Источники раздела**
-- [clipboard.rs:369-390](file://crates/win/src/clipboard.rs#L369-L390)
-- [clipboard.rs:384-402](file://crates/win/src/clipboard.rs#L384-L402)
-- [clipboard.rs:693-748](file://crates/win/src/clipboard.rs#L693-L748)
+- [clipboard.rs:680-691](file://crates/win/src/clipboard.rs#L680-L691)
+- [clipboard.rs (put_bytes):364-378](file://crates/win/src/clipboard.rs#L364-L378)
+- [clipboard.rs (restore):704-749](file://crates/win/src/clipboard.rs#L704-L749)
 
 ## Анализ зависимостей
 
@@ -517,9 +517,9 @@ graph LR
 ```
 
 **Источники диаграмм**
-- [clipboard.rs:23-34](file://crates/win/src/clipboard.rs#L23-L34)
-- [clipboard.rs:508-524](file://crates/win/src/clipboard.rs#L508-L524)
-- [window.rs:25-31](file://crates/win/src/window.rs#L25-L31)
+- [clipboard.rs:24-43](file://crates/win/src/clipboard.rs#L24-L43)
+- [clipboard.rs (render_pending):457-498](file://crates/win/src/clipboard.rs#L457-L498)
+- [window.rs (CLASS_NAME):29-30](file://crates/win/src/window.rs#L29-L30)
 
 Зависимости в основном смотрят наружу, это границы FFI. Внутренняя связанность узкая: `clipboard.rs` импортирует из соседнего модуля только `crate::window::owner`, а `window.rs` обратного импорта не имеет. Поэтому поведение буфера воспроизводимо в тестах, которые подставляют другого владельца, и жизненный цикл окна сообщений можно обсуждать отдельно от точности снимка.
 
@@ -546,7 +546,7 @@ graph LR
 
 ## Руководство по устранению неполадок
 
-### `STATUS_HEAP_CORREPTION` из-за `SetClipboardData` на дескрипторах редактора
+### `STATUS_HEAP_CORRUPTION` из-за `SetClipboardData` на дескрипторах редактора
 
 Симптомы: процесс завершается с `0xc0000374` в `ntdll.dll`, иногда наружу выскакивает диалог .NET `Application Error` — на фазе снимка.
 
@@ -562,8 +562,8 @@ graph LR
 Практическая рекомендация: любую потерю, видимую в отчёте, считать признаком того, что плагин редактора подмешал неподдерживаемую нативную запись буфера, и проверять, что приложение по-прежнему работает через собственные форматы форматированного текста и картинок, а не полагается на проприетарный формат одного редактора.
 
 **Источники раздела**
-- [clipboard.rs:112-129](file://crates/win/src/clipboard.rs#L112-L129)
-- [clipboard.rs:625-638](file://crates/win/src/clipboard.rs#L625-L638)
+- [clipboard.rs:106-115](file://crates/win/src/clipboard.rs#L106-L115)
+- [clipboard.rs (is_object_handle):623-631](file://crates/win/src/clipboard.rs#L623-L631)
 
 ### Устаревшие или отложенные буферы, возвращающие нулевой указатель
 
@@ -582,8 +582,8 @@ graph LR
 Если срывается сама отложенная отрисовка, формат неотличим от реально отсутствующего тела. Вызывающая сторона получает его в `lost`, а `lost_content` решает, откажется ли движок менять буфер пользователя целиком.
 
 **Источники раздела**
-- [clipboard.rs:481-525](file://crates/win/src/clipboard.rs#L481-L525)
-- [clipboard.rs:625-691](file://crates/win/src/clipboard.rs#L625-L691)
+- [clipboard.rs (render_pending):457-498](file://crates/win/src/clipboard.rs#L457-L498)
+- [clipboard.rs (pending):620-660](file://crates/win/src/clipboard.rs#L620-L660)
 
 ### Взаимная блокировка из-за отсутствующей пары к `CloseClipboard`
 
@@ -602,11 +602,11 @@ graph LR
 Остаётся риск любого внутреннего пути, который распакует ошибку, выйдет раньше времени и пропустит вызов `close`. Поскольку ошибки `CloseClipboard` намеренно подавляются, потерянная пара молчит на месте вызова, но позже проявляется таймаутами владельца буфера или отрисовки.
 
 **Источники раздела**
-- [clipboard.rs:292-296](file://crates/win/src/clipboard.rs#L292-L296)
-- [clipboard.rs:534-544](file://crates/win/src/clipboard.rs#L534-L544)
-- [clipboard.rs:546-550](file://crates/win/src/clipboard.rs#L546-L550)
-- [clipboard.rs:563-567](file://crates/win/src/clipboard.rs#L563-L567)
-- [clipboard.rs:749-755](file://crates/win/src/clipboard.rs#L749-L755)
+- [clipboard.rs (open):247-263](file://crates/win/src/clipboard.rs#L247-L263)
+- [clipboard.rs (close):265-269](file://crates/win/src/clipboard.rs#L265-L269)
+- [clipboard.rs (read_blocks):522-540](file://crates/win/src/clipboard.rs#L522-L540)
+- [clipboard.rs (list_formats):544-562](file://crates/win/src/clipboard.rs#L544-L562)
+- [clipboard.rs (restore):704-749](file://crates/win/src/clipboard.rs#L704-L749)
 
 ### `ERROR_INVALID_WINDOW_HANDLE (0x80070578)`
 
@@ -617,19 +617,19 @@ graph LR
 Решение в этом крейте: `owner()` кэширует `HWND` на поток за `thread_local! RefCell<Option<Option<HWND>>>`. Двойной `Option` отличает «ещё не пробовали» от «пробовали и не удалось», поэтому повторные попытки не регистрируют класс заново. Сама регистрация класса — глобальная на процесс за `OnceLock`, так что одной успешной регистрации хватает всем потокам без повторного объявления имени.
 
 **Источники раздела**
-- [window.rs:59-115](file://crates/win/src/window.rs#L59-L115)
+- [window.rs (owner):48-68](file://crates/win/src/window.rs#L48-L68)
 
-### `Whole-line copy detected but cursor placement behaves oddly`
+### Whole-line copy detected but cursor placement behaves oddly
 
 Симптом: копирование без выделения вставляется как новый абзац, хотя содержимое на вид корректное.
 
-Причина: так и должно быть, это не поломка. Наличие `MSDEVLineSelect` или `VisualStudioEditorOperationsLineCutCopyClipboardClipboardTag` означает отсутствие выделения, а конвейер трактует это как «вставить новой строкой». Если собственных данных маркера у редактора нет, `is_line_copy_marker` просто возвращает false, и поведение откатывается к замене имеющегося выделения.
+Причина: так и должно быть, это не поломка. Наличие `MSDEVLineSelect` или `VisualStudioEditorOperationsLineCutCopyClipboardTag` означает отсутствие выделения, а конвейер трактует это как «вставить новой строкой». Если собственных данных маркера у редактора нет, `is_line_copy_marker` просто возвращает false, и поведение откатывается к замене имеющегося выделения.
 
 Как диагностировать: сравните `peek.extra` для строк, скопированных с ручным выделением и без него, и убедитесь, что концевой перевод строки в `peek.text` различается как ожидается. Сам по себе маркер не доказывает копирование строки целиком — сигнал подтверждает только пара «есть/нет» при выделении той же длины.
 
 **Источники раздела**
-- [clipboard.rs:144-174](file://crates/win/src/clipboard.rs#L144-L174)
-- [clipboard.rs:583-591](file://crates/win/src/clipboard.rs#L583-L591)
+- [clipboard.rs (LINE_COPY_MARKERS):188-200](file://crates/win/src/clipboard.rs#L188-L200)
+- [clipboard.rs (peek):566-593](file://crates/win/src/clipboard.rs#L566-L593)
 
 ### Пустой снимок при явно заполненном буфере обмена
 
@@ -645,8 +645,8 @@ graph LR
 Что делать: сначала посмотреть `Backup.lost_content`. Если он пуст, пустой результат действительно безвреден, а `restore` превращается в пустую операцию, потому что `snapshot_taken` ложно. Если `lost_content` непустой, отказ — намеренная защита от необратимой потери данных.
 
 **Источники раздела**
-- [clipboard.rs:527-572](file://crates/win/src/clipboard.rs#L527-L572)
-- [clipboard.rs:603-691](file://crates/win/src/clipboard.rs#L603-L691)
+- [clipboard.rs (list_formats):544-562](file://crates/win/src/clipboard.rs#L544-L562)
+- [clipboard.rs (snapshot):598-674](file://crates/win/src/clipboard.rs#L598-L674)
 
 ## Заключение
 
@@ -663,6 +663,6 @@ graph LR
 
 Окно-владелец только для сообщений снимает гонку с `NULL`-владельцем: у `WM_DESTROYCLIPBOARD` и `WM_RENDERALLFORMATS` появляется адресат, а кэш `thread_local!` с регистрацией класса под `OnceLock` соблюдает потоковые правила владения `OpenClipboard`. Для отложенных форматов нужна вторая ветка конвейера: она инициализирует COM, просит у OLE `IDataObject`, ограничивает запросы `TYMED_HGLOBAL` и освобождает каждый носитель ровно один раз — и всё это при закрытом буфере, чтобы владелец мог открыть его для отрисовки.
 
-При отказе типовые пути предсказуемы: дескрипторы объектов от редактора дают `STATUS_HEAP_CORREPTION`, если их не прикрыть; отложенные форматы аккуратно деградируют в `lost`; а забытый `CloseClipboard` невидим прямым вызывающим сторонам и проявляется позже как таймаут буфера обмена или OLE. Проверка каждого записанного ID — и при перечислении, и при обратном чтении — даёт максимально доступную гарантию, что восстановленный буфер фактически совпадает с исходным.
+При отказе типовые пути предсказуемы: дескрипторы объектов от редактора дают `STATUS_HEAP_CORRUPTION`, если их не прикрыть; отложенные форматы аккуратно деградируют в `lost`; а забытый `CloseClipboard` невидим прямым вызывающим сторонам и проявляется позже как таймаут буфера обмена или OLE. Проверка каждого записанного ID — и при перечислении, и при обратном чтении — даёт максимально доступную гарантию, что восстановленный буфер фактически совпадает с исходным.
 
 [Источники не нужны: раздел подводит итог уже разобранным фактам]

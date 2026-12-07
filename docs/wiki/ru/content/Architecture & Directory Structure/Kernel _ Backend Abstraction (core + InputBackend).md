@@ -1,7 +1,7 @@
 # Абстракция ядра и бэкенда (core + InputBackend)
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [lib.rs](file://crates/core/src/lib.rs)
 - [input.rs](file://crates/core/src/input.rs)
 - [engine.rs](file://crates/core/src/engine.rs)
@@ -61,7 +61,7 @@ graph TB
         Action["Запуск действий<br/>action.rs"]
         ClipboardContract["Трейты буфера обмена и хоткеев"]
         Recoder["Конвейер перекодировки"]
-        HotkeySpec["PhysicalKey + Spec"]
+        SpecTypes["PhysicalKey, Side, Spec<br/>hotkey.rs"]
         InputAbstraction["InputBackend<br/>input.rs"]
     end
 
@@ -70,7 +70,7 @@ graph TB
     Core --> Action
     Core --> ClipboardContract
     Core --> Recoder
-    Core --> HotkeySpec
+    Core --> SpecTypes
     Core --> InputAbstraction
 ```
 
@@ -104,7 +104,7 @@ graph TB
 **Источники раздела**
 - [lib.rs:9-21](file://crates/core/src/lib.rs#L9-L21)
 - [input.rs:9-59](file://crates/core/src/input.rs#L9-L59)
-- [engine.rs:9-90](file://crates/core/src/engine.rs#L9-L90)
+- [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)
 - [config.rs:14-68](file://crates/core/src/config.rs#L14-L68)
 
 ### Контракт трейта `InputBackend`
@@ -259,7 +259,7 @@ flowchart TD
     UpdatedTime --> Enabled{"Включён?"}
     Enabled -->|"Нет"| ClearAndReturn["Сброс и возврат Outcome по умолчанию"]
     Enabled -->|"Да"| IsRelease{"ev.down == false?"}
-    IsRelease -->|"Да"| ReleaseLogic["Удалить подходящую запись held<br/>consume только если ранее скрывали;<br/>если held пуст — одиночные правила<br/>с целой серией выдают Fire"]
+    IsRelease -->|"Да"| ReleaseLogic["Удалить подходящую запись held<br/>consume только если ранее скрывали;<br/>когда в held не осталось не-переключателей,<br/>одиночные правила с целой серией выдают Fire"]
     IsRelease -->|"Нет"| IsAutoRepeat{"Такая клавиша уже удерживается?"}
     IsAutoRepeat -->|"Да"| PropagateConsume["Передать существующий флаг hidden"]
     IsAutoRepeat -->|"Нет"| PushHeld["Добавить Held{key:false}"]
@@ -281,7 +281,8 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [engine.rs:90-204](file://crates/core/src/engine.rs#L90-L204)
+- [engine.rs:108-150](file://crates/core/src/engine.rs#L108-L150)
+- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
 
 Машина состояний накладывает четыре основных ограничения, прежде чем отдать `Fire`:
 
@@ -291,8 +292,8 @@ flowchart TD
 4. Одиночное правило выжидает до момента, когда зажатых клавиш не осталось вовсе; посторонняя клавиша внутри серии дисквалифицирует её до полного отпускания.
 
 **Источники раздела**
-- [engine.rs:23-90](file://crates/core/src/engine.rs#L23-L90)
-- [engine.rs:90-212](file://crates/core/src/engine.rs#L90-L212)
+- [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)
+- [engine.rs:92-216](file://crates/core/src/engine.rs#L92-L216)
 - [hook.rs:97-121](file://crates/win/src/hook.rs#L97-L121)
 
 ## Подробный разбор компонентов
@@ -360,7 +361,7 @@ sequenceDiagram
 `deliver` выполняется в потоке-воркере, чтобы журнал, печать в консоль, доступ к буферу обмена, запуск процессов и паузы синтетических нажатий не морили голодом колбэк хука.
 
 **Источники раздела**
-- [main.rs:520-636](file://crates/app/src/main.rs#L520-L636)
+- [main.rs:524-640](file://crates/app/src/main.rs#L524-L640)
 
 ### Полный конвейер событий: от нажатия до переменных окружения
 
@@ -397,8 +398,8 @@ sequenceDiagram
 
 **Источники диаграмм**
 - [hook.rs:97-121](file://crates/win/src/hook.rs#L97-L121)
-- [engine.rs:90-212](file://crates/core/src/engine.rs#L90-L212)
-- [main.rs:520-750](file://crates/app/src/main.rs#L520-L750)
+- [engine.rs:92-216](file://crates/core/src/engine.rs#L92-L216)
+- [main.rs:524-754](file://crates/app/src/main.rs#L524-L754)
 - [action.rs:15-99](file://crates/core/src/action.rs#L15-L99)
 
 `Action::describe` превращает `Fire` в карту переменных окружения `QEX_*`:
@@ -416,23 +417,23 @@ sequenceDiagram
 
 **Источники раздела**
 - [action.rs:15-99](file://crates/core/src/action.rs#L15-L99)
-- [main.rs:637-790](file://crates/app/src/main.rs#L637-L790)
+- [main.rs:641-803](file://crates/app/src/main.rs#L641-L803)
 
 ### Политика устаревания разрыва (`STALE_GAP_MS = 3_000`)
 
 `STALE_GAP_MS` страхует UI-сценарии, где хук видит не все нажатия: окна повышения прав UAC или полноэкранные запросы безопасности. Логика такая:
 
 1. До обновления внутреннего состояния сравнить `ev.at_ms` с `last_event_ms`.
-2. Если разница больше 3 секунд, вызвать `reset()` — он стирает `held` и `episode` и заполняет `armed` значением `None`.
+2. Если разница больше 3 секунд, вызвать `reset()` — он стирает `held`, возвращает каждый `episode` к значению по умолчанию, заполняет `armed` значением `None` и забывает открытое нажатие Caps.
 3. Затем сохранить текущую метку времени независимо от включённости.
-4. Если выключено — сразу сбросить снова и вернуть пустой результат.
+4. Если выключено или приглушено — сразу сбросить снова и вернуть пустой результат.
 
 Тесты показывают: физически удерживаемый control стирается, когда следующее наблюдаемое событие приходит после порога, поэтому позже нужна свежая комбинация с настоящим нажатием после возобновления работы, а не воскресение прежней.
 
 **Источники раздела**
-- [engine.rs:53-54](file://crates/core/src/engine.rs#L53-L54)
-- [engine.rs:97-114](file://crates/core/src/engine.rs#L97-L114)
-- [engine.rs:478-494](file://crates/core/src/engine.rs#L478-L494)
+- [engine.rs:105-110](file://crates/core/src/engine.rs#L105-L110)
+- [engine.rs:268-285](file://crates/core/src/engine.rs#L268-L285)
+- [engine.rs:531-542](file://crates/core/src/engine.rs#L531-L542)
 
 ### Отслеживание вооружённых слотов в `Armed`
 
@@ -452,23 +453,25 @@ sequenceDiagram
 **Источники раздела**
 - [engine.rs:14-21](file://crates/core/src/engine.rs#L14-L21)
 - [engine.rs:57-61](file://crates/core/src/engine.rs#L57-L61)
-- [engine.rs:139-168](file://crates/core/src/engine.rs#L139-L168)
-- [engine.rs:181-204](file://crates/core/src/engine.rs#L181-L204)
+- [engine.rs:143-190](file://crates/core/src/engine.rs#L143-L190)
+- [engine.rs:165-216](file://crates/core/src/engine.rs#L165-L216)
 
 ### Потребление удерживаемых клавиш
 
 Удерживаемые клавиши отслеживаются отдельно от правил. `Engine::held` помнит каждое нажатие вместе с тем, просили ли прятать его вывод. Отсюда три поведения:
 
-1. **Первое нажатие.** Если завершённое двойное правило требует `consume`, бит `Held.hidden` становится истинным. Одиночные правила ничего не прячут: их решение принимается на отпускании, когда клавиши уже ушли приложениям.
+1. **Первое нажатие.** Спрятать могут только завершённое двойное правило (и политика тапа Caps) — тогда бит `Held.hidden` становится истинным. Одиночные правила ничего не прячут: их решение принимается на отпускании, когда клавиши уже ушли приложениям; тест `single_rule_hides_nothing` фиксирует это как договор, а не случайность.
 2. **Автоповтор.** Последующее нажатие той же удерживаемой клавиши не даёт `Fire`, но сохраняет прежнее решение `consume`.
 3. **Отпускание.** Отпускание сопоставляется с удерживаемой клавишей; если она скрыта, `Outcome.consume` истинен, и приложение не видит лишнего key-up. После удаления из `held` дальнейшие отпускания прозрачны.
 
 Два теста проверяют, что отпускание скрытого модификатора не оставляет рассогласованное состояние модификаторов, а второе физическое завершение после отпускания трактуется как новая допустимая комбинация.
 
 **Источники раздела**
-- [engine.rs:63-69](file://crates/core/src/engine.rs#L63-L69)
-- [engine.rs:116-137](file://crates/core/src/engine.rs#L116-L137)
-- [engine.rs:505-531](file://crates/core/src/engine.rs#L505-L531)
+- [engine.rs:42-51](file://crates/core/src/engine.rs#L42-L51)
+- [engine.rs:142-150](file://crates/core/src/engine.rs#L142-L150)
+- [engine.rs:288-300](file://crates/core/src/engine.rs#L288-L300)
+- [engine.rs:447-464](file://crates/core/src/engine.rs#L447-L464)
+- [engine.rs:762-778](file://crates/core/src/engine.rs#L762-L778)
 
 ### Как `ignore_injected` разрывает циклы синтетического ввода
 
@@ -489,8 +492,8 @@ sequenceDiagram
 Тесты подтверждают: синтетическое нажатие не завершает комбинацию `ctrl+shift`, а движок с `ignore_injected = false` её принимает.
 
 **Источники раздела**
-- [engine.rs:97-101](file://crates/core/src/engine.rs#L97-L101)
-- [engine.rs:460-478](file://crates/core/src/engine.rs#L460-L478)
+- [engine.rs:92-106](file://crates/core/src/engine.rs#L92-L106)
+- [engine.rs:447-466](file://crates/core/src/engine.rs#L447-L466)
 - [config.rs:49-68](file://crates/core/src/config.rs#L49-L68)
 
 ## Анализ зависимостей
@@ -562,10 +565,10 @@ graph LR
 Для очень больших наборов правил точками оптимизации могут стать индексация по основной клавише и фильтрация вооружённых слотов по вхождению частичной спецификации — при сохранении постоянства времени обработки на событие.
 
 **Источники раздела**
-- [engine.rs:116-204](file://crates/core/src/engine.rs#L116-L204)
+- [engine.rs:111-190](file://crates/core/src/engine.rs#L111-L190)
 - [hook.rs:86-95](file://crates/win/src/hook.rs#L86-L95)
-- [main.rs:541-636](file://crates/app/src/main.rs#L541-L636)
-- [main.rs:637-715](file://crates/app/src/main.rs#L637-L715)
+- [main.rs:545-640](file://crates/app/src/main.rs#L545-L640)
+- [main.rs:641-719](file://crates/app/src/main.rs#L641-L719)
 
 ## Руководство по устранению неполадок
 
@@ -583,9 +586,9 @@ graph LR
 Журнал помнит старт прослушивания, сработавшие правила, результаты и ошибки перекодировки и исходы действий — по нему видно, на каком этапе остановилась обработка.
 
 **Источники раздела**
-- [engine.rs:97-114](file://crates/core/src/engine.rs#L97-L114)
-- [engine.rs:139-155](file://crates/core/src/engine.rs#L139-L155)
-- [main.rs:541-750](file://crates/app/src/main.rs#L541-L750)
+- [engine.rs:92-118](file://crates/core/src/engine.rs#L92-L118)
+- [engine.rs:143-163](file://crates/core/src/engine.rs#L143-L163)
+- [main.rs:545-754](file://crates/app/src/main.rs#L545-L754)
 
 ## Заключение
 
@@ -684,4 +687,4 @@ impl InputBackend for MyBackend {
 **Источники раздела**
 - [input.rs:33-56](file://crates/core/src/input.rs#L33-L56)
 - [lib.rs:22-51](file://crates/win/src/lib.rs#L22-L51)
-- [engine.rs:23-90](file://crates/core/src/engine.rs#L23-L90)
+- [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)

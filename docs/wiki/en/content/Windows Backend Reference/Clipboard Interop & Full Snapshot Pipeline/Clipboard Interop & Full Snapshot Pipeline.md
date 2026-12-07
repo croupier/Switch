@@ -39,9 +39,9 @@ At the workspace level, the Windows clipboard implementation lives under `crates
 ```mermaid
 graph TB
     subgraph "Switch Workspace"
-        Core["crates/core<br/>engine, action, clipboard trait"]
+        Core["crates/core<br/>engine, action, clipboard, record"]
         Win["crates/win<br/>clipboard + window + hook"]
-        App["crates/app<br/>main + tray + record"]
+        App["crates/app<br/>main + tray"]
         Console["crates/win/console.rs<br/>CONOUT$/CONIN$/NUL"]
     end
 
@@ -52,16 +52,16 @@ graph TB
 ```
 
 **Diagram sources**
-- [lib.rs (win):1-20](file://crates/win/src/lib.rs#L1-L20)
-- [console.rs:34-39](file://crates/win/src/console.rs#L34-L39)
-- [Cargo.toml:38-40](file://Cargo.toml#L38-L40)
+- [lib.rs (win):1-54](file://crates/win/src/lib.rs#L1-L54)
+- [console.rs (open_device):34-65](file://crates/win/src/console.rs#L34-L65)
+- [Cargo.toml:35-37](file://Cargo.toml#L35-L37)
 
 `console.rs` is relevant here because it is the only other place in the Windows crate that opens special device names such as `CONOUT$`, `CONIN$`, and `NUL` using Win32 `CreateFileW` semantics. Those device-name opens are unrelated to the clipboard snapshot, but they share the same low-level handle ownership philosophy.
 
 **Section sources**
-- [lib.rs (win):1-51](file://crates/win/src/lib.rs#L1-L51)
-- [console.rs:34-39](file://crates/win/src/console.rs#L34-L39)
-- [Cargo.toml:38-40](file://Cargo.toml#L38-L40)
+- [lib.rs (win):1-54](file://crates/win/src/lib.rs#L1-L54)
+- [console.rs (open_device):34-65](file://crates/win/src/console.rs#L34-L65)
+- [Cargo.toml:35-37](file://Cargo.toml#L35-L37)
 
 ## Core Components
 
@@ -81,39 +81,39 @@ The main type is `WinClipboard`, carrying retry counts for an often-contentious 
 The struct embeds these values rather than passing them through every call because a bare `dyn Clipboard` cannot own a Win32-owned handle.
 
 **Section sources**
-- [clipboard.rs:203-245](file://crates/win/src/clipboard.rs#L203-L245)
+- [clipboard.rs:211-236](file://crates/win/src/clipboard.rs#L211-L236)
 
-### `WinClipboard::open` and `close`
+### `open()` and `close()`
 
 `open` asks `crate::window::owner()` for the current thread's message-only window and then retries `OpenClipboard` up to `tries.max(1)` times, recording the last error when every attempt fails. Closing ignores errors because either the clipboard was already closed or this process never held it.
 
 Because `OpenClipboard` can be held briefly by Explorer, browsers, or the Clipboard history service, both sides poll instead of failing immediately.
 
 **Section sources**
-- [clipboard.rs:246-291](file://crates/win/src/clipboard.rs#L246-L291)
+- [clipboard.rs:247-269](file://crates/win/src/clipboard.rs#L247-L269)
 
 ### `list_formats` and `format_ids`
 
 `list_formats` opens the clipboard, enumerates every format ID starting from zero, resolves each ID to a human-readable name through `GetClipboardFormatNameW`, and falls back to a textual constant name or `"формат #{id}"` for unrecognized IDs. It repeats once if the first enumeration returns nothing, because `CloseClipboard` followed immediately by a new `OpenClipboard` can report an empty set even when formats are present.
 
 **Section sources**
-- [clipboard.rs:292-312](file://crates/win/src/clipboard.rs#L292-L312)
-- [clipboard.rs:550-572](file://crates/win/src/clipboard.rs#L550-L572)
+- [clipboard.rs:544-562](file://crates/win/src/clipboard.rs#L544-L562)
+- [clipboard.rs (format_ids):272-283](file://crates/win/src/clipboard.rs#L272-L283)
 
 ### `read_blocks` and `copy_format`
 
 After the list is known, `read_blocks` reopens the clipboard once per attempt and maps each listed format through `copy_format`. A `None` in the returned triple means either delay rendering did not supply data or the handle is an object reference rather than movable memory. After the loop, `close` releases ownership.
 
 **Section sources**
-- [clipboard.rs:527-548](file://crates/win/src/clipboard.rs#L527-L548)
-- [clipboard.rs:355-367](file://crates/win/src/clipboard.rs#L355-L367)
+- [clipboard.rs:522-540](file://crates/win/src/clipboard.rs#L522-L540)
+- [clipboard.rs (copy_format):338-347](file://crates/win/src/clipboard.rs#L338-L347)
 
 ### `peek`
 
 `peek` opens the clipboard exactly once per call, reads `CF_UNICODETEXT` through `read_text`, builds the full format list, computes `buffer_kind`, collects non-text format names for diagnostics and whole-line detection, and closes again. It is intentionally lightweight compared to `snapshot` because it does not grab arbitrary global memory or ask OLE to render anything.
 
 **Section sources**
-- [clipboard.rs:574-601](file://crates/win/src/clipboard.rs#L574-L601)
+- [clipboard.rs:566-593](file://crates/win/src/clipboard.rs#L566-L593)
 
 ## Architecture Overview
 
@@ -155,9 +155,9 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [clipboard.rs:355-481](file://crates/win/src/clipboard.rs#L355-L481)
-- [clipboard.rs:527-572](file://crates/win/src/clipboard.rs#L527-L572)
-- [clipboard.rs:603-691](file://crates/win/src/clipboard.rs#L603-L691)
+- [clipboard.rs (snapshot):598-674](file://crates/win/src/clipboard.rs#L598-L674)
+- [clipboard.rs (read_blocks):522-540](file://crates/win/src/clipboard.rs#L522-L540)
+- [clipboard.rs (render_pending):457-483](file://crates/win/src/clipboard.rs#L457-L483)
 
 ## Detailed Component Analysis
 
@@ -187,7 +187,7 @@ The module declares every standard clipboard format ID directly instead of impor
 The distinction is deliberate: `is_text_format` answers the practical question *"can this format carry text we can use,"* whereas `is_content_format` answers the safety question *"if we lose this format during snapshotting, should the whole recoding pipeline abort?"* Service sidecars such as locale and null are neither text nor content.
 
 **Section sources**
-- [clipboard.rs:36-148](file://crates/win/src/clipboard.rs#L36-L148)
+- [clipboard.rs:44-66](file://crates/win/src/clipboard.rs#L44-L66)
 
 ### `is_text_format`
 
@@ -196,8 +196,8 @@ Returns true for `CF_TEXT`, `CF_OEMTEXT`, `CF_UNICODETEXT`, `CF_LOCALE`, and `CF
 The companion reader targets only `CF_UNICODETEXT`. That is the format most applications actually look at first, so `peek.text` usually succeeds even when older legacy text is also present.
 
 **Section sources**
-- [clipboard.rs:68-82](file://crates/win/src/clipboard.rs#L68-L82)
-- [clipboard.rs:391-399](file://crates/win/src/clipboard.rs#L391-L399)
+- [clipboard.rs:69-74](file://crates/win/src/clipboard.rs#L69-L74)
+- [clipboard.rs (read_text):392-398](file://crates/win/src/clipboard.rs#L392-L398)
 
 ### `CONTENT_NAMES` and `is_content_format`
 
@@ -212,17 +212,17 @@ A number of dynamic clipboard formats are registered by name rather than by fixe
 Content matters enough that losing it is treated as fatal: the engine refuses to overwrite a user's buffer if something observable would not come back. This is why the full snapshot copies every format, not just text.
 
 **Section sources**
-- [clipboard.rs:84-110](file://crates/win/src/clipboard.rs#L84-L110)
+- [clipboard.rs:90-102](file://crates/win/src/clipboard.rs#L90-L102)
 
 ### `is_object_handle` and `OBJECT_HANDLE_NAMES`
 
-Some formats declare themselves in the list but do not put their data inside a moveable global-memory block. `CF_BITMAP` and `CF_ENHMETAFILE` return GDI object handles; `DataObject` and `Ole Private Data` return OLE object references. Calling `GlobalLock` on them is not merely useless — empirical probes crashed the process with `STATUS_HEAP_CORRECTION` (`0xc0000374`) in `ntdll.dll`, sometimes surfaced as a .NET `Application Error`.
+Some formats declare themselves in the list but do not put their data inside a moveable global-memory block. `CF_BITMAP` and `CF_ENHMETAFILE` return GDI object handles; `DataObject` and `Ole Private Data` return OLE object references. Calling `GlobalLock` on them is not merely useless — empirical probes crashed the process with `STATUS_HEAP_CORRUPTION` (`0xc0000374`) in `ntdll.dll`, sometimes surfaced as a .NET `Application Error`.
 
 The guard skips any of these IDs and names. Formats classified as object handles are routed straight into the lost list because they cannot be converted to `TYMED_HGLOBAL`, which is the only medium type `render_pending` understands.
 
 **Section sources**
-- [clipboard.rs:112-129](file://crates/win/src/clipboard.rs#L112-L129)
-- [clipboard.rs:634-638](file://crates/win/src/clipboard.rs#L634-L638)
+- [clipboard.rs:111-115](file://crates/win/src/clipboard.rs#L111-L115)
+- [clipboard.rs (is_object_handle):623-631](file://crates/win/src/clipboard.rs#L623-L631)
 
 ### `IMAGE_NAMES` and `FILE_NAMES`
 
@@ -234,9 +234,9 @@ These name-only buckets widen the two shape detectors:
 Both are folded into `buffer_kind` so the pipeline detects mixed or purely-image buffers correctly even when the numeric ID is missing.
 
 **Section sources**
-- [clipboard.rs:131-142](file://crates/win/src/clipboard.rs#L131-L142)
+- [clipboard.rs:119-127](file://crates/win/src/clipboard.rs#L119-L127)
 
-### `buffer_kind(listed)`
+### `buffer_kind()`
 
 `buffer_kind` scans the format list exactly once and sets three independent bits:
 
@@ -273,10 +273,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [clipboard.rs:131-169](file://crates/win/src/clipboard.rs#L131-L169)
+- [clipboard.rs:134-171](file://crates/win/src/clipboard.rs#L134-L171)
 
 **Section sources**
-- [clipboard.rs:131-169](file://crates/win/src/clipboard.rs#L131-L169)
+- [clipboard.rs:134-171](file://crates/win/src/clipboard.rs#L134-L171)
 
 ### `LINE_COPY_MARKERS` and `is_line_copy_marker`
 
@@ -295,14 +295,14 @@ Their intent is a hint to paste logic: paste the copied line as a new line rathe
 
 Therefore the presence of either marker is a proxy for "the user did not select anything," not a proxy for "this is a whole line." The actual bytes are inspected for the newline to decide insertion behavior.
 
-Reading the marker payload back fails with `ERROR_INVALID_HANDLE`. Writing either format back into the clipboard via `SetClipboardData` crashes the process with `STATUS_HEAP_CORRECTION`. Consequently:
+Reading the marker payload back fails with `ERROR_INVALID_HANDLE`. Writing either format back into the clipboard via `SetClipboardData` crashes the process with `STATUS_HEAP_CORRUPTION`. Consequently:
 
 - They are excluded from content by `is_content_format`.
 - They are ignored when reconstructing the buffer.
 - They are consumed solely as a unidirectional signal in `peek`: found → no explicit selection → suppress normal text replacement at insertion time.
 
 **Section sources**
-- [clipboard.rs:144-174](file://crates/win/src/clipboard.rs#L144-L174)
+- [clipboard.rs (LINE_COPY_MARKERS):188-200](file://crates/win/src/clipboard.rs#L188-L200)
 
 ### Device opens: `CONOUT$`, `CONIN$`, and `NUL`
 
@@ -319,8 +319,8 @@ Each name is opened with `CreateFileW` as an ordinary file handle, then checked 
 These device opens share no code with the clipboard pipeline; they appear here because they follow the same principle of treating special OS resource names as ordinary file-like descriptors and validating that the resulting handle is usable before handing it upward.
 
 **Section sources**
-- [console.rs:31-39](file://crates/win/src/console.rs#L31-L39)
-- [console.rs:95-129](file://crates/win/src/console.rs#L95-L129)
+- [console.rs (open_device):34-65](file://crates/win/src/console.rs#L34-L65)
+- [console.rs (prepare_stdio):101-142](file://crates/win/src/console.rs#L101-L142)
 
 ### `window.rs`: the `QEX.Switch.ClipboardOwner` class and why it is mandatory
 
@@ -351,8 +351,8 @@ stateDiagram-v2
 ```
 
 **Diagram sources**
-- [window.rs:1-30](file://crates/win/src/window.rs#L1-L30)
-- [window.rs:33-57](file://crates/win/src/window.rs#L33-L57)
+- [window.rs (CLASS_NAME):29-34](file://crates/win/src/window.rs#L29-L34)
+- [window.rs (owner):54-68](file://crates/win/src/window.rs#L54-L68)
 
 #### Per-thread locality
 
@@ -390,10 +390,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [window.rs:59-115](file://crates/win/src/window.rs#L59-L115)
+- [window.rs (owner):54-118](file://crates/win/src/window.rs#L54-L118)
 
 **Section sources**
-- [window.rs:1-115](file://crutes/win/src/window.rs#L1-L115)
+- [window.rs (owner):48-118](file://crates/win/src/window.rs#L48-L118)
 
 ### Delay-rendered formats, COM initialization, and why the clipboard must stay closed
 
@@ -434,11 +434,11 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [clipboard.rs:508-524](file://crates/win/src/clipboard.rs#L508-L524)
-- [clipboard.rs:481-525](file://crates/win/src/clipboard.rs#L481-L525)
+- [clipboard.rs (ensure_com):506-511](file://crates/win/src/clipboard.rs#L506-L511)
+- [clipboard.rs (render_pending):457-498](file://crates/win/src/clipboard.rs#L457-L498)
 
 **Section sources**
-- [clipboard.rs:481-525](file://crates/win/src/clipboard.rs#L481-L525)
+- [clipboard.rs (pending):633-651](file://crates/win/src/clipboard.rs#L633-L651)
 
 ### `snapshot` decision flow
 
@@ -477,10 +477,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [clipboard.rs:603-691](file://crates/win/src/clipboard.rs#L603-L691)
+- [clipboard.rs:598-674](file://crates/win/src/clipboard.rs#L598-L674)
 
 **Section sources**
-- [clipboard.rs:603-691](file://crates/win/src/clipboard.rs#L603-L691)
+- [clipboard.rs:598-674](file://crates/win/src/clipboard.rs#L598-L674)
 
 ### `set_text`, `put_bytes`, and restoration integrity
 
@@ -496,9 +496,9 @@ flowchart TD
 If either check fails, `restore` reports the format name and failure mode so callers can refuse further editing. Restoring exactly the original bytes matters because encoding, truncation, or replacement of an unexpected extra format would otherwise look indistinguishable from success.
 
 **Section sources**
-- [clipboard.rs:369-390](file://crates/win/src/clipboard.rs#L369-L390)
-- [clipboard.rs:384-402](file://crates/win/src/clipboard.rs#L384-L402)
-- [clipboard.rs:693-748](file://crates/win/src/clipboard.rs#L693-L748)
+- [clipboard.rs:680-691](file://crates/win/src/clipboard.rs#L680-L691)
+- [clipboard.rs (put_bytes):364-378](file://crates/win/src/clipboard.rs#L364-L378)
+- [clipboard.rs (restore):704-749](file://crates/win/src/clipboard.rs#L704-L749)
 
 ## Dependency Analysis
 
@@ -517,9 +517,9 @@ graph LR
 ```
 
 **Diagram sources**
-- [clipboard.rs:23-34](file://crates/win/src/clipboard.rs#L23-L34)
-- [clipboard.rs:508-524](file://crates/win/src/clipboard.rs#L508-L524)
-- [window.rs:25-31](file://crates/win/src/window.rs#L25-L31)
+- [clipboard.rs:24-43](file://crates/win/src/clipboard.rs#L24-L43)
+- [clipboard.rs (render_pending):457-498](file://crates/win/src/clipboard.rs#L457-L498)
+- [window.rs (CLASS_NAME):29-30](file://crates/win/src/window.rs#L29-L30)
 
 The dependencies are mostly outward-facing FFI boundaries. Internal coupling is narrow: `clipboard.rs` imports only `crate::window::owner` from its sibling module, while `window.rs` has no reverse import. This keeps clipboard behavior reproducible in tests that construct alternative owners, and allows the message-window lifecycle to be discussed independently of snapshot fidelity.
 
@@ -546,7 +546,7 @@ For large screenshots, the dominant cost is copying the DIB/DIBV5 payload, not e
 
 ## Troubleshooting Guide
 
-### `STATUS_HEAP_CORREPTION` from `SetClipboardData` on editor-owned handles
+### `STATUS_HEAP_CORRUPTION` from `SetClipboardData` on editor-owned handles
 
 Symptoms: the process terminates with `0xc0000374` in `ntdll.dll`, occasionally surfacing as a .NET `Application Error` dialog during the snapshot phase.
 
@@ -562,8 +562,8 @@ Mitigation in this pipeline:
 The recommended operational response is to treat any reporter-visible loss as a signal that an editor plugin injected an unsupported native clipboard entry, and to verify that the application still functions through its own rich-text and image formats rather than relying on a proprietary editor-only format.
 
 **Section sources**
-- [clipboard.rs:112-129](file://crates/win/src/clipboard.rs#L112-L129)
-- [clipboard.rs:625-638](file://crates/win/src/clipboard.rs#L625-L638)
+- [clipboard.rs:106-115](file://crates/win/src/clipboard.rs#L106-L115)
+- [clipboard.rs (is_object_handle):623-631](file://crates/win/src/clipboard.rs#L623-L631)
 
 ### Stale or delay-rendered buffers returning null pointers
 
@@ -582,8 +582,8 @@ Pipeline handling:
 If delay rendering itself fails, the format is indistinguishable from a genuinely missing payload. The caller receives it in `lost`, and `lost_content` determines whether the engine decides not to replace the user's buffer at all.
 
 **Section sources**
-- [clipboard.rs:481-525](file://crates/win/src/clipboard.rs#L481-L525)
-- [clipboard.rs:625-691](file://crates/win/src/clipboard.rs#L625-L691)
+- [clipboard.rs (render_pending):457-498](file://crates/win/src/clipboard.rs#L457-L498)
+- [clipboard.rs (pending):620-660](file://crates/win/src/clipboard.rs#L620-L660)
 
 ### Deadlock from unpaired `CloseClipboard`
 
@@ -602,11 +602,11 @@ Current safeguards:
 A remaining hazard is any internal path that could unwrap an error, return early, and skip the `close` call. Because `CloseClipboard` errors are intentionally suppressed, a missed pair is silent at the call site but manifests later as clipboard-owner or render timeouts.
 
 **Section sources**
-- [clipboard.rs:292-296](file://crates/win/src/clipboard.rs#L292-L296)
-- [clipboard.rs:534-544](file://crates/win/src/clipboard.rs#L534-L544)
-- [clipboard.rs:546-550](file://crates/win/src/clipboard.rs#L546-L550)
-- [clipboard.rs:563-567](file://crates/win/src/clipboard.rs#L563-L567)
-- [clipboard.rs:749-755](file://crates/win/src/clipboard.rs#L749-L755)
+- [clipboard.rs (open):247-263](file://crates/win/src/clipboard.rs#L247-L263)
+- [clipboard.rs (close):265-269](file://crates/win/src/clipboard.rs#L265-L269)
+- [clipboard.rs (read_blocks):522-540](file://crates/win/src/clipboard.rs#L522-L540)
+- [clipboard.rs (list_formats):544-562](file://crates/win/src/clipboard.rs#L544-L562)
+- [clipboard.rs (restore):704-749](file://crates/win/src/clipboard.rs#L704-L749)
 
 ### `ERROR_INVALID_WINDOW_HANDLE (0x80070578)`
 
@@ -617,19 +617,19 @@ Cause: the handle passed to `OpenClipboard` belongs to a different thread. Windo
 Resolution implemented in this crate: `owner()` caches a per-thread `HWND` behind `thread_local! RefCell<Option<Option<HWND>>>`. The double `Option` distinguishes "never tried" from "tried and failed," so subsequent attempts do not perform redundant class registration. Class registration itself is process-global behind `OnceLock`, so one successful registration serves all threads without re-registering the name.
 
 **Section sources**
-- [window.rs:59-115](file://crates/win/src/window.rs#L59-L115)
+- [window.rs (owner):48-68](file://crates/win/src/window.rs#L48-L68)
 
-### `Whole-line copy detected but cursor placement behaves oddly`
+### Whole-line copy detected but cursor placement behaves oddly
 
 Symptom: a copy performed without selecting anything pastes as a new paragraph even though the visual content looks correct.
 
-Cause: this is expected, not broken. Presence of `MSDEVLineSelect` or `VisualStudioEditorOperationsLineCutCopyClipboardClipboardTag` indicates no selection, which the pipeline interprets as "insert as a new line." If the editor's own marker data is unavailable, `is_line_copy_marker` simply returns false and the behavior falls back to replacing whatever selection is present.
+Cause: this is expected, not broken. Presence of `MSDEVLineSelect` or `VisualStudioEditorOperationsLineCutCopyClipboardTag` indicates no selection, which the pipeline interprets as "insert as a new line." If the editor's own marker data is unavailable, `is_line_copy_marker` simply returns false and the behavior falls back to replacing whatever selection is present.
 
 Diagnostic guidance: compare `peek.extra` for lines copied with and without a manual selection, and confirm the trailing newline in `peek.text` differs appropriately. Marker presence alone does not prove a full-line copy — the presence/absence contrast against an identical-length selection is what validates the signal.
 
 **Section sources**
-- [clipboard.rs:144-174](file://crates/win/src/clipboard.rs#L144-L174)
-- [clipboard.rs:583-591](file://crates/win/src/clipboard.rs#L583-L591)
+- [clipboard.rs (LINE_COPY_MARKERS):188-200](file://crates/win/src/clipboard.rs#L188-L200)
+- [clipboard.rs (peek):566-593](file://crates/win/src/clipboard.rs#L566-L593)
 
 ### Empty snapshot from a supposedly populated clipboard
 
@@ -645,8 +645,8 @@ Likely causes in increasing order of suspicion:
 Recovery: inspect `Backup.lost_content` first. If it is empty, the empty result is genuinely benign and `restore` becomes a no-op because `snapshot_taken` is false. If `lost_content` is non-empty, the failure is intentional protection against irreversible data loss.
 
 **Section sources**
-- [clipboard.rs:527-572](file://crates/win/src/clipboard.rs#L527-L572)
-- [clipboard.rs:603-691](file://crates/win/src/clipboard.rs#L603-L691)
+- [clipboard.rs (list_formats):544-562](file://crates/win/src/clipboard.rs#L544-L562)
+- [clipboard.rs (snapshot):598-674](file://crates/win/src/clipboard.rs#L598-L674)
 
 ## Conclusion
 
@@ -663,6 +663,6 @@ The `LINE_COPY_MARKERS` observation is a useful example of protocol-by-observati
 
 The message-only owner window resolves the `NULL`-owner race by giving `WM_DESTROYCLIPBOARD` and `WM_RENDERALLFORMATS` somewhere to go, while the `thread_local!` cache plus `OnceLock`-protected class registration respects `OpenClipboard`'s per-thread ownership rules. Delay-rendered formats require a second pipeline branch that initializes COM, asks OLE for `IDataObject`, restricts requests to `TYMED_HGLOBAL`, and releases every medium exactly once — all while keeping the clipboard closed so the owner can open it for rendering.
 
-On failure, the common paths are predictable: editor-owned object handles produce `STATUS_HEAP_CORREPTION` unless guarded; delay-rendered formats degrade gracefully into `lost`; and a missed `CloseClipboard` remains invisible to direct callers, surfacing instead as a subsequent clipboard or OLE timeout. Verifying each recorded ID both in enumeration and in a readback round gives the strongest available guarantee that a restored buffer is materially identical to what was originally present.
+On failure, the common paths are predictable: editor-owned object handles produce `STATUS_HEAP_CORRUPTION` unless guarded; delay-rendered formats degrade gracefully into `lost`; and a missed `CloseClipboard` remains invisible to direct callers, surfacing instead as a subsequent clipboard or OLE timeout. Verifying each recorded ID both in enumeration and in a readback round gives the strongest available guarantee that a restored buffer is materially identical to what was originally present.
 
 [No sources needed since this section summarizes findings already cited]

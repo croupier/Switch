@@ -14,7 +14,7 @@
 
 | Платформа | Состояние | Где смотреть |
 | --- | --- | --- |
-| Windows | релиз 0.2.0 | `master`, тег `v0.2.0` (предыдущий — `v0.1.0` на `b2c7062`) |
+| Windows | релиз 0.3.0 | `master`, тег `v0.3.0` (предыдущие — `v0.2.0` на `080320a`, `v0.1.0` на `b2c7062`) |
 | Linux | начало портирования | ветка `linux` |
 | macOS | не начиналось | — |
 
@@ -95,11 +95,11 @@
 
 ## Документация (Repo Wiki)
 
-Кроме этого README, проект документирован выгрузкой Qoder Repo Wiki — 35 страниц в двух локалях:
+Кроме этого README, проект документирован выгрузкой Qoder Repo Wiki — 39 страниц в двух локалях:
 `docs/wiki/en/content` (оригинал) и `docs/wiki/ru/content` (русский перевод). Дерево файлов
 зеркальное: путь страницы совпадает, отличается только каталог локали. Начать стоит с
-[Project Overview](docs/wiki/en/content/Project%20Overview.md) /
-[обзора на русском](docs/wiki/ru/content/Project%20Overview.md), далее —
+[Project Overview](docs/wiki/en/content/Project%20Overview/Project%20Overview.md) /
+[обзора на русском](docs/wiki/ru/content/Project%20Overview/Project%20Overview.md), далее —
 [Getting Started & Developer Setup](docs/wiki/en/content/Getting%20Started%20%26%20Developer%20Setup.md) /
 [сборка и первый прогон](docs/wiki/ru/content/Getting%20Started%20%26%20Developer%20Setup.md) и
 [Operations, Debugging & Known Limitations](docs/wiki/en/content/Operations%2C%20Debugging%20%26%20Known%20Limitations.md) /
@@ -109,13 +109,13 @@
 
 | Раздел | Страниц | О чём | Ссылки |
 | --- | ---: | --- | --- |
-| Project Overview | 1 | постановка задачи и модель «событие → `KeyEvent` → `Engine` → `Fire`» | [EN](docs/wiki/en/content/Project%20Overview.md) · [RU](docs/wiki/ru/content/Project%20Overview.md) |
+| Project Overview | 2 | постановка задачи и модель «событие → `KeyEvent` → `Engine` → `Fire`», отдельно — конвейер сборки сайта и документации | [EN](docs/wiki/en/content/Project%20Overview/Project%20Overview.md) · [RU](docs/wiki/ru/content/Project%20Overview/Project%20Overview.md) |
 | Getting Started & Developer Setup | 1 | сборка, запуск, первый прогон | [EN](docs/wiki/en/content/Getting%20Started%20%26%20Developer%20Setup.md) · [RU](docs/wiki/ru/content/Getting%20Started%20%26%20Developer%20Setup.md) |
 | Operations, Debugging & Known Limitations | 1 | журнал, отладка, известные ограничения | [EN](docs/wiki/en/content/Operations%2C%20Debugging%20%26%20Known%20Limitations.md) · [RU](docs/wiki/ru/content/Operations%2C%20Debugging%20%26%20Known%20Limitations.md) |
 | Architecture & Directory Structure | 5 | слои, структура workspace, абстракция `InputBackend`, состав Windows-слоя, приложение и рекордер | [EN](docs/wiki/en/content/Architecture%20%26%20Directory%20Structure/Architecture%20%26%20Directory%20Structure.md) · [RU](docs/wiki/ru/content/Architecture%20%26%20Directory%20Structure/Architecture%20%26%20Directory%20Structure.md) |
 | Core Engine Reference | 9 | конфиг, спецификация клавиш и её разбор, движок правил, таблицы перекодировки, журнал, запуск действия, публичный API ядра | [EN](docs/wiki/en/content/Core%20Engine%20Reference/Core%20Engine%20Reference.md) · [RU](docs/wiki/ru/content/Core%20Engine%20Reference/Core%20Engine%20Reference.md) |
 | Windows Backend Reference | 12 | хук и инъекции, буфер обмена и полный снимок, фокус и окна, консоль и стандартные потоки, мьютекс экземпляра и IPC | [EN](docs/wiki/en/content/Windows%20Backend%20Reference/Windows%20Backend%20Reference.md) · [RU](docs/wiki/ru/content/Windows%20Backend%20Reference/Windows%20Backend%20Reference.md) |
-| Application Binary & Tooling | 6 | `switch.exe`, интерактивная запись хоткея, трей, `switch.bat`, `stub.exe`, справочник ключей CLI | [EN](docs/wiki/en/content/Application%20Binary%20%26%20Tooling/Application%20Binary%20%26%20Tooling.md) · [RU](docs/wiki/ru/content/Application%20Binary%20%26%20Tooling/Application%20Binary%20%26%20Tooling.md) |
+| Application Binary & Tooling | 9 | `switch.exe`, интерактивная запись хоткея, трей, `switch.bat`, `stub.exe`, справочник ключей CLI, окно настройки на Tauri, MSI-установщик и версии в ресурсах exe | [EN](docs/wiki/en/content/Application%20Binary%20%26%20Tooling/Application%20Binary%20%26%20Tooling.md) · [RU](docs/wiki/ru/content/Application%20Binary%20%26%20Tooling/Application%20Binary%20%26%20Tooling.md) |
 
 Страницы читаются и на GitHub, и в редакторе: обычный Markdown со схемами mermaid, а ссылки вида
 `file://…` внутри них указывают на файлы репозитория. В переводе структура страницы совпадает с
@@ -186,6 +186,13 @@ installer\build.ps1 -SkipCompile   # взять готовые target\release\*.
 не переписывать README после каждой пересборки. Автозапуска в установщике 0.2.0 ещё нет — это
 первый пункт 0.2.1, а пока ярлык на `switch.exe` кладут в папку «Автозагрузка» (описано на
 странице установки).
+
+Для 0.3.0 все три файла собраны из отмеченного коммита тем же прогоном `installer\build.ps1`
+(без `-SkipCompile`); хеш коммита, размеры и MD5 — в теле релиза `v0.3.0`. В 0.3.0 приехали умная
+замена, вытеснение второго экземпляра, `PerMonitorV2` в ресурсах exe, запрос «Да/Нет» на выходе и
+гейт `DELIVERING`: на время перекодировки слушатель не перехватывает клавиатуру вовсе. Автозапуска
+в MSI по-прежнему нет — первый пункт следующей версии, а пока ярлык на `switch.exe` кладут в папку
+«Автозагрузка».
 
 ## Конфиг (`config.json` рядом с switch.exe)
 
@@ -270,6 +277,8 @@ switch --init                              создать конфиг по ум
 | `fix/audit-blockers` | `2531461` | правки по аудиту 2026-12-06: критические ошибки, release-профиль, ресурсы exe, потолок журнала, документация | влита в 0.2.0 |
 | `feat/no-selection-restore` | `dfb25fb` | после перекодировки выделение не возвращается; фолбэк «последнее слово» остаётся | влита в 0.2.0 |
 | `feat/msi-installer` | `c42739a` | `installer/product.wxs` + `installer/build.ps1`: per-user MSI, замеры установки и удаления | влита в 0.2.0 (вершина ветки — коммит релиза) |
+| `feat/listener-takeover` | `8f7ff51` | вытеснение второго экземпляра: вежливый выход `--signal takeover` с ожиданием 2 с, иначе `TerminateProcess`; замеры 51 мс и 2 015 мс | влита в 0.3.0 |
+| `feat/smart-replace` | `3bba49c` | умная замена латинских сегментов рядом с кириллицей, своё выделение целиком, `PerMonitorV2` в ресурсах exe, «Да/Нет» на выходе, номер билда только в подсказке, гейт `DELIVERING` на время прохода | влита в 0.3.0 |
 
 В таблице — коммит этапа. Кончик ветки может стоять на несколько служебных коммитов дальше
 (README и выгрузка вики): например, у `feat/double-hotkey` этап — `5c2e260`, а вершина — `da67e06`.
@@ -285,6 +294,8 @@ switch --init                              создать конфиг по ум
   отвечает (старая сборка без обработчика, зависший поток), снимает её через `TerminateProcess`.
   Принудительный путь не дописывает журнал и оставляет в лотке мёртвую иконку до наведения курсора.
 - Консоль под фокусом — срабатывание пропускается полностью.
+- Пока перекодировка идёт, слушатель не перехватывает ничего: новые нажатия хоткея не встают в
+  очередь, а набранное в этот момент уходит в окно как есть.
 - Иконку трея Windows 11 по умолчанию прячет в overflow-области лотка.
 - Автозапуска нет: ни галки в MSI 0.2.0, ни ключа `HKCU\...\Run`. Слушателя поднимают вручную или
   ярлыком в папке «Автозагрузка».

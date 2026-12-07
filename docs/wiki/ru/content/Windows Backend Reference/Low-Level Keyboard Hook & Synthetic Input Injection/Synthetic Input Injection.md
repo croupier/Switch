@@ -1,7 +1,7 @@
 # Инъекция синтетического ввода
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [inject.rs](file://crates/win/src/inject.rs)
 - [vk.rs](file://crates/win/src/vk.rs)
 - [lib.rs](file://crates/win/src/lib.rs)
@@ -44,7 +44,7 @@ graph TB
     subgraph "crates/core"
         HOTKEY["core/hotkey.rs"]
         INPUT["core/input.rs"]
-        RECODE["core/recode.rs"]
+        CLIP["core/clipboard.rs"]
     end
     subgraph "crates/stub"
         STUB["stub/main.rs"]
@@ -55,19 +55,19 @@ graph TB
     INJECT --> INPUT
     HOOK --> HOTKEY
     HOOK --> INPUT
-    RECODE --> HOTKEY
-    STUB --> HOTKEY
+    CLIP --> RECODE["core/recode.rs"]
+    STUB --> JOURNAL["core/journal.rs"]
 ```
 
 **Источники диаграмм**
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
-- [hotkey.rs:247-286](file://crates/core/src/hotkey.rs#L247-L286)
+- [hotkey.rs:239-283](file://crates/core/src/hotkey.rs#L239-L283)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 
 **Источники раздела**
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 
 ## Основные компоненты
@@ -75,7 +75,7 @@ graph TB
 
 | Функция | Краткая сигнатура | Ответственность |
 |---|---|---|
-| `send_keys` | `(keys: &[PhysicalKey], down: bool) -> Result<(), BackendError>` | Собрать структуры `KEYBD_INPUT` и отправить их через `SendInput`. |
+| `send_keys` | `(keys: &[PhysicalKey], down: bool) -> Result<(), BackendError>` | Собрать структуры `KEYBDINPUT` и отправить их через `SendInput`. |
 | `wait_for_release` | `(keys: &[PhysicalKey], timeout: Duration) -> Vec<PhysicalKey>` | Активным опросом ждать, пока все запрошенные клавиши физически отпустят; возвращает те, что ещё удерживаются. |
 | `held_keys` | `(keys: &[PhysicalKey]) -> Vec<PhysicalKey>` | Вспомогательная фильтрация поверх `GetAsyncKeyState`; описывает инвариант скрытых клавиш. |
 | `force_release` | `(keys: &[PhysicalKey]) -> Result<Vec<String>, BackendError>` | Синтезировать key-up для каждой ещё удерживаемой клавиши и вернуть их отображаемые имена. |
@@ -111,13 +111,13 @@ sequenceDiagram
 ```
 
 **Источники диаграмм**
-- [lib.rs:36-44](file://crates/win/src/lib.rs#L36-L44)
-- [inject.rs:17-52](file://crates/win/src/inject.rs#L17-L52)
-- [vk.rs:126-152](file://crates/win/src/vk.rs#L126-L152)
+- [lib.rs (WindowsBackend):37-45](file://crates/win/src/lib.rs#L37-L45)
+- [inject.rs:17-51](file://crates/win/src/inject.rs#L17-L51)
+- [vk.rs (encode):101-136](file://crates/win/src/vk.rs#L101-L136)
 
 ## Подробный анализ компонентов
 
-### `send_keys(keys, down)` — сборка и отправка `SendInput`
+### `send_keys()` — сборка и отправка `SendInput`
 `send_keys` реализует полный путь нажатия и отпускания:
 
 1. Выделяет буфер `inputs` размером `keys.len()`.
@@ -149,13 +149,13 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [inject.rs:17-52](file://crates/win/src/inject.rs#L17-L52)
-- [vk.rs:126-152](file://crates/win/src/vk.rs#L126-L152)
+- [inject.rs:17-51](file://crates/win/src/inject.rs#L17-L51)
+- [vk.rs (encode):101-136](file://crates/win/src/vk.rs#L101-L136)
 
 **Источники раздела**
-- [inject.rs:17-52](file://crates/win/src/inject.rs#L17-L52)
+- [inject.rs:17-51](file://crates/win/src/inject.rs#L17-L51)
 
-### `wait_for_release(keys, timeout)` — опрос с активным ожиданием
+### `wait_for_release()` — опрос с активным ожиданием
 `wait_for_release` вычисляет `deadline = Instant::now() + timeout` и входит в цикл активного ожидания, опрашивая `held_keys(keys)`. Между итерациями спит `Duration::from_millis(10)`. Возвращает те из запрошенных клавиш, которые всё ещё физически удерживаются после дедлайна, либо пустой вектор, если всё отпустили раньше.
 
 Документированное намерение даёт важную поведенческую гарантию: когда хоткей срабатывает, а модификатор ещё под пальцем, целевое окно может прочитать `Ctrl+Shift+C` (открыть меню) вместо `Ctrl+C`. Поэтому реализация проверяет ровно коды тех клавиш, что сработали: хоткей из `LCtrl+RCtrl` ждёт правый Ctrl отдельно от левого. Возврат остатка позволяет вызывающей стороне решить, принудительно ли отпускать.
@@ -171,12 +171,12 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [inject.rs:54-70](file://crates/win/src/inject.rs#L54-L70)
+- [inject.rs:61-70](file://crates/win/src/inject.rs#L61-L70)
 
 **Источники раздела**
-- [inject.rs:54-70](file://crates/win/src/inject.rs#L54-L70)
+- [inject.rs:61-70](file://crates/win/src/inject.rs#L61-L70)
 
-### `held_keys(keys)` — вспомогательный фильтр поверх `GetAsyncKeyState`
+### `held_keys()` — вспомогательный фильтр поверх `GetAsyncKeyState`
 `held_keys` — вспомогательный фильтр: для каждой клавиши читает `GetAsyncKeyState(code)`, трактует старший бит (`0x8000`) как «нажата в момент вызова» и возвращает только те клавиши, чьё нажатие действительно дошло до системы.
 
 Два проектных решения заслуживают отдельного упоминания:
@@ -201,13 +201,13 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [inject.rs:72-86](file://crates/win/src/inject.rs#L72-L86)
-- [vk.rs:126-152](file://crates/win/src/vk.rs#L126-L152)
+- [inject.rs:78-87](file://crates/win/src/inject.rs#L78-L87)
+- [vk.rs (encode):101-136](file://crates/win/src/vk.rs#L101-L136)
 
 **Источники раздела**
-- [inject.rs:72-86](file://crates/win/src/inject.rs#L72-L86)
+- [inject.rs:78-87](file://crates/win/src/inject.rs#L78-L87)
 
-### `force_release(keys)` — безопасная очистка задержавшихся модификаторов
+### `force_release()` — безопасная очистка задержавшихся модификаторов
 `force_release` реализует задокументированный контракт очистки:
 
 1. Зовёт `held_keys(keys)`, чтобы узнать, что ещё физически удерживается.
@@ -215,7 +215,7 @@ flowchart TD
 3. Иначе вызывает `send_keys(&held, false)`, чтобы синтезировать key-up для каждой ещё удерживаемой физической клавиши.
 4. Возвращает список отображаемых имён реально отпущенных клавиш — он нужен для журнала.
 
-Документированный побочный эффект и его следствие: когда палец наконец естественно отпускает клавишу, приложение получает второй key-up для уже отпущенной клавиши. Windows считает такой дублирующий key-up пустой операцией, тогда как ядро видит настоящее (несинтетическое) отпускание и просто убирает клавишу из списка удерживаемых. Проверка на практике, упомянутая в комментариях исходника: в `target/release/switch.log` от 2026-12-05 пять срабатываний с «still held LShift by timeout» не дали ни одного успеха, против шести успехов из семи среди отпущенных вовремя — то есть принудительное отпускание заметно повышает надёжность.
+Документированный побочный эффект и его следствие: когда палец наконец естественно отпускает клавишу, приложение получает второй key-up для уже отпущенной клавиши. Windows считает такой дублирующий key-up пустой операцией, тогда как наше собственное ядро (движок) видит настоящее (несинтетическое) отпускание и просто убирает клавишу из своего списка удерживаемых. Проверка на практике, упомянутая в комментариях исходника: в `target/release/switch.log` от 2026-12-05 пять срабатываний с «still held LShift by timeout» не дали ни одного успеха, против шести успехов из семи среди отпущенных вовремя — то есть принудительное отпускание заметно повышает надёжность.
 
 ```mermaid
 flowchart TD
@@ -230,10 +230,10 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [inject.rs:88-108](file://crates/win/src/inject.rs#L88-L108)
+- [inject.rs:101-108](file://crates/win/src/inject.rs#L101-L108)
 
 **Источники раздела**
-- [inject.rs:88-108](file://crates/win/src/inject.rs#L88-L108)
+- [inject.rs:101-108](file://crates/win/src/inject.rs#L101-L108)
 
 ### Модель данных: `PhysicalKey`, `Side` и отображаемые имена
 Подсистема синтетического ввода описывает физическую клавишу как `PhysicalKey { id: KeyId, side: Side }`. Отображаемое имя формирует `PhysicalKey::display`: он добавляет префикс `L` или `R` в зависимости от `Side::Left`/`Side::Right`, оставляет `Side::Any` без префикса, а затем приписывает `KeyId::name()`. Именованные клавиши дают канонические метки вроде `Space`, `Enter`, `Esc`, `Backspace`, `Del`, `Ins`, `Home`, `End`, `PgUp`, `PgDn`, `Up`, `Down`, `Left`, `Right`, `-`, `=`, `[`, `]`, `\`, `;`, `'`, `,`, `.`, `/`, `` ` ``, `CapsLock`, `PrtSc`, `Apps` и `NumEnter`.
@@ -271,12 +271,12 @@ classDiagram
 ```
 
 **Источники диаграмм**
-- [hotkey.rs:247-311](file://crates/core/src/hotkey.rs#L247-L311)
-- [hotkey.rs:60-97](file://crates/core/src/hotkey.rs#L60-L97)
+- [hotkey.rs:239-283](file://crates/core/src/hotkey.rs#L239-L283)
+- [hotkey.rs (KeyId):53-82](file://crates/core/src/hotkey.rs#L53-L82)
 
 **Источники раздела**
-- [hotkey.rs:247-311](file://crates/core/src/hotkey.rs#L247-L311)
-- [hotkey.rs:200-247](file://crates/core/src/hotkey.rs#L200-L247)
+- [hotkey.rs:239-263](file://crates/core/src/hotkey.rs#L239-L263)
+- [hotkey.rs (NamedKey):200-235](file://crates/core/src/hotkey.rs#L200-L235)
 
 ### Интеграция с хуком: `Control::Consume` и инвариант скрытых клавиш
 Хук на чтение превращает сырые события `KBDLLHOOKSTRUCT` в значения `KeyEvent` и передаёт их обработчику. Когда обработчик возвращает `Control::Consume`, хук отдаёт `LRESULT(1)` и скрывает событие от системы. Поэтому `held_keys` и не видит съеденные нажатия: на уровне системы наблюдать нечего.
@@ -293,16 +293,16 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [hook.rs:96-121](file://crates/win/src/hook.rs#L96-L121)
+- [hook.rs (hook_proc):182-206](file://crates/win/src/hook.rs#L182-L206)
 
 **Источники раздела**
-- [hook.rs:96-121](file://crates/win/src/hook.rs#L96-L121)
+- [hook.rs (hook_proc):182-206](file://crates/win/src/hook.rs#L182-L206)
 
 ### Проверка потребителем: stub
 `crates/stub/src/main.rs` — потребитель, который проверяет, что получившееся нажатие дошло в целевой процесс. Он пишет строку с меткой времени, pid, правилом, спецификацией, клавишами и примечанием — либо в stdout, либо в файл из `--log`. В этом проекте путь синтетического ввода пользуется тем же набором переменных окружения, который читает stub, поэтому наличие строки в журнале stub подтверждает: синтетический `Ctrl+C` достиг целевого процесса.
 
 **Источники раздела**
-- [stub_main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
+- [stub_main.rs (main):11-57](file://crates/stub/src/main.rs#L11-L57)
 
 ## Анализ зависимостей
 Слой синтетического ввода зависит от трёх абстракций крейта core и одного модуля платформенного сопоставления.
@@ -314,18 +314,18 @@ graph LR
     Inject --> Input["input.rs (BackendError)"]
     Inject --> Win32["Win32 UI.Input"]
     WLib["win/lib.rs"] --> Inject
-    Recode["recode.rs"] --> Hotkey
+    Clip["core/clipboard.rs"] --> Recode
     Stub["stub/main.rs"] --> Journal["core/journal.rs"]
 ```
 
 **Источники диаграмм**
-- [inject.rs:1-16](file://crates/win/src/inject.rs#L1-L16)
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [recode.rs:1-20](file://crates/core/src/recode.rs#L1-L20)
+- [inject.rs:1-15](file://crates/win/src/inject.rs#L1-L15)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
+- [clipboard.rs (recode_selection):270-374](file://crates/core/src/clipboard.rs#L270-L374)
 
 **Источники раздела**
-- [inject.rs:1-16](file://crates/win/src/inject.rs#L1-L16)
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
+- [inject.rs:1-15](file://crates/win/src/inject.rs#L1-L15)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 
 ## Соображения производительности
 - `send_keys` строит цикл без итераторов и заранее выделяет буфер `inputs` под `keys.len()`, поэтому в горячем пути нет перераспределений памяти.
@@ -343,7 +343,7 @@ graph LR
 | `BackendError::Inject` — несовпадение | Ошибка содержит принятое и ожидаемое число событий. | `SendInput` обрезал пакет — часто из-за частых вызовов подряд или из-за античит-драйверов, перехватывающих инъекцию. | Реже звать функцию, собирать несколько клавиш в один пакет, проверять возвращённые счётчики. Разобраться со сторонним защитным ПО. |
 | `BackendError::UnknownKey` | Ошибка называет конкретную физическую клавишу. | Некорректное или несопоставимое значение `PhysicalKey`; `vk::encode` вернул `None`. | Убедиться, что клавиша пришла из корректной спецификации конфига. Проверить, что отображаемые имена `PhysicalKey` проходят туда-обратно через `Spec::parse`. |
 | Остаток после таймаута непустой | `wait_for_release` возвращает непустой список. | Пользователь так и не отпустил модификатор. | Звать `force_release(keys)` безусловно: пустой случай он обрабатывает безопасно. |
-| Лишние key-up после естественного отпускания | Приложение игнорирует мнимый key-up. | `force_release` выдаёт синтетические key-up; Windows считает дубли пустой операцией, но ядро всё равно убирает клавишу из списка удерживаемых. Это задокументированный безвредный побочный эффект. | Правки не нужны; считайте лишние key-up известным артефактом. |
+| Лишние key-up после естественного отпускания | Приложение игнорирует мнимый key-up. | `force_release` выдаёт синтетические key-up; Windows считает дубли пустой операцией, но наше ядро (движок) всё равно убирает клавишу из своего списка удерживаемых. Это задокументированный безвредный побочный эффект. | Правки не нужны; считайте лишние key-up известным артефактом. |
 | Устаревшее состояние удержания | Вместо чистого `Ctrl+C` приходит `Ctrl+Shift+C` (открыть меню). | Модификатор, зажатый с прошлого срабатывания, просочился в следующий синтетический `Ctrl+C`. | Всегда ждать отпускания перед рекодировкой, затем принудительно отпускать. В `target/release/switch.log` от 2026-12-05 пять срабатываний с «still held LShift by timeout» не дали ни одного успеха против шести из семи среди отпущенных вовремя. |
 
 **Источники раздела**

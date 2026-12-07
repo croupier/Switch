@@ -1,7 +1,7 @@
 # Реестр форматов и их классификация
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [clipboard.rs](file://crates/win/src/clipboard.rs)
 - [clipboard.rs (тесты)](file://crates/win/src/clipboard.rs)
 </cite>
@@ -119,7 +119,7 @@ graph TB
 
 Возвращает `true` для двух тегов редакторов из Visual Studio, перечисленных в `LINE_COPY_MARKERS`. Это чисто наблюдательные флаги: чтение через `GetClipboardData` возвращает `null` с кодом ошибки 6 (`ERROR_INVALID_HANDLE`), хотя форматы видны в перечислении, а попытка записать их обратно роняет процесс из-за повреждения кучи. Значит, восстанавливать их нельзя — только наблюдать.
 
-### Агрегация вида: `buffer_kind(listed)`
+### Агрегация вида: `buffer_kind()`
 
 `buffer_kind(listed: &[(u32, String)]) -> BufferKind` вычисляет итоговый тип буфера **до** того, как тот тронет хоть один байт. Он копит три независимых однобитных флага по всему списку форматов:
 
@@ -165,16 +165,16 @@ flowchart TD
 - [clipboard.rs:134-171](file://crates/win/src/clipboard.rs#L134-L171)
 
 **Источники раздела**
-- [clipboard.rs:69-73](file://crates/win/src/clipboard.rs#L69-L73)
-- [clipboard.rs:90-131](file://crates/win/src/clipboard.rs#L90-L131)
+- [clipboard.rs (is_text_format):69-73](file://crates/win/src/clipboard.rs#L69-L73)
+- [clipboard.rs (CONTENT_NAMES):90-131](file://crates/win/src/clipboard.rs#L90-L131)
 - [clipboard.rs:134-171](file://crates/win/src/clipboard.rs#L134-L171)
 
 ### Справочные константы открытия устройств
 
-Файл также хранит короткие строковые константы для «устройство-подобных» открытий в других местах файла: `CONOUT$` (консоль стандартного вывода), `CONIN$` (консоль стандартного ввода) и `NUL` (приёмник пустого устройства). Это обычное для Windows именование псевдо-устройств, открываемых через файловые дескрипторы, и к таксономии форматов буфера отношения они не имеют.
+Короткие строковые константы «устройство-подобных» открытий живут не в этом модуле, а в `crates/win/src/console.rs`: `CONOUT$` (консоль стандартного вывода), `CONIN$` (консоль стандартного ввода) и `NUL` (приёмник пустого устройства). Это обычное для Windows именование псевдо-устройств, открываемых через файловые дескрипторы, и к таксономии форматов буфера отношения они не имеют.
 
 **Источники раздела**
-- [clipboard.rs:240-250](file://crates/win/src/clipboard.rs#L240-L250)
+- [console.rs (open_device):34-65](file://crates/win/src/console.rs#L34-L65)
 
 ## Обзор архитектуры
 
@@ -216,7 +216,7 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [clipboard.rs:578-664](file://crates/win/src/clipboard.rs#L578-L664)
+- [clipboard.rs (peek):566-593](file://crates/win/src/clipboard.rs#L566-L593)
 
 ## Подробный анализ компонентов
 
@@ -248,7 +248,7 @@ sequenceDiagram
 `OBJECT_HANDLE_NAMES` группирует дескрипторы, которые **не** являются блоками `HGLOBAL`: ссылки COM `IDataObject` и приватные OLE-данные. `GlobalLock`, применённый к дескриптору растра или `HENHMETAFILE`, портит кучу процесса. Замеры 2026-12-05: снимок экрана родом из `.NET` (типы `DataObject`, `System.Drawing.Bitmap`, `CF_BITMAP`, `Ole Private Data`) дал `Application Error` с исключением `0xc0000374` (`STATUS_HEAP_CORRUPTION`) в `ntdll.dll` ровно на шаге снимка буфера. Дополнительно попытка записать такие дескрипторы обратно тотчас падает на `SetClipboardData(id, 7)` с `STATUS_HEAP_CORRUPTION`. Классификатор и существует, чтобы полностью их пропускать, а не ронять конвейер переключения.
 
 **Источники раздела**
-- [clipboard.rs:103-115](file://crates/win/src/clipboard.rs#L103-L115)
+- [clipboard.rs (OBJECT_HANDLE_NAMES):103-115](file://crates/win/src/clipboard.rs#L103-L115)
 
 ### `LINE_COPY_MARKERS`: семантика копирования строки в Notepad++
 
@@ -276,10 +276,10 @@ stateDiagram-v2
 ```
 
 **Источники диаграммы**
-- [clipboard.rs:173-199](file://crates/win/src/clipboard.rs#L173-L199)
+- [clipboard.rs (LINE_COPY_MARKERS):173-199](file://crates/win/src/clipboard.rs#L173-L199)
 
 **Источники раздела**
-- [clipboard.rs:173-199](file://crates/win/src/clipboard.rs#L173-L199)
+- [clipboard.rs (LINE_COPY_MARKERS):173-199](file://crates/win/src/clipboard.rs#L173-L199)
 
 ### Конкретные примеры кода на типовых входах
 
@@ -400,7 +400,7 @@ graph LR
 **Причина:** это служебные теги редактора, а не форматы с полезной нагрузкой. Они сообщают «строку скопировали без выделения» и не имеют доступной памяти за собой. Читать или писать их — фатально; правильно относиться к одному их присутствию как к наблюдательному флагу и пропускать при восстановлении.
 
 **Источники раздела**
-- [clipboard.rs:173-199](file://crates/win/src/clipboard.rs#L173-L199)
+- [clipboard.rs (MSDEVLineSelect):173-199](file://crates/win/src/clipboard.rs#L173-L199)
 
 ## Заключение
 
@@ -421,31 +421,31 @@ graph LR
 
 | Символ | Вид | Форма сигнатуры | Где определён |
 |---|---|---|---|
-| `CF_TEXT` | `const u32` | `1` | ~строка 28 |
-| `CF_BITMAP` | `const u32` | `2` | ~строка 29 |
-| `CF_OEMTEXT` | `const u32` | `7` | ~строка 30 |
-| `CF_UNICODETEXT` | `const u32` | `13` | ~строка 31 |
-| `CF_HDROP` | `const u32` | `15` | ~строка 32 |
-| `CF_METAFILEPICT` | `const u32` | `3` | ~строка 34 |
-| `CF_DIB` | `const u32` | `8` | ~строка 35 |
-| `CF_ENHMETAFILE` | `const u32` | `14` | ~строка 36 |
-| `CF_DIBV5` | `const u32` | `17` | ~строки 37–38 |
-| `CF_TIFF` | `const u32` | `19` | ~строка 39 |
-| `CF_DSPBITMAP` | `const u32` | `0x82` | ~строка 40 |
-| `CF_DSPMETAFILEPICT` | `const u32` | `0x83` | ~строка 41 |
-| `CF_DSPENHMETAFILE` | `const u32` | `0x8E` | ~строка 42 |
-| `CF_LOCALE` | `const u32` | `16` | ~строки 43–44 |
-| `CF_NULL` | `const u32` | `0` | ~строка 45 |
-| `is_text_format` | `fn` | `(id: u32) -> bool` | ~строка 48 |
-| `CONTENT_NAMES` | `&[&str]` | `["HTML Format", "Rich Text Format", "XML Spreadsheet"]` | ~строка 51 |
-| `is_content_format` | `fn` | `(id: u32, name: &str) -> bool` | ~строка 52 |
-| `OBJECT_HANDLE_NAMES` | `&[&str]` | `["DataObject", "Ole Private Data"]` | ~строка 56 |
-| `is_object_handle` | `fn` | `(id: u32, name: &str) -> bool` | ~строка 57 |
-| `IMAGE_NAMES` | `&[&str]` | `["PNG"]` | ~строка 60 |
-| `FILE_NAMES` | `&[&str]` | четыре имени списков файлов | ~строка 61 |
-| `buffer_kind` | `fn` | `(listed: &[(u32, String)]) -> BufferKind` | ~строка 64 |
-| `LINE_COPY_MARKERS` | `&[&str]` | два тега Visual Studio | ~строка 70 |
-| `is_line_copy_marker` | `fn` | `(name: &str) -> bool` | ~строка 71 |
+| `CF_TEXT` | `const u32` | `1` | ~строка 46 |
+| `CF_BITMAP` | `const u32` | `2` | ~строка 47 |
+| `CF_OEMTEXT` | `const u32` | `7` | ~строка 48 |
+| `CF_UNICODETEXT` | `const u32` | `13` | ~строка 50 |
+| `CF_HDROP` | `const u32` | `15` | ~строка 52 |
+| `CF_METAFILEPICT` | `const u32` | `3` | ~строка 54 |
+| `CF_DIB` | `const u32` | `8` | ~строка 55 |
+| `CF_ENHMETAFILE` | `const u32` | `14` | ~строка 56 |
+| `CF_DIBV5` | `const u32` | `17` | ~строка 57 |
+| `CF_TIFF` | `const u32` | `19` | ~строка 59 |
+| `CF_DSPBITMAP` | `const u32` | `0x82` | ~строка 60 |
+| `CF_DSPMETAFILEPICT` | `const u32` | `0x83` | ~строка 61 |
+| `CF_DSPENHMETAFILE` | `const u32` | `0x8E` | ~строка 62 |
+| `CF_LOCALE` | `const u32` | `16` | ~строка 64 |
+| `CF_NULL` | `const u32` | `0` | ~строка 66 |
+| `is_text_format` | `fn` | `(id: u32) -> bool` | ~строка 69 |
+| `CONTENT_NAMES` | `&[&str]` | `["HTML Format", "Rich Text Format", "XML Spreadsheet"]` | ~строка 90 |
+| `is_content_format` | `fn` | `(id: u32, name: &str) -> bool` | ~строка 92 |
+| `OBJECT_HANDLE_NAMES` | `&[&str]` | `["DataObject", "Ole Private Data"]` | ~строка 111 |
+| `is_object_handle` | `fn` | `(id: u32, name: &str) -> bool` | ~строка 113 |
+| `IMAGE_NAMES` | `&[&str]` | `["PNG"]` | ~строка 119 |
+| `FILE_NAMES` | `&[&str]` | четыре имени списков файлов | ~строка 122 |
+| `buffer_kind` | `fn` | `(listed: &[(u32, String)]) -> BufferKind` | ~строка 134 |
+| `LINE_COPY_MARKERS` | `&[&str]` | два тега Visual Studio | ~строка 193 |
+| `is_line_copy_marker` | `fn` | `(name: &str) -> bool` | ~строка 198 |
 
 **Источники раздела**
 - [clipboard.rs:28-199](file://crates/win/src/clipboard.rs#L28-L199)
