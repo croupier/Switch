@@ -25,6 +25,19 @@ pub const CONFIG_FILE_NAME: &str = "config.json";
 /// которую человек обязан иметь возможность подстроить под свою руку.
 pub const DEFAULT_CAPS_HOLD_MS: u64 = 400;
 
+/// Программа действия по умолчанию — заглушка из `crates/stub`, по которой видно, что срабатывание
+/// дошло до запуска внешнего процесса.
+///
+/// Имя зависит от платформы, а не от нас: цель в `crates/stub/Cargo.toml` называется `stub`, и
+/// Windows добавляет к ней `.exe`, тогда как на macOS и Linux бинарник выходит просто `stub`.
+/// Поиск в [`crate::action::resolve`] сначала пробует точное имя рядом с конфигом и бинарником,
+/// поэтому «stub.exe» на macOS не нашёл бы ничего и первая же живая проверка выдала бы
+/// «не удалось запустить».
+#[cfg(windows)]
+pub const DEFAULT_ACTION_PROGRAM: &str = "stub.exe";
+#[cfg(not(windows))]
+pub const DEFAULT_ACTION_PROGRAM: &str = "stub";
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Action {
@@ -104,12 +117,12 @@ impl Default for Config {
             log_file: "switch.log".into(),
             log_max_bytes: crate::journal::DEFAULT_MAX_BYTES,
             action: Action {
-                program: "stub.exe".into(),
+                program: DEFAULT_ACTION_PROGRAM.into(),
                 args: vec!["--log".into(), "stub.log".into()],
                 env: BTreeMap::new(),
             },
             double_action: Some(Action {
-                program: "stub.exe".into(),
+                program: DEFAULT_ACTION_PROGRAM.into(),
                 args: vec!["--log".into(), "stub.log".into()],
                 env: BTreeMap::new(),
             }),
@@ -799,6 +812,25 @@ mod tests {
         assert_eq!(value["recode_switches_layout"], serde_json::json!(true));
         assert_eq!(value["caps_hold_ms"], serde_json::json!(400));
         fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn default_action_program_matches_the_platform() {
+        // На macOS и Linux бинарник из `crates/stub` выходит `stub`: с `.exe` в значениях по
+        // умолчанию первая же живая проверка выдала бы «не удалось запустить».
+        if cfg!(windows) {
+            assert_eq!(DEFAULT_ACTION_PROGRAM, "stub.exe");
+        } else {
+            assert_eq!(DEFAULT_ACTION_PROGRAM, "stub");
+        }
+        assert_eq!(Config::default().action.program, DEFAULT_ACTION_PROGRAM);
+        assert_eq!(
+            Config::default()
+                .double_action
+                .expect("двойное действие есть")
+                .program,
+            DEFAULT_ACTION_PROGRAM
+        );
     }
 
     #[test]
