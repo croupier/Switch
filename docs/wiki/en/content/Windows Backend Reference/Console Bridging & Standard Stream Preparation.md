@@ -188,11 +188,11 @@ sequenceDiagram
 
 **Diagram sources**
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
-- [crates/app/src/main.rs:95-120](file://crates/app/src/main.rs#L95-L120)
+- [crates/app/src/main.rs:128-140](file://crates/app/src/main.rs#L128-L140)
 
 **Section sources**
-- [crates/win/src/console.rs:121-156](file://crates/win/src/console.rs#L121-L156)
-- [crates/app/src/main.rs:95-120](file://crates/app/src/main.rs#L95-L120)
+- [crates/win/src/console.rs:101-143](file://crates/win/src/console.rs#L101-L143)
+- [crates/app/src/main.rs:128-140](file://crates/app/src/main.rs#L128-L140)
 
 ### `flush_input()` — clearing the console input buffer
 
@@ -223,11 +223,11 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [crates/win/src/console.rs:179-199](file://crates/win/src/console.rs#L179-L199)
+- [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
 - [crates/app/src/main.rs:583-592](file://crates/app/src/main.rs#L583-L592)
 
 **Section sources**
-- [crates/win/src/console.rs:179-199](file://crates/win/src/console.rs#L179-L199)
+- [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
 - [crates/app/src/main.rs:583-592](file://crates/app/src/main.rs#L583-L592)
 
 ### `open_device(name, write)` — opening `CONIN$`, `CONOUT$`, `NUL`
@@ -277,7 +277,7 @@ classDiagram
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
 
 **Section sources**
-- [crates/win/src/console.rs:30-65](file://crates/win/src/console.rs#L30-L65)
+- [crates/win/src/console.rs:32-74](file://crates/win/src/console.rs#L32-L74)
 
 ### `redirected(which)` — detecting capture tool redirections
 
@@ -306,10 +306,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [crates/win/src/console.rs:67-92](file://crates/win/src/console.rs#L67-L92)
+- [crates/win/src/console.rs:76-95](file://crates/win/src/console.rs#L76-L95)
 
 **Section sources**
-- [crates/win/src/console.rs:67-92](file://crates/win/src/console.rs#L67-L92)
+- [crates/win/src/console.rs:76-95](file://crates/win/src/console.rs#L76-L95)
 
 ### `probe()` — diagnostic reporting for `--stdio-probe`
 
@@ -343,11 +343,11 @@ stateDiagram-v2
 ```
 
 **Diagram sources**
-- [crates/win/src/console.rs:158-177](file://crates/win/src/console.rs#L158-L177)
-- [crates/app/src/main.rs:95-115](file://crates/app/src/main.rs#L95-L115)
+- [crates/win/src/console.rs:146-177](file://crates/win/src/console.rs#L146-L177)
+- [crates/app/src/main.rs:137-141](file://crates/app/src/main.rs#L137-L141)
 
 **Section sources**
-- [crates/win/src/console.rs:158-177](file://crates/win/src/console.rs#L158-L177)
+- [crates/win/src/console.rs:146-177](file://crates/win/src/console.rs#L146-L177)
 
 ### The `PREPARED` memo — why the tuple is kept
 
@@ -362,8 +362,8 @@ The module stores `(bool, u8)` in a `OnceLock` rather than relying solely on han
 Because all three yield the same `CHAR` handle type, the only way to tell whether the process attached to a real console versus fell back to `NUL` is the recorded counts. This distinction matters for diagnostics and for callers who want to know how much interception occurred. The memo is also naturally idempotent: calling `prepare_stdio()` twice computes once and reuses the result.
 
 **Section sources**
-- [crates/win/src/console.rs:121-128](file://crates/win/src/console.rs#L121-L128)
-- [crates/win/src/console.rs:121-156](file://crates/win/src/console.rs#L121-L156)
+- [crates/win/src/console.rs:97-104](file://crates/win/src/console.rs#L97-L104)
+- [crates/win/src/console.rs:101-143](file://crates/win/src/console.rs#L101-L143)
 
 ### Side effect: `SetLastError(WIN32_ERROR(0))`
 
@@ -372,15 +372,14 @@ The final statement of [`prepare_stdio()`](#preparestdio--idempotent-stdio-prepa
 The same discipline is applied inside [`flush_input()`](#flush_input--clearing-the-console-input-buffer): after `FlushConsoleInputBuffer`, any failure code is zeroed so later calls in other modules do not see stale state.
 
 **Section sources**
-- [crates/win/src/console.rs:145-150](file://crates/win/src/console.rs#L145-L150)
-- [crates/win/src/console.rs:193-199](file://crates/win/src/console.rs#L193-L199)
-- [crates/win/src/instance.rs:46-70](file://crates/win/src/instance.rs#L46-L70)
+- [crates/win/src/console.rs:136-142](file://crates/win/src/console.rs#L136-L142)
+- [crates/win/src/console.rs:189-194](file://crates/win/src/console.rs#L189-L194)
 
 ### The console window is not the terminal window
 
 `console.rs` answers a single question: does this process have usable standard handles? It derives the answer from `GetConsoleWindow()` and `AttachConsole`, and for a console reached through ConPTY those calls describe the *console object*, not the window a person sees on screen. Measurements on the development machine (2026-12-06, `.sandbox/restart-stand.log`) show `GetConsoleWindow()` returning the invisible helper window `PseudoConsoleWindow` owned by `cmd.exe`, while the top-level window belongs to the terminal host — `windowsterminal.exe` with class `CASCADIA_HOSTING_WINDOW_CLASS`, or legacy `conhost.exe` with `ConsoleWindowClass`.
 
-That gap is why the shipped code never claims to know the visible window. The tray works around it instead: `open_settings` launches the settings process and immediately grants it the foreground right through `allow_foreground(pid)` (`window.rs:151-161`), because Windows lets only a process that holds that right put its window on top — otherwise the person sees a click and nothing else. On a repeated menu item the already-running window is raised by its exact title: `raise_by_title(SETTINGS_TITLE)` (`window.rs:126-149`) goes through `FindWindowW`, then `SW_RESTORE` and `SetForegroundWindow`. The same owner/pid mismatch shows up inside the settings window itself, where the webview content lives in a child window owned by `msedgewebview2.exe`; `foreground_within(hwnd)` (`window.rs:163-185`) resolves the foreground window up to its top level so activation there still counts as "our window is in front".
+That gap is why the shipped code never claims to know the visible window. The tray works around it instead: `open_settings` launches the settings process and immediately grants it the foreground right through `allow_foreground(pid)` (`window.rs:157-161`), because Windows lets only a process that holds that right put its window on top — otherwise the person sees a click and nothing else. On a repeated menu item the already-running window is raised by its exact title: `raise_by_title(SETTINGS_TITLE)` (`window.rs:136-149`) goes through `FindWindowW`, then `SW_RESTORE` and `SetForegroundWindow`. The same owner/pid mismatch shows up inside the settings window itself, where the webview content lives in a child window owned by `msedgewebview2.exe`; `foreground_within(hwnd)` (`window.rs:173-183`) resolves the foreground window up to its top level so activation there still counts as "our window is in front".
 
 A title-marker bridge (`#QEXSW<token>#` stamped into the console title and matched with `EnumWindows`) was written for the console recorder, but it lives on the `feat/hotkey-recording-polish` branch only — no such module exists in this tree, and the settings window does not need it.
 
@@ -425,7 +424,7 @@ Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")
 
 **Section sources**
 - [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/app/src/main.rs:95-120](file://crates/app/src/main.rs#L95-L120)
+- [crates/app/src/main.rs:128-140](file://crates/app/src/main.rs#L128-L140)
 - [crates/app/src/main.rs:583-592](file://crates/app/src/main.rs#L583-L592)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
@@ -449,7 +448,7 @@ Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")
 
 **Section sources**
 - [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/app/src/main.rs:95-105](file://crates/app/src/main.rs#L95-L105)
+- [crates/app/src/main.rs:128-140](file://crates/app/src/main.rs#L128-L140)
 
 ### Symptom: output disappears when `--print-config` is invoked from `cmd`
 
@@ -460,8 +459,8 @@ Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")
 **Resolution.** Confirm that `prepare_stdio()` runs as the very first thing in `main`, before argument parsing and before any `println!`. Note that `--print-config` and `--print-log` branches in `main` execute *after* `prepare_stdio()`, so they are protected. Verify `switch.bat` does not wrap the executable in a way that isolates it from its console (the current script uses plain `%EXE%` invocation, which is correct).
 
 **Section sources**
-- [crates/app/src/main.rs:95-120](file://crates/app/src/main.rs#L95-L120)
-- [crates/win/src/console.rs:67-92](file://crates/win/src/console.rs#L67-L92)
+- [crates/app/src/main.rs:128-140](file://crates/app/src/main.rs#L128-L140)
+- [crates/win/src/console.rs:76-95](file://crates/win/src/console.rs#L76-L95)
 
 ### Symptom: tests break because stdio was replaced with `NUL`
 
@@ -481,8 +480,8 @@ Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")
 **Resolution.** The module now calls `SetLastError(WIN32_ERROR(0))` at the end of initialization specifically to prevent this. If a new Win32 call is added inside the closure, ensure it happens before the `SetLastError` zeroing, or re-zero afterwards. `instance.rs` reads `GetLastError()` right after `CreateMutexW`, so it expects a clean slate.
 
 **Section sources**
-- [crates/win/src/console.rs:145-150](file://crates/win/src/console.rs#L145-L150)
-- [crates/win/src/instance.rs:46-70](file://crates/win/src/instance.rs#L46-L70)
+- [crates/win/src/console.rs:136-142](file://crates/win/src/console.rs#L136-L142)
+- [crates/win/src/instance.rs:43-60](file://crates/win/src/instance.rs#L43-L60)
 
 ### Symptom: recorder ends before the user sees the `применено` / `отменено` result line
 
@@ -493,7 +492,7 @@ Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")
 **Resolution.** The fix is [`flush_input()`](#flush_input--clearing-the-console-input-buffer), inserted immediately before the record branch returns in `main`. It fetches the stdin handle with `GetStdHandle(STD_INPUT_HANDLE)`, rejects invalid/null handles and any non-`FILE_TYPE_CHAR` target (notably the `NUL` surrogate created when no real console exists), and calls `FlushConsoleInputBuffer`. With the buffer cleared, `pause` genuinely blocks for the user's next keypress and the result line stays visible long enough to read. If it still fails, check that the handler path is reached (it is guarded by `#[cfg(windows)]`) and that the input handle type is indeed `FILE_TYPE_CHAR` — a non-console handle causes an early return by design, which is acceptable because in that case the messages have already been printed.
 
 **Section sources**
-- [crates/win/src/console.rs:179-199](file://crates/win/src/console.rs#L179-L199)
+- [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
 - [crates/app/src/main.rs:583-592](file://crates/app/src/main.rs#L583-L592)
 
 ## Conclusion

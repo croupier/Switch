@@ -188,11 +188,11 @@ sequenceDiagram
 
 **Источники диаграммы**
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
-- [crates/app/src/main.rs:95-120](file://crates/app/src/main.rs#L95-L120)
+- [crates/app/src/main.rs:128-140](file://crates/app/src/main.rs#L128-L140)
 
 **Источники раздела**
-- [crates/win/src/console.rs:121-156](file://crates/win/src/console.rs#L121-L156)
-- [crates/app/src/main.rs:95-120](file://crates/app/src/main.rs#L95-L120)
+- [crates/win/src/console.rs:101-143](file://crates/win/src/console.rs#L101-L143)
+- [crates/app/src/main.rs:128-140](file://crates/app/src/main.rs#L128-L140)
 
 ### `flush_input()` — очистка буфера ввода консоли
 
@@ -223,11 +223,11 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [crates/win/src/console.rs:179-199](file://crates/win/src/console.rs#L179-L199)
+- [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
 - [crates/app/src/main.rs:583-592](file://crates/app/src/main.rs#L583-L592)
 
 **Источники раздела**
-- [crates/win/src/console.rs:179-199](file://crates/win/src/console.rs#L179-L199)
+- [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
 - [crates/app/src/main.rs:583-592](file://crates/app/src/main.rs#L583-L592)
 
 ### `open_device(name, write)` — открытие `CONIN$`, `CONOUT$`, `NUL`
@@ -277,7 +277,7 @@ classDiagram
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
 
 **Источники раздела**
-- [crates/win/src/console.rs:30-65](file://crates/win/src/console.rs#L30-L65)
+- [crates/win/src/console.rs:32-74](file://crates/win/src/console.rs#L32-L74)
 
 ### `redirected(which)` — определение перенаправлений инструментов захвата
 
@@ -306,10 +306,10 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [crates/win/src/console.rs:67-92](file://crates/win/src/console.rs#L67-L92)
+- [crates/win/src/console.rs:76-95](file://crates/win/src/console.rs#L76-L95)
 
 **Источники раздела**
-- [crates/win/src/console.rs:67-92](file://crates/win/src/console.rs#L67-L92)
+- [crates/win/src/console.rs:76-95](file://crates/win/src/console.rs#L76-L95)
 
 ### `probe()` — диагностический отчёт для `--stdio-probe`
 
@@ -343,11 +343,11 @@ stateDiagram-v2
 ```
 
 **Источники диаграммы**
-- [crates/win/src/console.rs:158-177](file://crates/win/src/console.rs#L158-L177)
-- [crates/app/src/main.rs:95-115](file://crates/app/src/main.rs#L95-L115)
+- [crates/win/src/console.rs:146-177](file://crates/win/src/console.rs#L146-L177)
+- [crates/app/src/main.rs:137-141](file://crates/app/src/main.rs#L137-L141)
 
 **Источники раздела**
-- [crates/win/src/console.rs:158-177](file://crates/win/src/console.rs#L158-L177)
+- [crates/win/src/console.rs:146-177](file://crates/win/src/console.rs#L146-L177)
 
 ### Мемоизация `PREPARED` — зачем хранится кортеж
 
@@ -362,8 +362,8 @@ stateDiagram-v2
 Все три случая дают один и тот же тип хэндла `CHAR`, так что единственный способ понять, присоединился ли процесс к настоящей консоли или откатился на `NUL`, — записанные счётчики. Различение важно для диагностики и для вызывающих, которым интересно, сколько всего было перехвачено. Мемо к тому же естественно идемпотентно: двойной вызов `prepare_stdio()` считает один раз и переиспользует результат.
 
 **Источники раздела**
-- [crates/win/src/console.rs:121-128](file://crates/win/src/console.rs#L121-L128)
-- [crates/win/src/console.rs:121-156](file://crates/win/src/console.rs#L121-L156)
+- [crates/win/src/console.rs:97-104](file://crates/win/src/console.rs#L97-L104)
+- [crates/win/src/console.rs:101-143](file://crates/win/src/console.rs#L101-L143)
 
 ### Побочный эффект: `SetLastError(WIN32_ERROR(0))`
 
@@ -372,15 +372,14 @@ stateDiagram-v2
 Та же дисциплина соблюдена внутри [`flush_input()`](#flush_input--очистка-буфера-ввода-консоли): после `FlushConsoleInputBuffer` любой код сбоя обнуляется, чтобы последующие вызовы в других модулях не видели устаревшее состояние.
 
 **Источники раздела**
-- [crates/win/src/console.rs:145-150](file://crates/win/src/console.rs#L145-L150)
-- [crates/win/src/console.rs:193-199](file://crates/win/src/console.rs#L193-L199)
-- [crates/win/src/instance.rs:46-70](file://crates/win/src/instance.rs#L46-L70)
+- [crates/win/src/console.rs:136-142](file://crates/win/src/console.rs#L136-L142)
+- [crates/win/src/console.rs:189-194](file://crates/win/src/console.rs#L189-L194)
 
 ### Окно консоли и окно терминала
 
 `console.rs` отвечает на один вопрос: есть ли у процесса рабочие стандартные потоки. Ответ он получает из `GetConsoleWindow()` и `AttachConsole`, а для консоли, подключённой через ConPTY, эти вызовы описывают *объект консоли*, а не то окно, которое человек видит на экране. Замеры на машине разработки (2026-12-06, `.sandbox/restart-stand.log`) показывают: `GetConsoleWindow()` отдаёт служебное невидимое окно `PseudoConsoleWindow` процесса `cmd.exe`, а верхний уровень принадлежит хосту — `windowsterminal.exe` с классом `CASCADIA_HOSTING_WINDOW_CLASS` либо легаси `conhost.exe` с `ConsoleWindowClass`.
 
-Из-за этой разницы зрелый код и не утверждает, что знает видимое окно. Обход живёт на стороне трея: `open_settings` запускает процесс окна и сразу выдаёт ему право на передний план через `allow_foreground(pid)` (`window.rs:151-161`), потому что Windows пускает окно наверх только процессу с таким правом — иначе человек видит клик и ничего больше. При повторном пункте меню уже запущенное окно поднимается по точному заголовку: `raise_by_title(SETTINGS_TITLE)` (`window.rs:126-149`) идёт через `FindWindowW`, затем `SW_RESTORE` и `SetForegroundWindow`. Та же нестыковка владельца и pid видна внутри самого окна настройки: содержимое вебвью живёт в дочернем окне процесса `msedgewebview2.exe`, поэтому `foreground_within(hwnd)` (`window.rs:163-185`) приводит окно переднего плана к его верхнему уровню и только тогда сравнивает с нашим.
+Из-за этой разницы зрелый код и не утверждает, что знает видимое окно. Обход живёт на стороне трея: `open_settings` запускает процесс окна и сразу выдаёт ему право на передний план через `allow_foreground(pid)` (`window.rs:157-161`), потому что Windows пускает окно наверх только процессу с таким правом — иначе человек видит клик и ничего больше. При повторном пункте меню уже запущенное окно поднимается по точному заголовку: `raise_by_title(SETTINGS_TITLE)` (`window.rs:136-149`) идёт через `FindWindowW`, затем `SW_RESTORE` и `SetForegroundWindow`. Та же нестыковка владельца и pid видна внутри самого окна настройки: содержимое вебвью живёт в дочернем окне процесса `msedgewebview2.exe`, поэтому `foreground_within(hwnd)` (`window.rs:173-183`) приводит окно переднего плана к его верхнему уровню и только тогда сравнивает с нашим.
 
 Мост по маркеру в заголовке (`#QEXSW<токен>#`, ищется через `EnumWindows`) был написан для консольного рекордера — но он существует только в ветке `feat/hotkey-recording-polish`, в этом дереве такого модуля нет, и окну настройки он не нужен.
 
@@ -425,7 +424,7 @@ graph LR
 
 **Источники раздела**
 - [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/app/src/main.rs:95-120](file://crates/app/src/main.rs#L95-L120)
+- [crates/app/src/main.rs:128-140](file://crates/app/src/main.rs#L128-L140)
 - [crates/app/src/main.rs:583-592](file://crates/app/src/main.rs#L583-L592)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
@@ -449,7 +448,7 @@ graph LR
 
 **Источники раздела**
 - [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/app/src/main.rs:95-105](file://crates/app/src/main.rs#L95-L105)
+- [crates/app/src/main.rs:128-140](file://crates/app/src/main.rs#L128-L140)
 
 ### Симптом: вывод пропадает при запуске `--print-config` из `cmd`
 
@@ -460,8 +459,8 @@ graph LR
 **Решение.** Убедитесь, что `prepare_stdio()` отрабатывает в `main` самым первым — до разбора аргументов и до любого `println!`. Ветки `--print-config` и `--print-log` в `main` исполняются *после* `prepare_stdio()`, так что они под защитой. Проверьте, что `switch.bat` не оборачивает исполняемый файл так, что тот изолируется от своей консоли (текущий скрипт использует прямой вызов `%EXE%` — это правильно).
 
 **Источники раздела**
-- [crates/app/src/main.rs:95-120](file://crates/app/src/main.rs#L95-L120)
-- [crates/win/src/console.rs:67-92](file://crates/win/src/console.rs#L67-L92)
+- [crates/app/src/main.rs:128-140](file://crates/app/src/main.rs#L128-L140)
+- [crates/win/src/console.rs:76-95](file://crates/win/src/console.rs#L76-L95)
 
 ### Симптом: тесты ломаются, потому что stdio заменён на `NUL`
 
@@ -481,8 +480,8 @@ graph LR
 **Решение.** Модуль теперь в конце инициализации вызывает `SetLastError(WIN32_ERROR(0))` именно чтобы это исключить. Если внутрь замыкания добавляют новый вызов Win32, пусть он будет до обнуления `SetLastError` — либо обнулите снова после. `instance.rs` читает `GetLastError()` сразу после `CreateMutexW`, поэтому ждёт чистого состояния.
 
 **Источники раздела**
-- [crates/win/src/console.rs:145-150](file://crates/win/src/console.rs#L145-L150)
-- [crates/win/src/instance.rs:46-70](file://crates/win/src/instance.rs#L46-L70)
+- [crates/win/src/console.rs:136-142](file://crates/win/src/console.rs#L136-L142)
+- [crates/win/src/instance.rs:43-60](file://crates/win/src/instance.rs#L43-L60)
 
 ### Симптом: рекордер завершился раньше, чем пользователь увидел строку `применено` / `отменено`
 
@@ -493,7 +492,7 @@ graph LR
 **Решение.** Исправление — [`flush_input()`](#flush_input--очистка-буфера-ввода-консоли), вставленная прямо перед возвратом из ветки записи в `main`. Она берёт входной хэндл через `GetStdHandle(STD_INPUT_HANDLE)`, отбраковывает невалидные/нулевые хэндлы и всё, что не `FILE_TYPE_CHAR` (в первую очередь суррогат `NUL`, создаваемый при отсутствии настоящей консоли), и вызывает `FlushConsoleInputBuffer`. С очищенным буфером `pause` честно дожидается следующего нажатия пользователя, и строка результата остаётся видимой достаточно долго, чтобы её прочесть. Если и это не помогает, проверьте, что путь обработчика вообще достижим (он под `#[cfg(windows)]`) и что тип входного хэндла действительно `FILE_TYPE_CHAR` — неконсольный хэндл по замыслу даёт ранний возврат, что допустимо: в этом случае сообщения уже были напечатаны.
 
 **Источники раздела**
-- [crates/win/src/console.rs:179-199](file://crates/win/src/console.rs#L179-L199)
+- [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
 - [crates/app/src/main.rs:583-592](file://crates/app/src/main.rs#L583-L592)
 
 ## Заключение
