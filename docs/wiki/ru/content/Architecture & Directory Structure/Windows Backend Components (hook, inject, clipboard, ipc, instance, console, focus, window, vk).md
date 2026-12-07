@@ -74,7 +74,7 @@ graph TB
 
 **Источники диаграммы**  
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [crates/app/src/main.rs:437-840](file://crates/app/src/main.rs#L437-L840)
+- [crates/app/src/main.rs:453-899](file://crates/app/src/main.rs#L453-L899)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 
 **Источники раздела**  
@@ -147,7 +147,7 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**  
-- [crates/app/src/main.rs:437-840](file://crates/app/src/main.rs#L437-L840)
+- [crates/app/src/main.rs:453-899](file://crates/app/src/main.rs#L453-L899)
 - [crates/win/src/hook.rs:40-121](file://crates/win/src/hook.rs#L40-L121)
 - [crates/win/src/focus.rs:88-115](file://crates/win/src/focus.rs#L88-L115)
 
@@ -208,11 +208,11 @@ flowchart TD
   а не молчание.
 
 **Ссылки на раздел**
-- [crates/app/src/main.rs:75-86](file://crates/app/src/main.rs#L75-L86)
-- [crates/app/src/main.rs:997-1001](file://crates/app/src/main.rs#L997-L1001)
-- [crates/app/src/main.rs:1056-1066](file://crates/app/src/main.rs#L1056-L1066)
-- [crates/app/src/main.rs:1103-1122](file://crates/app/src/main.rs#L1103-L1122)
-- [crates/app/src/main.rs:1157-1165](file://crates/app/src/main.rs#L1157-L1165)
+- [crates/app/src/main.rs:82-93](file://crates/app/src/main.rs#L82-L93)
+- [crates/app/src/main.rs:1056-1060](file://crates/app/src/main.rs#L1056-L1060)
+- [crates/app/src/main.rs:1115-1125](file://crates/app/src/main.rs#L1115-L1125)
+- [crates/app/src/main.rs:1162-1181](file://crates/app/src/main.rs#L1162-L1181)
+- [crates/app/src/main.rs:1216-1224](file://crates/app/src/main.rs#L1216-L1224)
 - [crates/core/src/engine.rs:531-542](file://crates/core/src/engine.rs#L531-L542)
 
 ## Подробный разбор компонентов
@@ -414,7 +414,7 @@ sequenceDiagram
 
 **Источники раздела**  
 - [crates/win/src/ipc.rs:1-251](file://crates/win/src/ipc.rs#L1-L251)
-- [crates/app/src/main.rs:840-1058](file://crates/app/src/main.rs#L840-L1058)
+- [crates/app/src/main.rs:899-1117](file://crates/app/src/main.rs#L899-L1117)
 
 ### `instance.rs` — единственный экземпляр через именованный мьютекс
 
@@ -440,7 +440,7 @@ sequenceDiagram
 
 **Источники раздела**  
 - [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
-- [crates/app/src/main.rs:437-473](file://crates/app/src/main.rs#L437-L473)
+- [crates/app/src/main.rs:453-489](file://crates/app/src/main.rs#L453-L489)
 
 ### `console.rs` — подключение stdio для бинарника с `windows_subsystem = "windows"`
 
@@ -466,7 +466,7 @@ sequenceDiagram
 
 **Источники раздела**  
 - [crates/win/src/console.rs:1-187](file://crates/win/src/console.rs#L1-L187)
-- [crates/app/src/main.rs:79-118](file://crates/app/src/main.rs#L79-L118)
+- [crates/app/src/main.rs:86-125](file://crates/app/src/main.rs#L86-L125)
 
 ### `focus.rs` — отслеживание окна фокуса и фильтр консоли
 
@@ -500,7 +500,7 @@ flowchart TD
 
 **Источники диаграммы**  
 - [crates/win/src/focus.rs:1-200](file://crates/win/src/focus.rs#L1-L200)
-- [crates/app/src/main.rs:657-792](file://crates/app/src/main.rs#L657-L792)
+- [crates/app/src/main.rs:673-851](file://crates/app/src/main.rs#L673-L851)
 
 **Источники раздела**  
 - [crates/win/src/focus.rs:1-200](file://crates/win/src/focus.rs#L1-L200)
@@ -596,7 +596,7 @@ graph LR
 - [crates/win/src/hook.rs:1-18](file://crates/win/src/hook.rs#L1-L18)
 - [crates/win/src/inject.rs:1-18](file://crates/win/src/inject.rs#L1-L18)
 - [crates/win/src/clipboard.rs:1-40](file://crates/win/src/clipboard.rs#L1-L40)
-- [crates/app/src/main.rs:437-840](file://crates/app/src/main.rs#L437-L840)
+- [crates/app/src/main.rs:453-899](file://crates/app/src/main.rs#L453-L899)
 
 Сводка связности:
 
@@ -659,7 +659,7 @@ graph LR
 - [crates/win/src/clipboard.rs:1-40](file://crates/win/src/clipboard.rs#L1-L40)
 - [crates/win/src/ipc.rs:190-251](file://crates/win/src/ipc.rs#L190-L251)
 - [crates/win/src/hook.rs:40-90](file://crates/win/src/hook.rs#L40-L90)
-- [crates/app/src/main.rs:916-976](file://crates/app/src/main.rs#L916-L976)
+- [crates/app/src/main.rs:975-1035](file://crates/app/src/main.rs#L975-L1035)
 
 ## Заключение
 

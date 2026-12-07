@@ -59,12 +59,12 @@ graph TB
 **Источники диаграммы**
 - [journal.rs:21-142](file://crates/core/src/journal.rs#L21-L142)
 - [config.rs:59-65](file://crates/core/src/config.rs#L59-L65)
-- [main.rs:237-254](file://crates/app/src/main.rs#L237-L254)
-- [main.rs:771-803](file://crates/app/src/main.rs#L771-L803)
+- [main.rs:253-270](file://crates/app/src/main.rs#L253-L270)
+- [main.rs:830-862](file://crates/app/src/main.rs#L830-L862)
 
 **Источники раздела**
 - [journal.rs:21-142](file://crates/core/src/journal.rs#L21-L142)
-- [main.rs:237-254](file://crates/app/src/main.rs#L237-L254)
+- [main.rs:253-270](file://crates/app/src/main.rs#L253-L270)
 
 ## Основные компоненты
 
@@ -138,12 +138,12 @@ sequenceDiagram
 
 **Источники диаграммы**
 - [journal.rs:49-81](file://crates/core/src/journal.rs#L49-L81)
-- [main.rs:237-254](file://crates/app/src/main.rs#L237-L254)
-- [main.rs:1221-1289](file://crates/app/src/main.rs#L1221-L1289)
+- [main.rs:253-270](file://crates/app/src/main.rs#L253-L270)
+- [main.rs:1280-1348](file://crates/app/src/main.rs#L1280-L1348)
 
 **Источники раздела**
 - [journal.rs:49-124](file://crates/core/src/journal.rs#L49-L124)
-- [main.rs:237-254](file://crates/app/src/main.rs#L237-L254)
+- [main.rs:253-270](file://crates/app/src/main.rs#L253-L270)
 
 ## Подробный анализ компонентов
 
@@ -218,9 +218,9 @@ flowchart TD
 Записи жизненного цикла есть и вокруг обработки перезапуска: процесс печатает командную строку, использованную для дочернего процесса, сообщает об ошибках перезапуска и фиксирует, когда сигнал на перезагрузку отправили или отклонили. Кроме того, `start_injector` и `deliver` пишут строки о старте хука и о совпадениях правил, а `notify_reload` логирует итоги доставки сигнала.
 
 **Источники раздела**
-- [main.rs:237-254](file://crates/app/src/main.rs#L237-L254)
-- [main.rs:309-356](file://crates/app/src/main.rs#L309-L356)
-- [main.rs:771-803](file://crates/app/src/main.rs#L771-L803)
+- [main.rs:253-270](file://crates/app/src/main.rs#L253-L270)
+- [main.rs:325-372](file://crates/app/src/main.rs#L325-L372)
+- [main.rs:830-862](file://crates/app/src/main.rs#L830-L862)
 
 ### Точка интеграции 3 — записи о совпадениях правил (`deliver()` в `main.rs`)
 
@@ -229,7 +229,7 @@ flowchart TD
 Поле `consume` разрешает сам движок правил — решения принимаются на отпускании клавиш, когда удерживаемые клавиши можно наконец спрятать задним числом, — и переносится в тот `Fire`, который доходит до `deliver`. Значит, одно совпавшее правило даёт ровно одну строку `fired:`, в колонке `keys=` перечислены все участвовавшие физические клавиши, а вокруг перекодировки и действия стоят свои отметки времени. Цикла «срабатывание на каждое завершение» нет: журнал отражает по одной эмиссии на правило, которое действительно сработало.
 
 **Источники раздела**
-- [main.rs:1221-1289](file://crates/app/src/main.rs#L1221-L1289)
+- [main.rs:1280-1348](file://crates/app/src/main.rs#L1280-L1348)
 - [engine.rs:55-106](file://crates/core/src/engine.rs#L55-L106)
 - [engine.rs:441-466](file://crates/core/src/engine.rs#L441-L466)
 
@@ -239,14 +239,14 @@ flowchart TD
 
 **Источники раздела**
 - [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)
-- [main.rs:1280-1288](file://crates/app/src/main.rs#L1280-L1288)
+- [main.rs:1339-1347](file://crates/app/src/main.rs#L1339-L1347)
 
 ### Вывод `--print-log`
 
 `main.rs` разбирает флаг `--print-log` в `Options.print_log`. При обработке аргументов, если этот флаг стоит, программа печатает результат `config::log_path(opts.config.as_deref()).display()` и сразу выходит с `ExitCode::SUCCESS`. Важно: файл журнала она при этом **не** создаёт — загрузчик конфигурации только читает её. Сделано это специально, чтобы оболочки вроде `switch.bat` могли сказать пользователю, где лежит лог, не запуская слушатель и не трогая файловую систему.
 
 **Источники раздела**
-- [main.rs:183-188](file://crates/app/src/main.rs#L183-L188)
+- [main.rs:194-199](file://crates/app/src/main.rs#L194-L199)
 - [config.rs:203-217](file://crates/core/src/config.rs#L203-L217)
 
 ### Примеры строк журнала
@@ -266,7 +266,7 @@ flowchart TD
 
 **Источники раздела**
 - [journal.rs:109-124](file://crates/core/src/journal.rs#L109-L124)
-- [main.rs:1221-1289](file://crates/app/src/main.rs#L1221-L1289)
+- [main.rs:1280-1348](file://crates/app/src/main.rs#L1280-L1348)
 
 ## Анализ зависимостей
 
@@ -316,7 +316,7 @@ classDiagram
 **Источники диаграммы**
 - [journal.rs:30-45](file://crates/core/src/journal.rs#L30-L45)
 - [config.rs:59-65](file://crates/core/src/config.rs#L59-L65)
-- [main.rs:93-124](file://crates/app/src/main.rs#L93-L124)
+- [main.rs:100-134](file://crates/app/src/main.rs#L100-L134)
 
 **Источники раздела**
 - [journal.rs:30-142](file://crates/core/src/journal.rs#L30-L142)
@@ -338,7 +338,7 @@ classDiagram
 
 **Источники раздела**
 - [journal.rs:54-81](file://crates/core/src/journal.rs#L54-L81)
-- [main.rs:771-803](file://crates/app/src/main.rs#L771-L803)
+- [main.rs:830-862](file://crates/app/src/main.rs#L830-L862)
 
 ## Руководство по устранению неполадок
 
@@ -353,10 +353,10 @@ classDiagram
 
 **Источники раздела**
 - [journal.rs:102-107](file://crates/core/src/journal.rs#L102-L107)
-- [main.rs:1221-1289](file://crates/app/src/main.rs#L1221-L1289)
-- [main.rs:801-803](file://crates/app/src/main.rs#L801-L803)
-- [main.rs:1765-1780](file://crates/app/src/main.rs#L1765-L1780)
-- [main.rs:183-188](file://crates/app/src/main.rs#L183-L188)
+- [main.rs:1280-1348](file://crates/app/src/main.rs#L1280-L1348)
+- [main.rs:860-862](file://crates/app/src/main.rs#L860-L862)
+- [main.rs:1824-1839](file://crates/app/src/main.rs#L1824-L1839)
+- [main.rs:194-199](file://crates/app/src/main.rs#L194-L199)
 
 ## Заключение
 

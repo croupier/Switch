@@ -136,13 +136,13 @@ graph LR
 ```
 
 **Diagram sources**
-- [main.rs:1-223](file://crates/app/src/main.rs#L1-L223)
+- [main.rs:1-234](file://crates/app/src/main.rs#L1-L234)
 - [record.rs:1-80](file://crates/core/src/record.rs#L1-L80)
 - [tray.rs:1-101](file://crates/app/src/tray.rs#L1-L101)
 - [stub main.rs:1-30](file://crates/stub/src/main.rs#L1-L30)
 
 **Section sources**
-- [main.rs:1-223](file://crates/app/src/main.rs#L1-L223)
+- [main.rs:1-234](file://crates/app/src/main.rs#L1-L234)
 - [app Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
 
 ## Core Components
@@ -190,9 +190,9 @@ The help output documents roughly the following flags:
 Flag-name normalization treats different spellings such as `--set-hotkey`, `--SetHotKey`, and `--set_hot_key` as the same key. Several combinations are explicitly rejected rather than silently chosen.
 
 **Section sources**
-- [main.rs:74-128](file://crates/app/src/main.rs#L74-L128)
-- [main.rs:129-168](file://crates/app/src/main.rs#L129-L168)
-- [main.rs:1528-1643](file://crates/app/src/main.rs#L1528-L1643)
+- [main.rs:81-138](file://crates/app/src/main.rs#L81-L138)
+- [main.rs:139-179](file://crates/app/src/main.rs#L139-L179)
+- [main.rs:1587-1702](file://crates/app/src/main.rs#L1587-L1702)
 
 ### Main entry sequence
 
@@ -232,7 +232,7 @@ Early exits have high priority so that diagnostic commands do not accidentally s
 12. On Windows, check the global restart flag and relaunch the process if set.
 
 **Section sources**
-- [main.rs:129-223](file://crates/app/src/main.rs#L129-L223)
+- [main.rs:139-234](file://crates/app/src/main.rs#L139-L234)
 
 ## Architecture Overview
 
@@ -295,7 +295,7 @@ At runtime:
 - The stub program proves that hotkey invocation reaches the action stage.
 
 **Diagram sources**
-- [main.rs:223-772](file://crates/app/src/main.rs#L223-L772)
+- [main.rs:234-831](file://crates/app/src/main.rs#L234-L831)
 - [record.rs:60-150](file://crates/core/src/record.rs#L60-L150)
 - [tray.rs:101-261](file://crates/app/src/tray.rs#L101-L261)
 - [switch.bat:1-118](file://switch.bat#L1-L118)
@@ -339,8 +339,8 @@ Validation rejects:
 This design keeps non-invasive inspection tools compatible with a running listener while forcing mutually exclusive modes into explicit errors.
 
 **Section sources**
-- [main.rs:1528-1643](file://crates/app/src/main.rs#L1528-L1643)
-- [main.rs:1724-1792](file://crates/app/src/main.rs#L1724-L1792)
+- [main.rs:1587-1702](file://crates/app/src/main.rs#L1587-L1702)
+- [main.rs:1783-1851](file://crates/app/src/main.rs#L1783-L1851)
 
 ### Main run loop
 
@@ -408,11 +408,11 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [main.rs:323-697](file://crates/app/src/main.rs#L323-L697)
-- [main.rs:697-822](file://crates/app/src/main.rs#L697-L822)
+- [main.rs:339-713](file://crates/app/src/main.rs#L339-L713)
+- [main.rs:713-881](file://crates/app/src/main.rs#L713-L881)
 
 **Section sources**
-- [main.rs:421-772](file://crates/app/src/main.rs#L421-L772)
+- [main.rs:437-831](file://crates/app/src/main.rs#L437-L831)
 
 ### Signal handling
 
@@ -446,11 +446,11 @@ stateDiagram-v2
 ```
 
 **Diagram sources**
-- [main.rs:223-334](file://crates/app/src/main.rs#L223-L334)
-- [main.rs:564-772](file://crates/app/src/main.rs#L564-L772)
+- [main.rs:234-350](file://crates/app/src/main.rs#L234-L350)
+- [main.rs:580-831](file://crates/app/src/main.rs#L580-L831)
 
 **Section sources**
-- [main.rs:223-334](file://crates/app/src/main.rs#L223-L334)
+- [main.rs:234-350](file://crates/app/src/main.rs#L234-L350)
 
 ### Interactive hotkey recording
 
@@ -729,8 +729,8 @@ Recording and spy modes avoid busy-waiting by using `recv_timeout` over the even
 Common root causes are missing arguments, incompatible flag combinations, stale listeners, and tray failures that prevent the user from cleanly stopping the listener. Wherever possible, rely on the binary’s own discovery and diagnostic flags rather than reconstructing config or log paths by hand.
 
 **Section sources**
-- [main.rs:129-223](file://crates/app/src/main.rs#L129-L223)
-- [main.rs:323-772](file://crates/app/src/main.rs#L323-L772)
+- [main.rs:139-234](file://crates/app/src/main.rs#L139-L234)
+- [main.rs:339-831](file://crates/app/src/main.rs#L339-L831)
 - [tray.rs:101-261](file://crates/app/src/tray.rs#L101-L261)
 - [switch.bat:1-118](file://switch.bat#L1-L118)
 - [make-tray-icons.py:1-97](file://tools/make-tray-icons.py#L1-L97)

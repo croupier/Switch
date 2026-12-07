@@ -64,11 +64,11 @@ graph TB
 ```
 
 **Источники диаграмм**
-- [main.rs:1-113](file://crates/app/src/main.rs#L1-L113)
+- [main.rs:1-120](file://crates/app/src/main.rs#L1-L120)
 - [Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
 
 **Источники раздела**
-- [main.rs:1-113](file://crates/app/src/main.rs#L1-L113)
+- [main.rs:1-120](file://crates/app/src/main.rs#L1-L120)
 - [Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
 
 ## Ключевые компоненты
@@ -99,7 +99,7 @@ graph TB
 | `init` | `bool` | `false` | Создать конфигурацию по умолчанию и напечатать путь. |
 
 **Источники раздела**
-- [main.rs:93-124](file://crates/app/src/main.rs#L93-L124)
+- [main.rs:100-134](file://crates/app/src/main.rs#L100-L134)
 
 ## Обзор архитектуры
 
@@ -138,7 +138,7 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [main.rs:151-275](file://crates/app/src/main.rs#L151-L275)
+- [main.rs:162-291](file://crates/app/src/main.rs#L162-L291)
 
 ## Подробный разбор компонентов
 
@@ -160,7 +160,7 @@ flowchart TD
 Из-за этой цепочки в режимах короткого возврата (help, print-config, print-log, signal, init) флаги `--send`, `--selftest`, `--set-hotkey`, `--set-double-hotkey`, `--spy-keys`, `--consume`, `--count`, `--gap-ms`, `--hold-ms`, `--linger-ms`, `--settle-ms` и `--pause` никогда не наблюдаются во время работы, хотя всё равно разбираются.
 
 **Источники раздела**
-- [main.rs:151-275](file://crates/app/src/main.rs#L151-L275)
+- [main.rs:162-291](file://crates/app/src/main.rs#L162-L291)
 
 ### Справочник по флагам
 
@@ -174,8 +174,8 @@ flowchart TD
 Пример: `switch --config C:\my\settings.json`
 
 **Источники раздела**
-- [main.rs:94](file://crates/app/src/main.rs#L94)
-- [main.rs:331-345](file://crates/app/src/main.rs#L331-L345)
+- [main.rs:101](file://crates/app/src/main.rs#L101)
+- [main.rs:347-361](file://crates/app/src/main.rs#L347-L361)
 
 #### `--send <spec>`
 
@@ -190,8 +190,8 @@ flowchart TD
 Типовая ловушка: запуск `--send` без работающего слушателя не даёт никакого видимого эффекта, кроме порождения потока.
 
 **Источники раздела**
-- [main.rs:95](file://crates/app/src/main.rs#L95)
-- [main.rs:1913-1941](file://crates/app/src/main.rs#L1913-L1941)
+- [main.rs:102](file://crates/app/src/main.rs#L102)
+- [main.rs:1972-2000](file://crates/app/src/main.rs#L1972-L2000)
 
 #### `--selftest [spec]`
 
@@ -209,8 +209,8 @@ flowchart TD
 - `switch --selftest "rctrl" --count 2` — отправить дважды с паузой по умолчанию.
 
 **Источники раздела**
-- [main.rs:96](file://crates/app/src/main.rs#L96)
-- [main.rs:1913-1941](file://crates/app/src/main.rs#L1913-L1941)
+- [main.rs:103](file://crates/app/src/main.rs#L103)
+- [main.rs:1972-2000](file://crates/app/src/main.rs#L1972-L2000)
 
 #### `--set-hotkey` / `--set-double-hotkey`
 
@@ -225,8 +225,8 @@ flowchart TD
 - `switch --set-double-hotkey`
 
 **Источники раздела**
-- [main.rs:98](file://crates/app/src/main.rs#L98)
-- [main.rs:1623-1722](file://crates/app/src/main.rs#L1623-L1722)
+- [main.rs:105](file://crates/app/src/main.rs#L105)
+- [main.rs:1682-1781](file://crates/app/src/main.rs#L1682-L1781)
 
 #### `--spy-keys [--spy-ms <ms>]`
 
@@ -242,8 +242,8 @@ flowchart TD
 - `switch --spy-keys --spy-ms 10000`
 
 **Источники раздела**
-- [main.rs:100-102](file://crates/app/src/main.rs#L100-L102)
-- [main.rs:1744-1809](file://crates/app/src/main.rs#L1744-L1809)
+- [main.rs:107-109](file://crates/app/src/main.rs#L107-L109)
+- [main.rs:1803-1868](file://crates/app/src/main.rs#L1803-L1868)
 
 #### `--consume`
 
@@ -255,8 +255,8 @@ flowchart TD
 Пример: `switch --consume`
 
 **Источники раздела**
-- [main.rs:105](file://crates/app/src/main.rs#L105)
-- [main.rs:859-864](file://crates/app/src/main.rs#L859-L864)
+- [main.rs:112](file://crates/app/src/main.rs#L112)
+- [main.rs:918-923](file://crates/app/src/main.rs#L918-L923)
 
 #### `--count N`
 
@@ -268,8 +268,8 @@ flowchart TD
 Пример: `switch --send "ctrl+shift" --count 2`
 
 **Источники раздела**
-- [main.rs:113](file://crates/app/src/main.rs#L113)
-- [main.rs:1913-1941](file://crates/app/src/main.rs#L1913-L1941)
+- [main.rs:120](file://crates/app/src/main.rs#L120)
+- [main.rs:1972-2000](file://crates/app/src/main.rs#L1972-L2000)
 
 #### `--gap-ms`
 
@@ -280,9 +280,9 @@ flowchart TD
 Пример: `switch --send "ctrl+shift" --gap-ms 200`
 
 **Источники раздела**
-- [main.rs:114](file://crates/app/src/main.rs#L114)
-- [main.rs:2007](file://crates/app/src/main.rs#L2007)
-- [main.rs:1913-1941](file://crates/app/src/main.rs#L1913-L1941)
+- [main.rs:121](file://crates/app/src/main.rs#L121)
+- [main.rs:2066](file://crates/app/src/main.rs#L2066)
+- [main.rs:1972-2000](file://crates/app/src/main.rs#L1972-L2000)
 
 #### `--hold-ms`
 
@@ -293,9 +293,9 @@ flowchart TD
 Пример: `switch --hold-ms 100`
 
 **Источники раздела**
-- [main.rs:115](file://crates/app/src/main.rs#L115)
-- [main.rs:2008](file://crates/app/src/main.rs#L2008)
-- [main.rs:1122-1142](file://crates/app/src/main.rs#L1122-L1142)
+- [main.rs:122](file://crates/app/src/main.rs#L122)
+- [main.rs:2067](file://crates/app/src/main.rs#L2067)
+- [main.rs:1181-1201](file://crates/app/src/main.rs#L1181-L1201)
 
 #### `--linger-ms`
 
@@ -306,9 +306,9 @@ flowchart TD
 Пример: `switch --selftest "rctrl" --linger-ms 1200`
 
 **Источники раздела**
-- [main.rs:116](file://crates/app/src/main.rs#L116)
-- [main.rs:2010](file://crates/app/src/main.rs#L2010)
-- [main.rs:1913-1941](file://crates/app/src/main.rs#L1913-L1941)
+- [main.rs:123](file://crates/app/src/main.rs#L123)
+- [main.rs:2069](file://crates/app/src/main.rs#L2069)
+- [main.rs:1972-2000](file://crates/app/src/main.rs#L1972-L2000)
 
 #### `--settle-ms`
 
@@ -319,9 +319,9 @@ flowchart TD
 Пример: `switch --settle-ms 400`
 
 **Источники раздела**
-- [main.rs:119](file://crates/app/src/main.rs#L119)
-- [main.rs:2009](file://crates/app/src/main.rs#L2009)
-- [main.rs:1420-1423](file://crates/app/src/main.rs#L1420-L1423)
+- [main.rs:126](file://crates/app/src/main.rs#L126)
+- [main.rs:2068](file://crates/app/src/main.rs#L2068)
+- [main.rs:1479-1482](file://crates/app/src/main.rs#L1479-L1482)
 
 #### `--signal reload|takeover|pause|mute|resume`
 
@@ -335,7 +335,7 @@ flowchart TD
 
 Примечание: блок `usage()` перечисляет сигналы (`reload`, `takeover`, `pause`, `resume`). CLI-пауза отображается в `Signal::Mute`, а не в `Signal::Pause`: окно настройки пользуется `Pause` (имя сообщения `QEX.Switch.pause`) и ждёт, что слушатель следит за pid этого окна, а отправитель из командной строки умирает сразу — слежка за его pid сняла бы паузу через шаг опроса сторожа. Оба варианта приходят в одну и ту же машину `set_muted()` → `Engine::set_muted`, и `resume` (`QEX.Switch.resume`) отпускает любой. Сам по себе `--pause` — отдельный флаг, описанный ниже.
 
-- **Взаимодействие**: взаимоисключает с любым другим выполняемым флагом (`--send`, `--selftest`, `--record`, `--spy`, `--consume`, `--init`, `--pause`).
+- **Взаимодействие**: взаимоисключает с любым другим выполняемым флагом (`--send`, `--selftest`, `--record`, `--spy`, `--consume`, `--init`, `--settings`, `--pause`).
 
 Примеры:
 - Windows: `switch --signal reload`
@@ -346,9 +346,9 @@ flowchart TD
 - Предположение, что `pid {}` — текущий процесс. Это pid слушателя. Расхождение с `std::process::id()` ожидаемо и правильно по замыслу, потому что отправитель и слушатель — разные процессы.
 
 **Источники раздела**
-- [main.rs:108](file://crates/app/src/main.rs#L108)
-- [main.rs:676-692](file://crates/app/src/main.rs#L676-L692)
-- [main.rs:2051-2059](file://crates/app/src/main.rs#L2051-L2059)
+- [main.rs:115](file://crates/app/src/main.rs#L115)
+- [main.rs:692-708](file://crates/app/src/main.rs#L692-L708)
+- [main.rs:2125-2133](file://crates/app/src/main.rs#L2125-L2133)
 - [ipc.rs:61-71](file://crates/win/src/ipc.rs#L61-L71)
 - [ipc.rs:78-92](file://crates/win/src/ipc.rs#L78-L92)
 - [ipc.rs:360-384](file://crates/win/src/ipc.rs#L360-L384)
@@ -365,13 +365,13 @@ flowchart TD
 Пример: `switch --pause 1234`
 
 **Источники раздела**
-- [main.rs:503](file://crates/app/src/main.rs#L503)
-- [main.rs:112](file://crates/app/src/main.rs#L112)
-- [main.rs:328-345](file://crates/app/src/main.rs#L328-L345)
-- [main.rs:564-607](file://crates/app/src/main.rs#L564-L607)
-- [main.rs:515-537](file://crates/app/src/main.rs#L515-L537)
-- [main.rs:654-664](file://crates/app/src/main.rs#L654-L664)
-- [main.rs:2063-2070](file://crates/app/src/main.rs#L2063-L2070)
+- [main.rs:519](file://crates/app/src/main.rs#L519)
+- [main.rs:119](file://crates/app/src/main.rs#L119)
+- [main.rs:344-361](file://crates/app/src/main.rs#L344-L361)
+- [main.rs:580-623](file://crates/app/src/main.rs#L580-L623)
+- [main.rs:531-553](file://crates/app/src/main.rs#L531-L553)
+- [main.rs:670-680](file://crates/app/src/main.rs#L670-L680)
+- [main.rs:2137-2144](file://crates/app/src/main.rs#L2137-L2144)
 
 #### `--print-config`
 
@@ -382,8 +382,8 @@ flowchart TD
 Пример: `switch --print-config`
 
 **Источники раздела**
-- [main.rs:121](file://crates/app/src/main.rs#L121)
-- [main.rs:179-181](file://crates/app/src/main.rs#L179-L181)
+- [main.rs:128](file://crates/app/src/main.rs#L128)
+- [main.rs:190-192](file://crates/app/src/main.rs#L190-L192)
 
 #### `--print-log`
 
@@ -394,8 +394,8 @@ flowchart TD
 Пример: `switch --print-log`
 
 **Источники раздела**
-- [main.rs:122](file://crates/app/src/main.rs#L122)
-- [main.rs:185-187](file://crates/app/src/main.rs#L185-L187)
+- [main.rs:129](file://crates/app/src/main.rs#L129)
+- [main.rs:196-198](file://crates/app/src/main.rs#L196-L198)
 
 #### `--init`
 
@@ -407,8 +407,24 @@ flowchart TD
 Пример: `switch --init`
 
 **Источники раздела**
-- [main.rs:123](file://crates/app/src/main.rs#L123)
-- [main.rs:206-219](file://crates/app/src/main.rs#L206-L219)
+- [main.rs:130](file://crates/app/src/main.rs#L130)
+- [main.rs:217-230](file://crates/app/src/main.rs#L217-L230)
+
+#### `--settings`
+
+- **Тип**: булев флаг.
+- **По умолчанию**: `false`.
+- **Поведение**: вызывает `open_settings(opts)`: берёт `config::locate(opts.config.as_deref())`, ищет `switch-ui` (`switch-ui.exe` на Windows) в папке собственного исполняемого файла и, если находит, запускает его с `--config <путь>` через `spawn` и сразу выходит — не слушает клавиатуру и не открывает журнал. В stdout одна строка: pid окна и путь конфига. Если файла рядом нет, в stderr печатается полный просмотренный путь, код возврата — `ExitCode::FAILURE`.
+- **Зачем**: на macOS иконки в строке состояния ещё нет, а в бандле лежат только `switch` и `stub` — без ключа открыть окно штатно нечем. На Windows тем же способом пользуется меню трея.
+- **Взаимодействие**: взаимоисключает с `--init`, `--signal`, `--send`, `--selftest`, флагами записи хоткея и `--spy-keys`; с `--config` дружит — окно должно править ровно тот файл, который читает слушатель.
+
+Пример: `switch --settings`
+
+**Источники раздела**
+- [main.rs:133](file://crates/app/src/main.rs#L133)
+- [main.rs:241-245](file://crates/app/src/main.rs#L241-L245)
+- [main.rs:722-757](file://crates/app/src/main.rs#L722-L757)
+- [main.rs:2097-2110](file://crates/app/src/main.rs#L2097-L2110)
 
 #### `--help` / `-h`
 
@@ -419,8 +435,8 @@ flowchart TD
 Пример: `switch --help`
 
 **Источники раздела**
-- [main.rs:175-177](file://crates/app/src/main.rs#L175-L177)
-- [main.rs:2075-2190](file://crates/app/src/main.rs#L2075-L2190)
+- [main.rs:186-188](file://crates/app/src/main.rs#L186-L188)
+- [main.rs:2149-2265](file://crates/app/src/main.rs#L2149-L2265)
 
 ### Разбор аргументов (`parse_args`)
 
@@ -439,13 +455,14 @@ flowchart TD
 |---|---|---|
 | Конфликты записи | `opts.record` + `opts.send` или `opts.selftest` | `--set-hotkey/--set-double-hotkey не совмещаются с --send и --selftest` |
 | Конфликты init | `opts.init` + (`send` / `selftest` / `record`) | `--init не совмещается с --send, --selftest и записью хоткея` |
+| Конфликты settings | `opts.settings` + (`init` / `signal` / `send` / `selftest` / `record` / `spy`) | `--settings не совмещается с --init, --signal, --send, --selftest, записью хоткея и --spy-keys` |
 | Конфликты spy | `opts.spy` + (`send` / `selftest` / `record` / `consume`) | `--spy-keys не совмещается с --send, --selftest, записью хоткея и --consume` |
 | Отдельный spy-ms | `opts.spy_ms > 0 && !opts.spy` | `--spy-ms работает только вместе с --spy-keys` |
 | Конфликты signal | `opts.signal` + любой другой выполняемый флаг | `--signal не совмещается ни с одним другим действием` |
 | Pause только для слушателя | `opts.pause.is_some()` + (`send` / `selftest` / `record` / `spy` / `signal`) | `--pause работает только у слушателя` |
 
 **Источники раздела**
-- [main.rs:1984-2073](file://crates/app/src/main.rs#L1984-L2073)
+- [main.rs:2043-2147](file://crates/app/src/main.rs#L2043-L2147)
 
 ### Путь ошибки при неверных аргументах
 
@@ -460,8 +477,8 @@ switch: <err>
 Всё это уходит в **stderr**, а процесс завершается кодом `ExitCode::FAILURE`. Пользователь получает конкретное сообщение плюс полный текст запуска — так неизвестные флаги легко обнаружить.
 
 **Источники раздела**
-- [main.rs:168-174](file://crates/app/src/main.rs#L168-L174)
-- [main.rs:1984-2073](file://crates/app/src/main.rs#L1984-L2073)
+- [main.rs:179-185](file://crates/app/src/main.rs#L179-L185)
+- [main.rs:2043-2147](file://crates/app/src/main.rs#L2043-L2147)
 
 ### Машина таймингов инъекции (`start_injector` и `tap`)
 
@@ -488,13 +505,13 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [main.rs:1913-1941](file://crates/app/src/main.rs#L1913-L1941)
-- [main.rs:1944-1954](file://crates/app/src/main.rs#L1944-L1954)
+- [main.rs:1972-2000](file://crates/app/src/main.rs#L1972-L2000)
+- [main.rs:2003-2013](file://crates/app/src/main.rs#L2003-L2013)
 
 `tap(backend, keys, hold_ms)` нажимает клавиши в порядке объявления, спит `hold_ms`, затем отпускает их в обратном порядке. Клавиши конкретизируются, чтобы стороны модификаторов стали точными (`Side::Any` разрешается в `Left`).
 
 **Источники раздела**
-- [main.rs:1913-1954](file://crates/app/src/main.rs#L1913-L1954)
+- [main.rs:1972-2013](file://crates/app/src/main.rs#L1972-L2013)
 
 ### Текст `usage()`
 
@@ -507,7 +524,7 @@ flowchart TD
 Ветка справки печатает её дословно через `print!(usage())`. Ветка ошибки встраивает её под `switch: <err>\n\n`.
 
 **Источники раздела**
-- [main.rs:2075-2190](file://crates/app/src/main.rs#L2075-L2190)
+- [main.rs:2149-2265](file://crates/app/src/main.rs#L2149-L2265)
 
 ## Анализ зависимостей
 
@@ -546,7 +563,7 @@ graph LR
 ```
 
 **Источники диаграмм**
-- [main.rs:1-113](file://crates/app/src/main.rs#L1-L113)
+- [main.rs:1-120](file://crates/app/src/main.rs#L1-L120)
 
 Итоги связности:
 
@@ -555,8 +572,8 @@ graph LR
 - Циклических зависимостей нет: `app` → `core` → `win` — и то только через гейт фич Windows.
 
 **Источники раздела**
-- [main.rs:1-113](file://crates/app/src/main.rs#L1-L113)
-- [main.rs:676-692](file://crates/app/src/main.rs#L676-L692)
+- [main.rs:1-120](file://crates/app/src/main.rs#L1-L120)
+- [main.rs:692-708](file://crates/app/src/main.rs#L692-L708)
 
 ## Вопросы производительности
 
@@ -597,11 +614,11 @@ graph LR
 6. Чтобы подтвердить перезагрузку на месте, выполните `switch --signal reload` и дождитесь и `сигнал reload отправлен слушателю (pid …)` в stdout, и парной строки `ipc: пришёл сигнал Reload от pid …` в журнале принявшего слушателя.
 
 **Источники раздела**
-- [main.rs:168-174](file://crates/app/src/main.rs#L168-L174)
-- [main.rs:676-692](file://crates/app/src/main.rs#L676-L692)
-- [main.rs:859-864](file://crates/app/src/main.rs#L859-L864)
-- [main.rs:1744-1809](file://crates/app/src/main.rs#L1744-L1809)
-- [main.rs:1913-1941](file://crates/app/src/main.rs#L1913-L1941)
+- [main.rs:179-185](file://crates/app/src/main.rs#L179-L185)
+- [main.rs:692-708](file://crates/app/src/main.rs#L692-L708)
+- [main.rs:918-923](file://crates/app/src/main.rs#L918-L923)
+- [main.rs:1803-1868](file://crates/app/src/main.rs#L1803-L1868)
+- [main.rs:1972-2000](file://crates/app/src/main.rs#L1972-L2000)
 
 ## Заключение
 

@@ -361,7 +361,7 @@ sequenceDiagram
 `deliver` выполняется в потоке-воркере, чтобы журнал, печать в консоль, доступ к буферу обмена, запуск процессов и паузы синтетических нажатий не морили голодом колбэк хука.
 
 **Источники раздела**
-- [main.rs:697-864](file://crates/app/src/main.rs#L697-L864)
+- [main.rs:713-923](file://crates/app/src/main.rs#L713-L923)
 
 ### Полный конвейер событий: от нажатия до переменных окружения
 
@@ -399,7 +399,7 @@ sequenceDiagram
 **Источники диаграмм**
 - [hook.rs:97-121](file://crates/win/src/hook.rs#L97-L121)
 - [engine.rs:92-216](file://crates/core/src/engine.rs#L92-L216)
-- [main.rs:697-1006](file://crates/app/src/main.rs#L697-L1006)
+- [main.rs:713-1065](file://crates/app/src/main.rs#L713-L1065)
 - [action.rs:15-99](file://crates/core/src/action.rs#L15-L99)
 
 `Action::describe` превращает `Fire` в карту переменных окружения `QEX_*`:
@@ -417,7 +417,7 @@ sequenceDiagram
 
 **Источники раздела**
 - [action.rs:15-99](file://crates/core/src/action.rs#L15-L99)
-- [main.rs:865-1037](file://crates/app/src/main.rs#L865-L1037)
+- [main.rs:924-1096](file://crates/app/src/main.rs#L924-L1096)
 
 ### Политика устаревания разрыва (`STALE_GAP_MS = 3_000`)
 
@@ -567,8 +567,8 @@ graph LR
 **Источники раздела**
 - [engine.rs:111-190](file://crates/core/src/engine.rs#L111-L190)
 - [hook.rs:86-95](file://crates/win/src/hook.rs#L86-L95)
-- [main.rs:718-864](file://crates/app/src/main.rs#L718-L864)
-- [main.rs:865-981](file://crates/app/src/main.rs#L865-L981)
+- [main.rs:777-923](file://crates/app/src/main.rs#L777-L923)
+- [main.rs:924-1040](file://crates/app/src/main.rs#L924-L1040)
 
 ## Руководство по устранению неполадок
 
@@ -588,7 +588,7 @@ graph LR
 **Источники раздела**
 - [engine.rs:92-118](file://crates/core/src/engine.rs#L92-L118)
 - [engine.rs:143-163](file://crates/core/src/engine.rs#L143-L163)
-- [main.rs:720-1006](file://crates/app/src/main.rs#L720-L1006)
+- [main.rs:779-1065](file://crates/app/src/main.rs#L779-L1065)
 
 ## Заключение
 

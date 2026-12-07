@@ -85,7 +85,7 @@ graph TB
 - [lib.rs:1-10](file://crates/win/src/lib.rs#L1-L10)
 - [instance.rs:1-30](file://crates/win/src/instance.rs#L1-L30)
 - [ipc.rs:1-35](file://crates/win/src/ipc.rs#L1-L35)
-- [main.rs:356-497](file://crates/app/src/main.rs#L356-L497)
+- [main.rs:372-513](file://crates/app/src/main.rs#L372-L513)
 
 Крейт `switch-win` объявляет три зависимости: `switch-core`, `thiserror` и биндинги `windows`, которые дают `CreateMutexW`, `RegisterWindowMessageW`, `CreateWindowExW`, `FindWindowExW`, `PostThreadMessageW` и смежные API сообщений. `instance.rs` использует подмножество Threading Foundation; `ipc.rs` — подмножество Windows-And-Messaging плюс `GetModuleHandleW` из Library Loader.
 
@@ -112,7 +112,7 @@ graph TB
 **Источники раздела**
 - [instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
 - [ipc.rs:1-385](file://crates/win/src/ipc.rs#L1-L385)
-- [main.rs:356-564](file://crates/app/src/main.rs#L356-L564)
+- [main.rs:372-580](file://crates/app/src/main.rs#L372-L580)
 
 ## Обзор архитектуры
 
@@ -155,8 +155,8 @@ sequenceDiagram
 **Источники диаграммы**
 - [ipc.rs:1-210](file://crates/win/src/ipc.rs#L1-L210)
 - [ipc.rs:211-385](file://crates/win/src/ipc.rs#L211-L385)
-- [main.rs:356-497](file://crates/app/src/main.rs#L356-L497)
-- [main.rs:676-707](file://crates/app/src/main.rs#L676-L707)
+- [main.rs:372-513](file://crates/app/src/main.rs#L372-L513)
+- [main.rs:692-766](file://crates/app/src/main.rs#L692-L766)
 
 Критический инвариант — порядок: `Guard` освобождается *после* того, как отработал `shutdown()`, а `shutdown()` блокируется до выхода потока цикла сообщений. Только тогда свежезапущенный второй процесс сможет заявить имя, не столкнувшись с умирающим окном, которое всё ещё находится через `FindWindowExW`.
 
@@ -376,7 +376,7 @@ sequenceDiagram
 
 **Источники диаграммы**
 - [ipc.rs:310-385](file://crates/win/src/ipc.rs#L310-L385)
-- [main.rs:356-497](file://crates/app/src/main.rs#L356-L497)
+- [main.rs:372-513](file://crates/app/src/main.rs#L372-L513)
 
 #### Как вызывающий использует pid
 
@@ -389,7 +389,7 @@ sequenceDiagram
 
 **Источники раздела**
 - [ipc.rs:1-385](file://crates/win/src/ipc.rs#L1-L385)
-- [main.rs:676-770](file://crates/app/src/main.rs#L676-L770)
+- [main.rs:692-829](file://crates/app/src/main.rs#L692-L829)
 
 #### Требование при смене имени класса
 
@@ -397,7 +397,7 @@ sequenceDiagram
 
 **Источники раздела**
 - [ipc.rs:1-385](file://crates/win/src/ipc.rs#L1-L385)
-- [main.rs:676-770](file://crates/app/src/main.rs#L676-L770)
+- [main.rs:692-829](file://crates/app/src/main.rs#L692-L829)
 
 ### Поток вытеснения из `main.rs`
 
@@ -442,7 +442,7 @@ stateDiagram-v2
 **Источники диаграммы**
 - [ipc.rs:140-268](file://crates/win/src/ipc.rs#L140-L268)
 - [ipc.rs:310-385](file://crates/win/src/ipc.rs#L310-L385)
-- [main.rs:356-497](file://crates/app/src/main.rs#L356-L497)
+- [main.rs:372-513](file://crates/app/src/main.rs#L372-L513)
 
 ## Анализ зависимостей
 
@@ -530,8 +530,8 @@ graph LR
 **Источники раздела**
 - [instance.rs:31-84](file://crates/win/src/instance.rs#L31-L84)
 - [ipc.rs:140-385](file://crates/win/src/ipc.rs#L140-L385)
-- [main.rs:356-564](file://crates/app/src/main.rs#L356-L564)
-- [main.rs:676-770](file://crates/app/src/main.rs#L676-L770)
+- [main.rs:372-580](file://crates/app/src/main.rs#L372-L580)
+- [main.rs:692-829](file://crates/app/src/main.rs#L692-L829)
 
 ## Заключение
 

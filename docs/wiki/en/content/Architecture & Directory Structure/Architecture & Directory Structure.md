@@ -356,8 +356,8 @@ Because the handler lives in a static, the hook and pump are effectively single-
 A known limitation worth noting: `main.rs` is monolithic, bundling CLI parsing, option wiring, and pipeline orchestration in one large file rather than splitting further modules.
 
 **Section sources**
-- [crates/app/src/main.rs:146-270](file://crates/app/src/main.rs#L146-L270)
-- [crates/app/src/main.rs:1954-2001](file://crates/app/src/main.rs#L1954-L2001)
+- [crates/app/src/main.rs:156-286](file://crates/app/src/main.rs#L156-L286)
+- [crates/app/src/main.rs:2013-2060](file://crates/app/src/main.rs#L2013-L2060)
 - [crates/core/src/record.rs:97-274](file://crates/core/src/record.rs#L97-L274)
 
 ### Verification Stub

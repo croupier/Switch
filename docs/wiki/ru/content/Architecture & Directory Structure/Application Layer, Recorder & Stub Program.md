@@ -82,8 +82,8 @@ graph TB
 | `crates/core/src/action.rs` | Разрешение действия | Находит программу действия относительно директории конфигурации и директории исполняемого файла до обращения к `PATH`, делает директорию конфигурации рабочей, добавляет переменные из `env` и передаёт метаданные срабатывания через `describe`. |
 
 **Источники раздела**
-- [crates/app/src/main.rs:88-145](file://crates/app/src/main.rs#L88-L145)
-- [crates/app/src/main.rs:1593-1713](file://crates/app/src/main.rs#L1593-L1713)
+- [crates/app/src/main.rs:95-155](file://crates/app/src/main.rs#L95-L155)
+- [crates/app/src/main.rs:1652-1772](file://crates/app/src/main.rs#L1652-L1772)
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/stub/src/main.rs:1-80](file://crates/stub/src/main.rs#L1-L80)
 
@@ -120,7 +120,7 @@ sequenceDiagram
 ```
 
 **Источники диаграмм**
-- [crates/app/src/main.rs:1593-1713](file://crates/app/src/main.rs#L1593-L1713)
+- [crates/app/src/main.rs:1652-1772](file://crates/app/src/main.rs#L1652-L1772)
 - [crates/core/src/record.rs:97-148](file://crates/core/src/record.rs#L97-L148)
 - [crates/core/src/hotkey.rs:313-346](file://crates/core/src/hotkey.rs#L313-L346)
 - [crates/stub/src/main.rs:11-37](file://crates/stub/src/main.rs#L11-L37)
@@ -155,8 +155,8 @@ sequenceDiagram
 `main` сначала обрабатывает флаги раннего выхода: справка, print-config, print-log, отправка сигнала и init завершаются до открытия журнала и запуска слушателя. Без запроса на прослушивание загруженная конфигурация и журнал уходят в функцию запуска приложения. Глобальный флаг перезапуска, только для Windows, фиксирует, что приложение получило запрос Reload. Вместо точечной перенастройки слушателей текущий процесс завершается и поднимается заново — так заново читаются все пять настраиваемых областей.
 
 **Источники раздела**
-- [crates/app/src/main.rs:88-145](file://crates/app/src/main.rs#L88-L145)
-- [crates/app/src/main.rs:163-218](file://crates/app/src/main.rs#L163-L218)
+- [crates/app/src/main.rs:95-155](file://crates/app/src/main.rs#L95-L155)
+- [crates/app/src/main.rs:174-229](file://crates/app/src/main.rs#L174-L229)
 
 #### Порядок выполнения команд
 ```mermaid
@@ -180,7 +180,7 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [crates/app/src/main.rs:146-218](file://crates/app/src/main.rs#L146-L218)
+- [crates/app/src/main.rs:156-229](file://crates/app/src/main.rs#L156-L229)
 
 ### Обработка сигналов и интеграция с треем
 Ветка `--signal` намеренно отделена от записи и прослушивания. Её задача — найти окно запущенного приложения и сообщить ему о перезагрузке правил, о передаче управления другому экземпляру, о постановке перекодировки на паузу или о её снятии. На Windows допустимые имена приводятся к нижнему регистру и отображаются в `Reload`, `Takeover`, `Pause` или `Resume`; любое другое имя даёт описательную ошибку с полученным значением. После попытки печатается подтверждение или ошибка, и разбор опций возвращается сразу, не запуская новый слушатель. В сборках не-Windows возвращается локализованная ошибка с объяснением, что сигналы работающему слушателю пока поддержаны только на Windows.
@@ -193,8 +193,8 @@ flowchart TD
 
 **Источники раздела**
 - [crates/app/src/main.rs:1-44](file://crates/app/src/main.rs#L1-L44)
-- [crates/app/src/main.rs:187-199](file://crates/app/src/main.rs#L187-L199)
-- [crates/app/src/main.rs:648-740](file://crates/app/src/main.rs#L648-L740)
+- [crates/app/src/main.rs:198-210](file://crates/app/src/main.rs#L198-L210)
+- [crates/app/src/main.rs:664-799](file://crates/app/src/main.rs#L664-L799)
 - [crates/app/Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 
 ### Цикл рекордера для `--set-hotkey` и `--set-double-hotkey`
@@ -222,8 +222,8 @@ flowchart TD
 После возврата `record::record` функция `record_and_save` разбирает строку обратно через `Spec::parse`, проверяет редактируемое поле, предупреждает о избыточных или рискованных шаблонах, один раз просит подтверждение, сохраняет только затронутое поле через `config::set_hotkey`, пишет в журнал ровно то значение, которое записала, уведомляет работающий слушатель, чтобы тот перезапустился, и ещё раз перечитывает конфигурацию — ради тех же предупреждений в консоли, которые увидит слушатель. После возврата из ветки `run()` чистит буфер ввода консоли (`switch_win::console::flush_input`): иначе `pause` в конце пункта `switch.bat` мгновенно съел бы клавиши только что записанной комбинации, и человек не увидел бы итог.
 
 **Источники раздела**
-- [crates/app/src/main.rs:1589-1603](file://crates/app/src/main.rs#L1589-L1603)
-- [crates/app/src/main.rs:1603-1692](file://crates/app/src/main.rs#L1603-L1692)
+- [crates/app/src/main.rs:1648-1662](file://crates/app/src/main.rs#L1648-L1662)
+- [crates/app/src/main.rs:1662-1751](file://crates/app/src/main.rs#L1662-L1751)
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/core/src/record.rs:45-95](file://crates/core/src/record.rs#L45-L95)
 - [crates/core/src/record.rs:97-216](file://crates/core/src/record.rs#L97-L216)
@@ -262,7 +262,7 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [crates/app/src/main.rs:1613-1683](file://crates/app/src/main.rs#L1613-L1683)
+- [crates/app/src/main.rs:1672-1742](file://crates/app/src/main.rs#L1672-L1742)
 - [crates/core/src/record.rs:185-274](file://crates/core/src/record.rs#L185-L274)
 - [crates/core/src/hotkey.rs:313-346](file://crates/core/src/hotkey.rs#L313-L346)
 
@@ -440,7 +440,7 @@ graph LR
 Рекордер возвращает чистую нормализованную строку именно потому, что ручные правки склонны к ошибкам форматирования. Если совместимую с JSON последовательность токенов создаёт он, циклов «редактирование — проверка» нужно меньше. Вызывающий код дополнительно разбирает строку через `Spec::parse` до любой записи на диск, поэтому невозможный результат отбраковывается сразу, а не портит файл.
 
 **Источники раздела**
-- [crates/app/src/main.rs:1616-1695](file://crates/app/src/main.rs#L1616-L1695)
+- [crates/app/src/main.rs:1675-1754](file://crates/app/src/main.rs#L1675-L1754)
 - [crates/core/src/hotkey.rs:313-346](file://crates/core/src/hotkey.rs#L313-L346)
 
 ### Дочерний процесс не получает переменные `QEX_*`
@@ -471,7 +471,7 @@ graph LR
 
 **Источники раздела**
 - [crates/app/src/main.rs:1-44](file://crates/app/src/main.rs#L1-L44)
-- [crates/app/src/main.rs:250-313](file://crates/app/src/main.rs#L250-L313)
+- [crates/app/src/main.rs:266-329](file://crates/app/src/main.rs#L266-L329)
 - [crates/app/Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 
 ### Рекордер висит: после отпускания новые нажатия не приходят
@@ -491,7 +491,7 @@ graph LR
 **Источники раздела**
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/core/src/record.rs:185-274](file://crates/core/src/record.rs#L185-L274)
-- [crates/app/src/main.rs:1593-1692](file://crates/app/src/main.rs#L1593-L1692)
+- [crates/app/src/main.rs:1652-1751](file://crates/app/src/main.rs#L1652-L1751)
 
 ## Заключение
 Пользовательский слой построен вокруг предсказуемых точек входа и явных контрактов. `main.rs` переводит короткие команды в разделённые по ответственности сценарии: мгновенные информационные запросы, IPC-сигнализация, подготовка конфигурации, запись или запуск слушателя. Запись больше не дублирует свой цикл в крейте приложения: она делегирует `switch_core::record`, чья функция `record` владеет потоком клавиатуры, таймаутом на событие, фильтром автоповтора, откатом по Backspace, отменой по Escape, ограничением числа токенов и детерминированным завершением, а на стороне приложения остаются только форматирование заметок для консоли, повторный разбор результата, запрос подтверждения, запись изменённого поля и уведомление работающего слушателя. Благодаря этому разделению Tauri-вебвью переиспользует ровно то же поведение записи, не строя собственный механизм событий. `stub.exe` делает цепочку «хоткей — действие» наблюдаемой, печатая ровно те метаданные, что подготовили `action::resolve` и раннер. `switch.bat` оборачивает процесс в единый лаунчер: находит бинарники в известном порядке, спрашивает у бинарника его пути, поднимает интерактивные режимы в дочерних консолях и не допускает нескольких слушателей одновременно. Отладка сводится к небольшому набору понятных интерфейсов: аргументы, файлы конфигурации, переменные окружения, пути дочерних процессов, IPC-сигналы и низкоуровневые хуки операционной системы.

@@ -133,11 +133,11 @@ flowchart TD
 
 **Diagram sources **
 - [switch.bat:1-118](file://switch.bat#L1-L118)
-- [crates/app/src/main.rs:163-185](file://crates/app/src/main.rs#L163-L185)
+- [crates/app/src/main.rs:174-196](file://crates/app/src/main.rs#L174-L196)
 
 **Section sources**
 - [switch.bat:9-77](file://switch.bat#L9-L77)
-- [crates/app/src/main.rs:146-153](file://crates/app/src/main.rs#L146-L153)
+- [crates/app/src/main.rs:156-164](file://crates/app/src/main.rs#L156-L164)
 
 ## The Seven Menu Options Walkthrough
 Each option below corresponds to a branch inside `switch.bat`. Option 7 differs only by prefixing `--consume` to the listener invocation.
@@ -208,7 +208,7 @@ The log filename comes from `config.log_file` (defaults to `switch.log`). The ba
 **Section sources**
 - [crates/core/src/config.rs:39-124](file://crates/core/src/config.rs#L39-L124)
 - [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
-- [crates/app/src/main.rs:174-185](file://crates/app/src/main.rs#L174-L185)
+- [crates/app/src/main.rs:185-196](file://crates/app/src/main.rs#L185-L196)
 
 ## How the Batch Wrapper Queries Paths Programmatically
 Rather than concatenating paths from `%~dp0`, the wrapper executes the built binary and reads its standard output. This guarantees the wrapper and the app agree on what counts as "the config".
@@ -243,12 +243,12 @@ sequenceDiagram
 
 **Diagram sources **
 - [switch.bat:27-39](file://switch.bat#L27-L39)
-- [crates/app/src/main.rs:163-185](file://crates/app/src/main.rs#L163-L185)
+- [crates/app/src/main.rs:174-196](file://crates/app/src/main.rs#L174-L196)
 - [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
 
 **Section sources**
 - [switch.bat:27-39](file://switch.bat#L27-L39)
-- [crates/app/src/main.rs:1972-1983](file://crates/app/src/main.rs#L1972-L1983)
+- [crates/app/src/main.rs:2031-2042](file://crates/app/src/main.rs#L2031-L2042)
 - [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
 
 ## Minimal config.json Reference
@@ -296,8 +296,8 @@ A helpful diagnostic trick: after changing `consume_hotkey` between `true` and `
 **Section sources**
 - [crates/core/src/record.rs:1-24](file://crates/core/src/record.rs#L1-L24)
 - [crates/core/src/config.rs:96-124](file://crates/core/src/config.rs#L96-L124)
-- [crates/app/src/main.rs:1593-1695](file://crates/app/src/main.rs#L1593-L1695)
-- [crates/app/src/main.rs:611-618](file://crates/app/src/main.rs#L611-L618)
+- [crates/app/src/main.rs:1652-1754](file://crates/app/src/main.rs#L1652-L1754)
+- [crates/app/src/main.rs:627-634](file://crates/app/src/main.rs#L627-L634)
 
 ## Troubleshooting Guide
 
@@ -336,7 +336,7 @@ A helpful diagnostic trick: after changing `consume_hotkey` between `true` and `
 
 **Section sources**
 - [switch.bat:9-39](file://switch.bat#L9-L39)
-- [crates/app/src/main.rs:423-497](file://crates/app/src/main.rs#L423-L497)
+- [crates/app/src/main.rs:439-513](file://crates/app/src/main.rs#L439-L513)
 - [crates/core/src/config.rs:200-217](file://crates/core/src/config.rs#L200-L217)
 
 ## Architecture Overview

@@ -70,7 +70,7 @@ graph TB
 - [config.rs:1-553](file://crates/core/src/config.rs#L1-L553)
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
 - [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
-- [main.rs:1-1792](file://crates/app/src/main.rs#L1-L1792)
+- [main.rs:1-1851](file://crates/app/src/main.rs#L1-L1851)
 - [tray.rs:1-201](file://crates/app/src/tray.rs#L1-L201)
 
 **Источники раздела**
@@ -259,7 +259,7 @@ flowchart TD
 **Источники раздела**
 - [journal.rs:21-143](file://crates/core/src/journal.rs#L21-L143)
 - [config.rs:203-218](file://crates/core/src/config.rs#L203-L218)
-- [main.rs:237-254](file://crates/app/src/main.rs#L237-L254)
+- [main.rs:253-270](file://crates/app/src/main.rs#L253-L270)
 
 ### Полный пример `config.json`
 
@@ -300,7 +300,7 @@ flowchart TD
 
 **Источники раздела**
 - [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
-- [main.rs:179-229](file://crates/app/src/main.rs#L179-L229)
+- [main.rs:190-240](file://crates/app/src/main.rs#L190-L240)
 - [action.rs:79-99](file://crates/core/src/action.rs#L79-L99)
 
 ### Как запускается перезагрузка
@@ -331,14 +331,14 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [main.rs:630-643](file://crates/app/src/main.rs#L630-L643)
-- [main.rs:705-718](file://crates/app/src/main.rs#L705-L718)
+- [main.rs:646-659](file://crates/app/src/main.rs#L646-L659)
+- [main.rs:764-777](file://crates/app/src/main.rs#L764-L777)
 - [config.rs:277-333](file://crates/core/src/config.rs#L277-L333)
 
 **Источники раздела**
 - [tray.rs:451-530](file://crates/app/src/tray.rs#L451-L530)
-- [main.rs:259-263](file://crates/app/src/main.rs#L259-L263)
-- [main.rs:309-421](file://crates/app/src/main.rs#L309-L421)
+- [main.rs:275-279](file://crates/app/src/main.rs#L275-L279)
+- [main.rs:325-437](file://crates/app/src/main.rs#L325-L437)
 
 ### Разрешение программы в действиях
 
@@ -457,8 +457,8 @@ graph LR
 **Источники раздела**
 - [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
 - [config.rs:126-166](file://crates/core/src/config.rs#L126-L166)
-- [main.rs:175-229](file://crates/app/src/main.rs#L175-L229)
-- [main.rs:309-421](file://crates/app/src/main.rs#L309-L421)
+- [main.rs:186-240](file://crates/app/src/main.rs#L186-L240)
+- [main.rs:325-437](file://crates/app/src/main.rs#L325-L437)
 - [journal.rs:21-96](file://crates/core/src/journal.rs#L21-L96)
 
 ## Заключение

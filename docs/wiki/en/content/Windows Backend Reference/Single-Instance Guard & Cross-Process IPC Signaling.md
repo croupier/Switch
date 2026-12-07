@@ -85,7 +85,7 @@ graph TB
 - [lib.rs:1-10](file://crates/win/src/lib.rs#L1-L10)
 - [instance.rs:1-30](file://crates/win/src/instance.rs#L1-L30)
 - [ipc.rs:1-35](file://crates/win/src/ipc.rs#L1-L35)
-- [main.rs:356-497](file://crates/app/src/main.rs#L356-L497)
+- [main.rs:372-513](file://crates/app/src/main.rs#L372-L513)
 
 The `switch-win` crate declares three dependencies: `switch-core`, `thiserror`, and the `windows` bindings that expose `CreateMutexW`, `RegisterWindowMessageW`, `CreateWindowExW`, `FindWindowExW`, `PostThreadMessageW`, and related messaging APIs. `instance.rs` uses the threading foundation subset; `ipc.rs` uses the Windows-and-messaging subset plus `GetModuleHandleW` from the library loader.
 
@@ -112,7 +112,7 @@ Two public surfaces are consumed beyond the crate:
 **Section sources**
 - [instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
 - [ipc.rs:1-385](file://crates/win/src/ipc.rs#L1-L385)
-- [main.rs:356-564](file://crates/app/src/main.rs#L356-L564)
+- [main.rs:372-580](file://crates/app/src/main.rs#L372-L580)
 
 ## Architecture Overview
 
@@ -155,8 +155,8 @@ sequenceDiagram
 **Diagram sources**
 - [ipc.rs:1-210](file://crates/win/src/ipc.rs#L1-L210)
 - [ipc.rs:211-385](file://crates/win/src/ipc.rs#L211-L385)
-- [main.rs:356-497](file://crates/app/src/main.rs#L356-L497)
-- [main.rs:676-707](file://crates/app/src/main.rs#L676-L707)
+- [main.rs:372-513](file://crates/app/src/main.rs#L372-L513)
+- [main.rs:692-766](file://crates/app/src/main.rs#L692-L766)
 
 The critical invariant is ordering: the `Guard` is dropped *after* `shutdown()` runs, and `shutdown()` blocks until the message loop thread exits. Only then can a freshly launched second process claim the name without colliding with the dying window still findable by `FindWindowExW`.
 
@@ -376,7 +376,7 @@ sequenceDiagram
 
 **Diagram sources**
 - [ipc.rs:310-385](file://crates/win/src/ipc.rs#L310-L385)
-- [main.rs:356-497](file://crates/app/src/main.rs#L356-L497)
+- [main.rs:372-513](file://crates/app/src/main.rs#L372-L513)
 
 #### How the Caller Uses the Pid
 
@@ -389,7 +389,7 @@ When `shutdown` finally runs, `notify_reload` reports `"config: выключил
 
 **Section sources**
 - [ipc.rs:1-385](file://crates/win/src/ipc.rs#L1-L385)
-- [main.rs:676-770](file://crates/app/src/main.rs#L676-L770)
+- [main.rs:692-829](file://crates/app/src/main.rs#L692-L829)
 
 #### Class Name Change Requirement
 
@@ -397,7 +397,7 @@ The `CLASS` constant is `const CLASS: &str = "QEX.Switch.listener"`, and the com
 
 **Section sources**
 - [ipc.rs:1-385](file://crates/win/src/ipc.rs#L1-L385)
-- [main.rs:676-770](file://crates/app/src/main.rs#L676-L770)
+- [main.rs:692-829](file://crates/app/src/main.rs#L692-L829)
 
 ### The Takeover Flow from `main.rs`
 
@@ -442,7 +442,7 @@ stateDiagram-v2
 **Diagram sources**
 - [ipc.rs:140-268](file://crates/win/src/ipc.rs#L140-L268)
 - [ipc.rs:310-385](file://crates/win/src/ipc.rs#L310-L385)
-- [main.rs:356-497](file://crates/app/src/main.rs#L356-L497)
+- [main.rs:372-513](file://crates/app/src/main.rs#L372-L513)
 
 ## Dependency Analysis
 
@@ -530,8 +530,8 @@ The following table maps symptoms to likely causes and resolutions.
 **Section sources**
 - [instance.rs:31-84](file://crates/win/src/instance.rs#L31-L84)
 - [ipc.rs:140-385](file://crates/win/src/ipc.rs#L140-L385)
-- [main.rs:356-564](file://crates/app/src/main.rs#L356-L564)
-- [main.rs:676-770](file://crates/app/src/main.rs#L676-L770)
+- [main.rs:372-580](file://crates/app/src/main.rs#L372-L580)
+- [main.rs:692-829](file://crates/app/src/main.rs#L692-L829)
 
 ## Conclusion
 
