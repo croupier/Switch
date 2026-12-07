@@ -66,9 +66,9 @@ Key contracts that drive engine decisions:
 - `Backup::kind` is the exact kind computed from the format list prior to any byte access, so `restore` uses the same classification as `snapshot`.
 
 **Section sources**
-- [clipboard.rs:1-200](file://crates/core/src/clipboard.rs#L1-L200)
-- [clipboard.rs:201-270](file://crates/core/src/clipboard.rs#L201-L270)
-- [clipboard.rs:271-471](file://crates/core/src/clipboard.rs#L271-L471)
+- [clipboard.rs:1-191](file://crates/core/src/clipboard.rs#L1-L191)
+- [clipboard.rs:192-261](file://crates/core/src/clipboard.rs#L192-L261)
+- [clipboard.rs:262-459](file://crates/core/src/clipboard.rs#L262-L459)
 
 ## Architecture Overview
 The pipeline is a sequence of well-defined phases. Each phase has a clear entry point, invariants, and an exit condition.
@@ -278,7 +278,7 @@ The core's `recode_selection` pipeline performs these steps after the platform l
 This means `Backup::lost_content` is the single most important field for correctness: non-empty it halts the entire conversion path defensively.
 
 **Section sources**
-- [clipboard.rs:271-471](file://crates/core/src/clipboard.rs#L271-L471)
+- [clipboard.rs:262-459](file://crates/core/src/clipboard.rs#L262-L459)
 
 ## Dependency Analysis
 
