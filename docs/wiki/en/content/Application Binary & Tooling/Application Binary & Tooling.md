@@ -190,9 +190,9 @@ The help output documents roughly the following flags:
 Flag-name normalization treats different spellings such as `--set-hotkey`, `--SetHotKey`, and `--set_hot_key` as the same key. Several combinations are explicitly rejected rather than silently chosen.
 
 **Section sources**
-- [main.rs:81-138](file://crates/app/src/main.rs#L81-L138)
+- [main.rs:81-138](file://crates/app/src/main.rs#L82-L139)
 - [main.rs:139-179](file://crates/app/src/main.rs#L139-L179)
-- [main.rs:1587-1702](file://crates/app/src/main.rs#L1587-L1702)
+- [main.rs:1587-1702](file://crates/app/src/main.rs#L1635-L1750)
 
 ### Main entry sequence
 
@@ -339,8 +339,8 @@ Validation rejects:
 This design keeps non-invasive inspection tools compatible with a running listener while forcing mutually exclusive modes into explicit errors.
 
 **Section sources**
-- [main.rs:1587-1702](file://crates/app/src/main.rs#L1587-L1702)
-- [main.rs:1783-1851](file://crates/app/src/main.rs#L1783-L1851)
+- [main.rs:1587-1702](file://crates/app/src/main.rs#L1635-L1750)
+- [main.rs:1783-1851](file://crates/app/src/main.rs#L1831-L1899)
 
 ### Main run loop
 

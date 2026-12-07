@@ -359,7 +359,7 @@ flowchart TD
 
 **Источники раздела**
 - [crates/app/src/main.rs:156-286](file://crates/app/src/main.rs#L156-L286)
-- [crates/app/src/main.rs:2013-2060](file://crates/app/src/main.rs#L2013-L2060)
+- [crates/app/src/main.rs:2061-2108](file://crates/app/src/main.rs#L2061-L2108)
 - [crates/core/src/record.rs:97-274](file://crates/core/src/record.rs#L97-L274)
 
 ### Проверочная заглушка

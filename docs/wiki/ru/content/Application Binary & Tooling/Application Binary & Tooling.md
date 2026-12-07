@@ -190,9 +190,9 @@ graph LR
 Нормализация имён флагов считает записи вроде `--set-hotkey`, `--SetHotKey` и `--set_hot_key` одним ключом. Ряд комбинаций явно отвергается, а не выбирается молча.
 
 **Источники раздела**
-- [main.rs:81-138](file://crates/app/src/main.rs#L81-L138)
+- [main.rs:81-138](file://crates/app/src/main.rs#L82-L139)
 - [main.rs:139-179](file://crates/app/src/main.rs#L139-L179)
-- [main.rs:1587-1702](file://crates/app/src/main.rs#L1587-L1702)
+- [main.rs:1587-1702](file://crates/app/src/main.rs#L1635-L1750)
 
 ### Последовательность входа
 
@@ -339,8 +339,8 @@ graph TB
 Такой дизайн сохраняет совместимость неинвазивных инструментов просмотра с работающим слушателем и одновременно приводит взаимоисключающие режимы к явным ошибкам.
 
 **Источники раздела**
-- [main.rs:1587-1702](file://crates/app/src/main.rs#L1587-L1702)
-- [main.rs:1783-1851](file://crates/app/src/main.rs#L1783-L1851)
+- [main.rs:1587-1702](file://crates/app/src/main.rs#L1635-L1750)
+- [main.rs:1783-1851](file://crates/app/src/main.rs#L1831-L1899)
 
 ### Основной рабочий цикл
 

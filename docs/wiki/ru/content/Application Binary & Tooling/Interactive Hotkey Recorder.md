@@ -68,7 +68,7 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [main.rs:1241-1329](file://crates/app/src/main.rs#L1241-L1329)
+- [main.rs:1241-1329](file://crates/app/src/main.rs#L1289-L1377)
 - [record.rs:1-60](file://crates/core/src/record.rs#L1-L60)
 - [config.rs](file://crates/core/src/config.rs)
 - [hotkey.rs](file://crates/core/src/hotkey.rs)
@@ -78,7 +78,7 @@ graph TB
 
 **Источники раздела**
 - [record.rs:1-60](file://crates/core/src/record.rs#L1-L60)
-- [main.rs:1241-1329](file://crates/app/src/main.rs#L1241-L1329)
+- [main.rs:1241-1329](file://crates/app/src/main.rs#L1289-L1377)
 
 ## Основные компоненты
 
@@ -194,10 +194,10 @@ flowchart TD
 
 **Источники диаграммы**
 - [main.rs:437-448](file://crates/app/src/main.rs#L437-L448)
-- [main.rs:1241-1329](file://crates/app/src/main.rs#L1241-L1329)
+- [main.rs:1241-1329](file://crates/app/src/main.rs#L1289-L1377)
 
 **Источники раздела**
-- [main.rs:1632-1660](file://crates/app/src/main.rs#L1632-L1660)
+- [main.rs:1632-1660](file://crates/app/src/main.rs#L1680-L1708)
 - [main.rs:437-448](file://crates/app/src/main.rs#L437-L448)
 
 ## Подробный анализ компонентов
@@ -338,7 +338,7 @@ flowchart TD
 12. Файл перечитывается, предупреждения печатаются заново (например, о пересечении `hotkey` и `double_hotkey`), чтобы пользователь видел ровно то, что увидит слушатель при следующем старте.
 
 **Источники раздела**
-- [main.rs:1241-1329](file://crates/app/src/main.rs#L1241-L1329)
+- [main.rs:1241-1329](file://crates/app/src/main.rs#L1289-L1377)
 
 ### Модульные тесты — проверка машины состояний
 
@@ -386,11 +386,11 @@ graph LR
 
 **Источники диаграммы**
 - [record.rs:22-28](file://crates/core/src/record.rs#L22-L28)
-- [main.rs:1241-1329](file://crates/app/src/main.rs#L1241-L1329)
+- [main.rs:1241-1329](file://crates/app/src/main.rs#L1289-L1377)
 
 **Источники раздела**
 - [record.rs:22-28](file://crates/core/src/record.rs#L22-L28)
-- [main.rs:1461-1502](file://crates/app/src/main.rs#L1461-L1502)
+- [main.rs:1461-1502](file://crates/app/src/main.rs#L1509-L1550)
 
 ## Соображения производительности
 
@@ -420,7 +420,7 @@ graph LR
 **Источники раздела**
 - [record.rs:57-103](file://crates/core/src/record.rs#L57-L103)
 - [record.rs:126-170](file://crates/core/src/record.rs#L126-L170)
-- [main.rs:1489-1502](file://crates/app/src/main.rs#L1489-L1502)
+- [main.rs:1489-1502](file://crates/app/src/main.rs#L1537-L1550)
 
 ### «В комбинации появляются случайные клавиши»
 
@@ -440,7 +440,7 @@ graph LR
 
 **Источники раздела**
 - [record.rs:232-270](file://crates/core/src/record.rs#L232-L270)
-- [main.rs:1649-1660](file://crates/app/src/main.rs#L1649-L1660)
+- [main.rs:1649-1660](file://crates/app/src/main.rs#L1697-L1708)
 
 ## Заключение
 
@@ -461,5 +461,5 @@ graph LR
 5. Спецификация разбирается обратно, сохраняется, попадает в журнал, а работающий слушатель уведомляется ради немедленной перезагрузки. Финальное перечитывание конфигурации снова печатает предупреждения о пересекающихся полях.
 
 **Источники раздела**
-- [main.rs:1241-1329](file://crates/app/src/main.rs#L1241-L1329)
-- [main.rs:1689-1720](file://crates/app/src/main.rs#L1689-L1720)
+- [main.rs:1241-1329](file://crates/app/src/main.rs#L1289-L1377)
+- [main.rs:1689-1720](file://crates/app/src/main.rs#L1737-L1768)

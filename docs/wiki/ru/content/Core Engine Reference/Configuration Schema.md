@@ -332,7 +332,7 @@ sequenceDiagram
 
 **Источники диаграммы**
 - [main.rs:646-659](file://crates/app/src/main.rs#L646-L659)
-- [main.rs:764-777](file://crates/app/src/main.rs#L764-L777)
+- [main.rs:764-777](file://crates/app/src/main.rs#L812-L825)
 - [config.rs:277-333](file://crates/core/src/config.rs#L277-L333)
 
 **Источники раздела**

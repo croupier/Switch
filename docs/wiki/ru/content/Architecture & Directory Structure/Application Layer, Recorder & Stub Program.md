@@ -83,7 +83,7 @@ graph TB
 
 **Источники раздела**
 - [crates/app/src/main.rs:95-155](file://crates/app/src/main.rs#L95-L155)
-- [crates/app/src/main.rs:1652-1772](file://crates/app/src/main.rs#L1652-L1772)
+- [crates/app/src/main.rs:1700-1820](file://crates/app/src/main.rs#L1700-L1820)
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/stub/src/main.rs:1-80](file://crates/stub/src/main.rs#L1-L80)
 
@@ -120,7 +120,7 @@ sequenceDiagram
 ```
 
 **Источники диаграмм**
-- [crates/app/src/main.rs:1652-1772](file://crates/app/src/main.rs#L1652-L1772)
+- [crates/app/src/main.rs:1700-1820](file://crates/app/src/main.rs#L1700-L1820)
 - [crates/core/src/record.rs:97-148](file://crates/core/src/record.rs#L97-L148)
 - [crates/core/src/hotkey.rs:313-346](file://crates/core/src/hotkey.rs#L313-L346)
 - [crates/stub/src/main.rs:11-37](file://crates/stub/src/main.rs#L11-L37)
@@ -222,8 +222,8 @@ flowchart TD
 После возврата `record::record` функция `record_and_save` разбирает строку обратно через `Spec::parse`, проверяет редактируемое поле, предупреждает о избыточных или рискованных шаблонах, один раз просит подтверждение, сохраняет только затронутое поле через `config::set_hotkey`, пишет в журнал ровно то значение, которое записала, уведомляет работающий слушатель, чтобы тот перезапустился, и ещё раз перечитывает конфигурацию — ради тех же предупреждений в консоли, которые увидит слушатель. После возврата из ветки `run()` чистит буфер ввода консоли (`switch_win::console::flush_input`): иначе `pause` в конце пункта `switch.bat` мгновенно съел бы клавиши только что записанной комбинации, и человек не увидел бы итог.
 
 **Источники раздела**
-- [crates/app/src/main.rs:1648-1662](file://crates/app/src/main.rs#L1648-L1662)
-- [crates/app/src/main.rs:1662-1751](file://crates/app/src/main.rs#L1662-L1751)
+- [crates/app/src/main.rs:1696-1710](file://crates/app/src/main.rs#L1696-L1710)
+- [crates/app/src/main.rs:1710-1799](file://crates/app/src/main.rs#L1710-L1799)
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/core/src/record.rs:45-95](file://crates/core/src/record.rs#L45-L95)
 - [crates/core/src/record.rs:97-216](file://crates/core/src/record.rs#L97-L216)
@@ -262,7 +262,7 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [crates/app/src/main.rs:1672-1742](file://crates/app/src/main.rs#L1672-L1742)
+- [crates/app/src/main.rs:1720-1790](file://crates/app/src/main.rs#L1720-L1790)
 - [crates/core/src/record.rs:185-274](file://crates/core/src/record.rs#L185-L274)
 - [crates/core/src/hotkey.rs:313-346](file://crates/core/src/hotkey.rs#L313-L346)
 
@@ -440,7 +440,7 @@ graph LR
 Рекордер возвращает чистую нормализованную строку именно потому, что ручные правки склонны к ошибкам форматирования. Если совместимую с JSON последовательность токенов создаёт он, циклов «редактирование — проверка» нужно меньше. Вызывающий код дополнительно разбирает строку через `Spec::parse` до любой записи на диск, поэтому невозможный результат отбраковывается сразу, а не портит файл.
 
 **Источники раздела**
-- [crates/app/src/main.rs:1675-1754](file://crates/app/src/main.rs#L1675-L1754)
+- [crates/app/src/main.rs:1723-1802](file://crates/app/src/main.rs#L1723-L1802)
 - [crates/core/src/hotkey.rs:313-346](file://crates/core/src/hotkey.rs#L313-L346)
 
 ### Дочерний процесс не получает переменные `QEX_*`
@@ -491,7 +491,7 @@ graph LR
 **Источники раздела**
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/core/src/record.rs:185-274](file://crates/core/src/record.rs#L185-L274)
-- [crates/app/src/main.rs:1652-1751](file://crates/app/src/main.rs#L1652-L1751)
+- [crates/app/src/main.rs:1700-1799](file://crates/app/src/main.rs#L1700-L1799)
 
 ## Заключение
 Пользовательский слой построен вокруг предсказуемых точек входа и явных контрактов. `main.rs` переводит короткие команды в разделённые по ответственности сценарии: мгновенные информационные запросы, IPC-сигнализация, подготовка конфигурации, запись или запуск слушателя. Запись больше не дублирует свой цикл в крейте приложения: она делегирует `switch_core::record`, чья функция `record` владеет потоком клавиатуры, таймаутом на событие, фильтром автоповтора, откатом по Backspace, отменой по Escape, ограничением числа токенов и детерминированным завершением, а на стороне приложения остаются только форматирование заметок для консоли, повторный разбор результата, запрос подтверждения, запись изменённого поля и уведомление работающего слушателя. Благодаря этому разделению Tauri-вебвью переиспользует ровно то же поведение записи, не строя собственный механизм событий. `stub.exe` делает цепочку «хоткей — действие» наблюдаемой, печатая ровно те метаданные, что подготовили `action::resolve` и раннер. `switch.bat` оборачивает процесс в единый лаунчер: находит бинарники в известном порядке, спрашивает у бинарника его пути, поднимает интерактивные режимы в дочерних консолях и не допускает нескольких слушателей одновременно. Отладка сводится к небольшому набору понятных интерфейсов: аргументы, файлы конфигурации, переменные окружения, пути дочерних процессов, IPC-сигналы и низкоуровневые хуки операционной системы.

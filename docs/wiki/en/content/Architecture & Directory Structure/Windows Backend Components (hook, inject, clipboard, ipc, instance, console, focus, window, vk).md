@@ -74,7 +74,7 @@ graph TB
 
 **Diagram sources**  
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [crates/app/src/main.rs:453-899](file://crates/app/src/main.rs#L453-L899)
+- [crates/app/src/main.rs:454-900](file://crates/app/src/main.rs#L454-L900)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 
 **Section sources**  
@@ -147,7 +147,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**  
-- [crates/app/src/main.rs:453-899](file://crates/app/src/main.rs#L453-L899)
+- [crates/app/src/main.rs:454-900](file://crates/app/src/main.rs#L454-L900)
 - [crates/win/src/hook.rs:40-121](file://crates/win/src/hook.rs#L40-L121)
 - [crates/win/src/focus.rs:88-115](file://crates/win/src/focus.rs#L88-L115)
 
@@ -210,10 +210,10 @@ Two consequences of raising the flag inside the hook thread:
 
 **Section sources**
 - [crates/app/src/main.rs:82-93](file://crates/app/src/main.rs#L82-L93)
-- [crates/app/src/main.rs:1056-1060](file://crates/app/src/main.rs#L1056-L1060)
-- [crates/app/src/main.rs:1115-1125](file://crates/app/src/main.rs#L1115-L1125)
-- [crates/app/src/main.rs:1162-1181](file://crates/app/src/main.rs#L1162-L1181)
-- [crates/app/src/main.rs:1216-1224](file://crates/app/src/main.rs#L1216-L1224)
+- [crates/app/src/main.rs:1104-1108](file://crates/app/src/main.rs#L1104-L1108)
+- [crates/app/src/main.rs:1163-1173](file://crates/app/src/main.rs#L1163-L1173)
+- [crates/app/src/main.rs:1210-1229](file://crates/app/src/main.rs#L1210-L1229)
+- [crates/app/src/main.rs:1264-1272](file://crates/app/src/main.rs#L1264-L1272)
 - [crates/core/src/engine.rs:531-542](file://crates/core/src/engine.rs#L531-L542)
 
 ## Detailed Component Analysis
@@ -412,7 +412,7 @@ sequenceDiagram
 
 **Section sources**  
 - [crates/win/src/ipc.rs:1-251](file://crates/win/src/ipc.rs#L1-L251)
-- [crates/app/src/main.rs:899-1117](file://crates/app/src/main.rs#L899-L1117)
+- [crates/app/src/main.rs:947-1165](file://crates/app/src/main.rs#L947-L1165)
 
 ### `instance.rs` — Named-Mutex Single-Instance Enforcement
 
@@ -434,7 +434,7 @@ Common pitfall: holding `Guard` in a `let _` variable is deliberate — it is *n
 
 **Section sources**  
 - [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
-- [crates/app/src/main.rs:453-489](file://crates/app/src/main.rs#L453-L489)
+- [crates/app/src/main.rs:454-490](file://crates/app/src/main.rs#L454-L490)
 
 ### `console.rs` — Stdio Wiring for a `windows_subsystem = "windows"` Binary
 
@@ -460,7 +460,7 @@ The comment explicitly states that preserving disk/pipe handles is intentional. 
 
 **Section sources**  
 - [crates/win/src/console.rs:1-187](file://crates/win/src/console.rs#L1-L187)
-- [crates/app/src/main.rs:86-125](file://crates/app/src/main.rs#L86-L125)
+- [crates/app/src/main.rs:87-126](file://crates/app/src/main.rs#L87-L126)
 
 ### `focus.rs` — Foreground Window Tracking and Console Gate
 
@@ -590,7 +590,7 @@ graph LR
 - [crates/win/src/hook.rs:1-18](file://crates/win/src/hook.rs#L1-L18)
 - [crates/win/src/inject.rs:1-18](file://crates/win/src/inject.rs#L1-L18)
 - [crates/win/src/clipboard.rs:1-40](file://crates/win/src/clipboard.rs#L1-L40)
-- [crates/app/src/main.rs:453-899](file://crates/app/src/main.rs#L453-L899)
+- [crates/app/src/main.rs:454-900](file://crates/app/src/main.rs#L454-L900)
 
 Coupling summary:
 
@@ -653,7 +653,7 @@ Specific failure-handling patterns to respect:
 - [crates/win/src/clipboard.rs:1-40](file://crates/win/src/clipboard.rs#L1-L40)
 - [crates/win/src/ipc.rs:190-251](file://crates/win/src/ipc.rs#L190-L251)
 - [crates/win/src/hook.rs:40-90](file://crates/win/src/hook.rs#L40-L90)
-- [crates/app/src/main.rs:975-1035](file://crates/app/src/main.rs#L975-L1035)
+- [crates/app/src/main.rs:1023-1083](file://crates/app/src/main.rs#L1023-L1083)
 
 ## Conclusion
 

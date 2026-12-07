@@ -417,7 +417,7 @@ sequenceDiagram
 
 **Источники раздела**
 - [action.rs:15-99](file://crates/core/src/action.rs#L15-L99)
-- [main.rs:924-1096](file://crates/app/src/main.rs#L924-L1096)
+- [main.rs:924-1096](file://crates/app/src/main.rs#L972-L1144)
 
 ### Политика устаревания разрыва (`STALE_GAP_MS = 3_000`)
 
@@ -567,8 +567,8 @@ graph LR
 **Источники раздела**
 - [engine.rs:111-190](file://crates/core/src/engine.rs#L111-L190)
 - [hook.rs:86-95](file://crates/win/src/hook.rs#L86-L95)
-- [main.rs:777-923](file://crates/app/src/main.rs#L777-L923)
-- [main.rs:924-1040](file://crates/app/src/main.rs#L924-L1040)
+- [main.rs:777-923](file://crates/app/src/main.rs#L825-L971)
+- [main.rs:924-1040](file://crates/app/src/main.rs#L972-L1088)
 
 ## Руководство по устранению неполадок
 
@@ -588,7 +588,7 @@ graph LR
 **Источники раздела**
 - [engine.rs:92-118](file://crates/core/src/engine.rs#L92-L118)
 - [engine.rs:143-163](file://crates/core/src/engine.rs#L143-L163)
-- [main.rs:779-1065](file://crates/app/src/main.rs#L779-L1065)
+- [main.rs:779-1065](file://crates/app/src/main.rs#L827-L1113)
 
 ## Заключение
 

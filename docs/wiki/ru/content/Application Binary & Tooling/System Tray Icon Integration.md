@@ -112,7 +112,7 @@ graph TB
 
 **Источники раздела**
 - [tray.rs:334-339](file://crates/app/src/tray.rs#L334-L339)
-- [main.rs:1060-1064](file://crates/app/src/main.rs#L1060-L1064)
+- [main.rs:1060-1064](file://crates/app/src/main.rs#L1108-L1112)
 
 ### Цикл сообщений message-only окна
 
