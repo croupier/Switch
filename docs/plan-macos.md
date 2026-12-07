@@ -464,6 +464,24 @@ false` (надзиратель устроил бы гонку за замок с
 4. Регресс ядра: `cargo test --workspace` на мини, плюс прогон тех же тестов, что на Windows,
    чтобы расхождения поведения были видны как разные результаты, а не как отсутствие тестов.
 
+### Регресс на мини (Этап 9, 07.12, 12:12–12:15)
+
+`cargo test --offline -p switch-core -p switch-mac -p switch-app -p switch-stub` на мини:
+switch-core — 135 passed, switch-mac — 45 passed (у крейта есть ещё бинарник `probe` — 0 тестов),
+switch-app — 4 passed, switch-stub — 0. Ошибок нет. На Windows те же пакеты дают app 5 и core 135:
+расхождение в один тест — он windows-специфичный, а не отсутствующий на мини.
+
+Бандл после правки строки `listen:`: `build.sh` собирает в `target/pkg/stage`, установленный
+`~/Applications/qexSwitcher.app` сам не обновляется — в прогоне он оставался на `49d6061d…`, пока не
+поставил `ditto` из stage. После установки: `codesign --verify --strict` — «valid on disk» и
+«satisfies its Designated Requirement», `switch` = `3242eea9…`, `minos 13.0`, dmg
+`qexSwitcher-0.3.0-mac-arm64.dmg` 1.0M, `sha256 3bfb72a6…`, `spctl` — по-прежнему `rejected` (ad-hoc).
+
+Запуск из SSH (pid 29535) пишет в журнал платформенную строку: `listen: ожидание клавиш
+(управление: правка конфига и --signal reload|takeover, журнал — switch.log; иконки в лотке ещё
+нет)`. Съём тем же путём: `--signal takeover` → «ipc: вытеснение — выхожу, слушать остаётся новый
+экземпляр», процесс исчез в течение 2 с.
+
 ## Этап 10. Что переиспользуется без переписывания
 
 - вся логика хоткеев, серий, двойного нажатия, записи комбинации, валидации конфига, таблицы
