@@ -55,7 +55,7 @@ graph TB
 
     subgraph "Время работы"
         CFG["config.json<br/>(тот же путь, что у switch.exe)"]
-        LOG["switch-ui.log<br/>(рядом с exe)"]
+        LOG["switch-ui.log<br/>(папка программы)"]
         IPC["QEX.Switch.listener<br/>message-only окно"]
     end
 
@@ -97,7 +97,7 @@ graph TB
 | `identifier` | `su.qex.switcher.ui` | Идентификатор приложения, используемый группировкой в стиле Windows AppUserModelID |
 | `build.frontendDist` | `web` | Каталог, считаемый встроенным SPA |
 | `app.withGlobalTauri` | `true` | Делает `window.__TAURI__` доступным для `app.js`, чтобы команды вызывались без кастомного моста |
-| `app.windows[0].title` | `qexSwitcher · запись хоткея` | Должно совпадать с `switch_win::window::SETTINGS_TITLE`; и трей, и поиск единственного экземпляра используют именно его |
+| `app.windows[0].title` | `qexSwitcher · запись хоткея` | Должно совпадать с `switch_win::window::SETTINGS_TITLE` — это константа под `cfg(windows)`: трей ищет окно по заголовку только на Windows. На macOS единственность держится на замке `settings.lock` (`flock`), а подъёма окна по заголовку нет |
 | Ширина / высота | 470 × 396, фиксированные минимумы | Точный в пикселях диалог; изменение размера, разворачивание и сворачивание отключены |
 | `center` / `alwaysOnTop` / `skipTaskbar` | По центру поверх всего, не закреплено на панели задач | Записывает клавиши, не становясь обычным оконным приложением |
 | `backgroundColor` | `[16, 23, 28, 255]` | Совпадает с CSS-переменной `--graphite` на момент загрузки |
@@ -173,7 +173,7 @@ graph TB
 **Источники раздела**
 - [crates/ui/web/index.html:1-88](file://crates/ui/web/index.html#L1-L88)
 - [crates/ui/web/styles.css:1-50](file://crates/ui/web/styles.css#L1-L50)
-- [crates/ui/src/main.rs:232-266](file://crates/ui/src/main.rs#L232-L266)
+- [crates/ui/src/main.rs:232-278](file://crates/ui/src/main.rs#L232-L278)
 
 ### Поток записи: клавиатурный перехват страницы питает `Spec::from_web_codes`
 
@@ -224,7 +224,7 @@ flowchart TD
 
 **Источники диаграммы**
 - [crates/core/src/hotkey.rs:347-513](file://crates/core/src/hotkey.rs#L347-L513)
-- [crates/ui/src/main.rs:232-266](file://crates/ui/src/main.rs#L232-L266)
+- [crates/ui/src/main.rs:232-278](file://crates/ui/src/main.rs#L232-L278)
 
 ### Интеграция с конфигурацией и перезагрузкой
 
@@ -268,12 +268,12 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [crates/ui/src/main.rs:312-351](file://crates/ui/src/main.rs#L312-L351)
+- [crates/ui/src/main.rs:333-372](file://crates/ui/src/main.rs#L333-L372)
 - [crates/core/src/hotkey.rs:347-398](file://crates/core/src/hotkey.rs#L347-L398)
 - [crates/win/src/ipc.rs:49-82](file://crates/win/src/ipc.rs#L49-L82)
 
 **Источники раздела**
-- [crates/ui/src/main.rs:212-351](file://crates/ui/src/main.rs#L212-L351)
+- [crates/ui/src/main.rs:212-372](file://crates/ui/src/main.rs#L212-L372)
 - [crates/core/src/hotkey.rs:286-398](file://crates/core/src/hotkey.rs#L286-L398)
 
 ### Упаковка рядом с `switch.exe` и `stub.exe`
@@ -339,7 +339,7 @@ graph LR
 
 **Источники диаграммы**
 - [crates/ui/web/index.html:1-88](file://crates/ui/web/index.html#L1-L88)
-- [crates/ui/src/main.rs:212-351](file://crates/ui/src/main.rs#L212-L351)
+- [crates/ui/src/main.rs:212-372](file://crates/ui/src/main.rs#L212-L372)
 - [crates/win/src/ipc.rs:49-82](file://crates/win/src/ipc.rs#L49-L82)
 
 ## Подробный анализ компонентов
@@ -366,7 +366,7 @@ stateDiagram-v2
 ```
 
 **Источники диаграммы**
-- [crates/ui/src/main.rs:352-458](file://crates/ui/src/main.rs#L352-L458)
+- [crates/ui/src/main.rs:373-479](file://crates/ui/src/main.rs#L373-L479)
 
 ### Представление поля конфигурации
 
@@ -387,13 +387,13 @@ stateDiagram-v2
 
 ### Журналирование
 
-`open_journal()` пишет в `switch-ui.log` рядом с исполняемым файлом; журнал открывается с выключенным зеркалом, потому что у GUI-процесса нет корректного дескриптора консоли. Существенно, что журнал заводится до конструирования состояния Tauri — чтобы сбой на старте, включая отказ второму экземпляру, тоже можно было записать. Если журнал создать не удалось, `Ui.journal` остаётся `None`, и каждый вызов `say` молча продолжается; диалог никогда не отказывается открыться из-за недоступной папки пользователя.
+`open_journal()` пишет в `switch-ui.log` в папке программы: `config::config_dir()` даёт на Windows каталог рядом с exe, на macOS — `~/Library/Application Support/qexSwitcher`. Рядом с exe на macOS нельзя: файл появляется внутри `.app` уже после подписи, и `codesign --verify --strict` отвечает «a sealed resource is missing or invalid» (замер на мини 00:34, `qexSwitcher.app/Contents/MacOS/switch-ui.log`). Журнал открывается с выключенным зеркалом, потому что у GUI-процесса нет корректного дескриптора консоли. Путь журнала печатается в строке `ui: старт`, чтобы его не искали по догадкам. Существенно, что журнал заводится до конструирования состояния Tauri — чтобы сбой на старте, включая отказ второму экземпляру, тоже можно было записать. Если журнал создать не удалось, `Ui.journal` остаётся `None`, и каждый вызов `say` молча продолжается; диалог никогда не отказывается открыться из-за недоступной папки пользователя.
 
 Записи журнала покрывают стартовый pid/путь, выбор вкладки/конфига/`--record`, сырые трассы клавиш, каждую попытку сохранения и её результат, попытки отправки IPC и сбои, финальный выход. Это позволяет разбирающемуся отличить «клавиша не дошла» от «клавиша дошла, но отвергнута как дубликат/слишком-длинная/неизвестная».
 
 **Источники раздела**
-- [crates/ui/src/main.rs:268-298](file://crates/ui/src/main.rs#L268-L298)
-- [crates/ui/src/main.rs:462-548](file://crates/ui/src/main.rs#L462-L548)
+- [crates/ui/src/main.rs:280-319](file://crates/ui/src/main.rs#L280-L319)
+- [crates/ui/src/main.rs:483-578](file://crates/ui/src/main.rs#L483-L578)
 
 ### Единственный экземпляр и согласование с треем
 
@@ -412,7 +412,7 @@ stateDiagram-v2
 
 **Источники раздела**
 - [crates/ui/src/main.rs:64-139](file://crates/ui/src/main.rs#L64-L139)
-- [crates/ui/src/main.rs:462-548](file://crates/ui/src/main.rs#L462-L548)
+- [crates/ui/src/main.rs:483-578](file://crates/ui/src/main.rs#L483-L578)
 - [crates/app/src/tray.rs:79-87](file://crates/app/src/tray.rs#L79-L87)
 
 ### Поведение вне Windows
@@ -420,7 +420,7 @@ stateDiagram-v2
 На платформах кроме Windows `notify_reload` и `send_pause` деградируют мягко: сигнал перезагрузки не может дойти до слушателя, а запросы Pause/Resume ничего не делают. Диалог по-прежнему читает и пишет `config.json` и принимает `--config`, так что рекордер остаётся полезным; живое применение требует ручного перезапуска слушателя.
 
 **Источники раздела**
-- [crates/ui/src/main.rs:352-422](file://crates/ui/src/main.rs#L352-L422)
+- [crates/ui/src/main.rs:373-443](file://crates/ui/src/main.rs#L373-L443)
 
 ## Анализ зависимостей
 
@@ -445,6 +445,7 @@ graph TB
 |---|---|---|
 | `crates/ui` | `switch-core` | `config::load/set_hotkey/locate`, `hotkey::Spec`, `engine::RuleKind`, `record::hint`, `journal::Journal` |
 | `crates/ui` (только Windows) | `switch-win` | `instance::acquire`, `window::raise_by_title`, `ipc::post`, `window::SETTINGS_TITLE` |
+| `crates/ui` (только macOS) | `switch-mac` | `instance::acquire` (замок `settings.lock` на `flock`), `ipc::post` через сокет `switch.sock`; подъёма окна по заголовку нет, отказ второго экземпляра только протоколируется |
 | `crates/ui` | `tauri` v2 | Билдер, `AppHandle`, `State`, `Manager`, события окна, генерируемый обработчик команд |
 | `crates/ui` (сборка) | `tauri-build` v2 | Генерация схемы и контекста из `tauri.conf.json` |
 | `crates/app` | `switch-win` | Подготовка консоли, запуск IPC-слушателя, прокачка низкоуровневого хука |
@@ -498,7 +499,7 @@ graph TB
 Не полагайтесь на `cargo build --release` в смысле «собрать всё разом». Комментарий в документации фиксирует измеренную поломку: добавление `Win32_UI_Controls` внедряет ссылку на `TaskDialogIndirect`, что даёт `STATUS_ENTRYPOINT_NOT_FOUND`. Собирайте только нужные участники — `-p switch-ui` для диалога, либо набор по умолчанию для слушателя и заглушки.
 
 **Источники раздела**
-- [crates/ui/src/main.rs:251-422](file://crates/ui/src/main.rs#L251-L422)
+- [crates/ui/src/main.rs:251-443](file://crates/ui/src/main.rs#L251-L443)
 - [crates/core/src/hotkey.rs:347-513](file://crates/core/src/hotkey.rs#L347-L513)
 - [Cargo.toml:1-20](file://Cargo.toml#L1-L20)
 
