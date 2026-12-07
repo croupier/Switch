@@ -465,7 +465,7 @@ On modern Windows the tray icon often lives in the overflow collection, so visua
 
 `smart_replace` is a plain boolean in `config.json`, and the tray only flips it; the behaviour lives in the recode pipeline (`recode_selection`). The checkbox changes one thing: what happens when NOTHING is selected.
 
-With the checkbox on, a hotkey match with nothing selected no longer recodes exactly one word: the pipeline taps the right-hand `RCtrl+RShift+Left` chord (`TapKeys::word`) and re-reads the clipboard after each simulated `Ctrl+C`, stopping when the copied text contains whitespace, when the selection stops growing, after `MAX_EXPAND` (10) taps, or when a newline appears in the copy — the last case yields `Outcome::CrossedLine` and pastes nothing. The grown text is rewritten by `recode_smart`, so "моя k.,jdm" becomes "моя любовь" while an already-correct Cyrillic word is left alone. If the expansion crossed a word boundary, only the LAST word is rewritten and everything to its left is returned byte for byte — the person typed that word earlier and decides themselves whether to fix it.
+With the checkbox on, a hotkey match with nothing selected no longer recodes exactly one word: the pipeline taps the right-hand `RCtrl+RShift+Left` chord (`TapKeys::word`) and re-reads the clipboard after each simulated `Ctrl+C`, stopping when the copied text contains whitespace, when the selection stops growing, after `MAX_EXPAND` (10) taps, or when a newline appears in the copy (a newline counts as a boundary too, and its tail of newlines and spaces is pasted back unchanged). The grown text is rewritten by `recode_smart`, so "моя k.,jdm" becomes "моя любовь" while an already-correct Cyrillic word is left alone. If the expansion crossed a word boundary, only the LAST word is rewritten and everything to its left is returned byte for byte — the person typed that word earlier and decides themselves whether to fix it.
 
 A selection the person made by hand stays outside the checkbox: `recode` over the whole fragment in one pass, with no `word` taps, exactly as with the checkbox off. Highlighting a fragment means "swap the layout of everything I selected", not "choose which word looks correct". On a mixed "ффф aaa" the word-by-word rewrite spares the Cyrillic word and moves the Latin run to the same side, producing "ффф ффф"; the plain swap produces the expected "aaa ффф".
 
@@ -477,7 +477,7 @@ The three check items share one code path (`Flag`, `ALL`, `field()`, `title()`, 
 - [tray.rs:104-197](file://crates/app/src/tray.rs#L104-L197)
 - [tray.rs:696-753](file://crates/app/src/tray.rs#L696-L753)
 - [tray.rs:769-850](file://crates/app/src/tray.rs#L769-L850)
-- [clipboard.rs:207-398](file://crates/core/src/clipboard.rs#L207-L398)
+- [clipboard.rs:198-386](file://crates/core/src/clipboard.rs#L198-L386)
 - [recode.rs:127-186](file://crates/core/src/recode.rs#L127-L186)
 
 ## Dependency Analysis
