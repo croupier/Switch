@@ -358,8 +358,8 @@ flowchart TD
 Заметное ограничение: `main.rs` монолитен — разбор CLI, сборка опций и оркестрация конвейера лежат в одном большом файле вместо более дробных модулей.
 
 **Источники раздела**
-- [crates/app/src/main.rs:128-251](file://crates/app/src/main.rs#L128-L251)
-- [crates/app/src/main.rs:1663-1710](file://crates/app/src/main.rs#L1663-L1710)
+- [crates/app/src/main.rs:132-255](file://crates/app/src/main.rs#L132-L255)
+- [crates/app/src/main.rs:1682-1729](file://crates/app/src/main.rs#L1682-L1729)
 - [crates/core/src/record.rs:97-274](file://crates/core/src/record.rs#L97-L274)
 
 ### Проверочная заглушка

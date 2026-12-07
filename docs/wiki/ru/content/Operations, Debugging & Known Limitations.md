@@ -73,7 +73,7 @@ graph TB
 Бинарник получает пути конфигурации и журнала через `--print-config` и `--print-log`, поэтому `switch.bat` строит пользовательское меню без зашитых расположений файлов.
 
 **Источники раздела**
-- [main.rs:156-167](file://crates/app/src/main.rs#L156-L167)
+- [main.rs:160-171](file://crates/app/src/main.rs#L160-L171)
 - [switch.bat:29-39](file://switch.bat#L29-L39)
 - [Cargo.toml:1-16](file://Cargo.toml#L1-L16)
 
@@ -125,7 +125,7 @@ sequenceDiagram
 ```
 
 **Источники схемы**
-- [main.rs:128-232](file://crates/app/src/main.rs#L128-L232)
+- [main.rs:132-236](file://crates/app/src/main.rs#L132-L236)
 - [engine.rs:92-106](file://crates/core/src/engine.rs#L92-L106)
 - [journal.rs:54-95](file://crates/core/src/journal.rs#L54-L95)
 
@@ -147,10 +147,10 @@ sequenceDiagram
 Различие важно для эксплуатации, потому что `--settle-ms` задаёт, сколько код ждёт после `Ctrl+V` перед снятием буфера обмена: приложения читают буфер асинхронно, и слишком раннее снятие вернёт устаревшее содержимое.
 
 **Источники раздела**
-- [main.rs:70-101](file://crates/app/src/main.rs#L70-L101)
-- [main.rs:1431-1497](file://crates/app/src/main.rs#L1431-L1497)
-- [main.rs:103-127](file://crates/app/src/main.rs#L103-L127)
-- [main.rs:1759-1782](file://crates/app/src/main.rs#L1759-L1782)
+- [main.rs:74-105](file://crates/app/src/main.rs#L74-L105)
+- [main.rs:1450-1516](file://crates/app/src/main.rs#L1450-L1516)
+- [main.rs:107-131](file://crates/app/src/main.rs#L107-L131)
+- [main.rs:1778-1801](file://crates/app/src/main.rs#L1778-L1801)
 
 ### Проверка самотестом
 
@@ -159,8 +159,8 @@ sequenceDiagram
 Важная деталь эксплуатации: во время `--selftest` `ignore_injected` принудительно выключается, иначе слушатель игнорировал бы собственные события `SendInput`, и тест выглядел бы сломанным.
 
 **Источники раздела**
-- [main.rs:676-700](file://crates/app/src/main.rs#L676-L700)
-- [main.rs:1684-1685](file://crates/app/src/main.rs#L1684-L1685)
+- [main.rs:680-704](file://crates/app/src/main.rs#L680-L704)
+- [main.rs:1703-1704](file://crates/app/src/main.rs#L1703-L1704)
 - [switch.bat:110-118](file://switch.bat#L110-L118)
 
 ### Формат журнала и разбор постфактум
@@ -174,8 +174,8 @@ sequenceDiagram
 **Источники раздела**
 - [journal.rs:109-137](file://crates/core/src/journal.rs#L109-L137)
 - [config.rs:200-217](file://crates/core/src/config.rs#L200-L217)
-- [main.rs:212-232](file://crates/app/src/main.rs#L212-L232)
-- [main.rs:1441-1497](file://crates/app/src/main.rs#L1441-L1497)
+- [main.rs:216-236](file://crates/app/src/main.rs#L216-L236)
+- [main.rs:1460-1516](file://crates/app/src/main.rs#L1460-L1516)
 - [switch.bat:29-39](file://switch.bat#L29-L39)
 
 ### Устаревший промежуток и сопоставление таймингов
@@ -346,7 +346,7 @@ graph LR
 **Источники раздела**
 - [engine.rs:272-278](file://crates/core/src/engine.rs#L272-L278)
 - [journal.rs:54-81](file://crates/core/src/journal.rs#L54-L81)
-- [main.rs:214-232](file://crates/app/src/main.rs#L214-L232)
+- [main.rs:218-236](file://crates/app/src/main.rs#L218-L236)
 
 ### Устаревшие слушатели требуют ручного перезапуска
 
@@ -381,7 +381,7 @@ graph LR
 
 **Источники раздела**
 - [input.rs:29-41](file://crates/core/src/input.rs#L29-L41)
-- [main.rs:90-96](file://crates/app/src/main.rs#L90-L96)
+- [main.rs:94-100](file://crates/app/src/main.rs#L94-L100)
 
 ### `ignore_injected` мешает нужным срабатываниям
 
@@ -393,7 +393,7 @@ graph LR
 - Если настоящие действия не запускаются после `Ctrl+V`, стоит подумать, не зависит ли рабочий процесс от того, что синтетические нажатия придут тому же слушателю.
 
 **Источники раздела**
-- [main.rs:676-686](file://crates/app/src/main.rs#L676-L686)
+- [main.rs:680-690](file://crates/app/src/main.rs#L680-L690)
 - [engine.rs:269-271](file://crates/core/src/engine.rs#L269-L271)
 - [config.rs:51-58](file://crates/core/src/config.rs#L51-L58)
 
@@ -408,7 +408,7 @@ graph LR
 **Источники раздела**
 - [engine.rs:445-466](file://crates/core/src/engine.rs#L445-L466)
 - [config.rs:51-58](file://crates/core/src/config.rs#L51-L58)
-- [main.rs:637-657](file://crates/app/src/main.rs#L637-L657)
+- [main.rs:641-661](file://crates/app/src/main.rs#L641-L661)
 
 ## Заключение
 

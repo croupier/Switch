@@ -112,7 +112,7 @@ Errors during spawn are intentionally dropped — an absent tray icon should nev
 
 **Section sources**
 - [tray.rs:334-339](file://crates/app/src/tray.rs#L334-L339)
-- [main.rs:735-740](file://crates/app/src/main.rs#L735-L740)
+- [main.rs:739-744](file://crates/app/src/main.rs#L739-L744)
 
 ### Message-Only Window Pump
 
@@ -146,7 +146,7 @@ The IPC handler in `main.rs` also invokes `switch_win::stop_listen()` from withi
 
 **Section sources**
 - [tray.rs:345-356](file://crates/app/src/tray.rs#L345-L356)
-- [main.rs:264-332](file://crates/app/src/main.rs#L264-L332)
+- [main.rs:268-336](file://crates/app/src/main.rs#L268-L336)
 - [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ### Exit Confirmation ("Да/Нет")
@@ -252,7 +252,7 @@ sequenceDiagram
 
 **Diagram sources**
 - [tray.rs:578-754](file://crates/app/src/tray.rs#L578-L754)
-- [main.rs:365-473](file://crates/app/src/main.rs#L365-L473)
+- [main.rs:369-477](file://crates/app/src/main.rs#L369-L477)
 - [engine.rs:228-249](file://crates/core/src/engine.rs#L228-L249)
 
 ## Detailed Component Analysis
@@ -408,7 +408,7 @@ Key ordering guarantees from the source comments:
 - `DETACHED_PROCESS` = `0x0000_0008` (corrected from `0x0000_0010`, which was `CREATE_NEW_CONSOLE`); combined with `CREATE_NEW_PROCESS_GROUP = 0x0000_0200`.
 
 **Section sources**
-- [main.rs:264-332](file://crates/app/src/main.rs#L264-L332)
+- [main.rs:268-336](file://crates/app/src/main.rs#L268-L336)
 - [tray.rs:345-356](file://crates/app/src/tray.rs#L345-L356)
 
 ## Balloon Confirmation UX

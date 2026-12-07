@@ -183,7 +183,7 @@ flowchart TD
 
 **Источники раздела**
 - [engine.rs:269-285](file://crates/core/src/engine.rs#L269-L285)
-- [engine.rs:531-536](file://crates/core/src/engine.rs#L531-L536)
+- [engine.rs:531-542](file://crates/core/src/engine.rs#L531-L542)
 - [engine.rs:105-108](file://crates/core/src/engine.rs#L105-L108)
 
 ### Обработка отпускания и подавление автоповтора
@@ -217,7 +217,7 @@ flowchart TD
 - [engine.rs:124-141](file://crates/core/src/engine.rs#L124-L141)
 - [engine.rs:324-345](file://crates/core/src/engine.rs#L324-L345)
 - [engine.rs:375-407](file://crates/core/src/engine.rs#L375-L407)
-- [engine.rs:757-773](file://crates/core/src/engine.rs#L757-L773)
+- [engine.rs:763-779](file://crates/core/src/engine.rs#L763-L779)
 
 ### Сопоставление двухшагового двойного нажатия (press_count == 2)
 Для `DoubleHotkey` сопоставление по-прежнему замыкается на нажатии; цикл пропускает всякое правило с `press_count == 1`:
@@ -296,7 +296,7 @@ stateDiagram-v2
 
 **Источники раздела**
 - [engine.rs:272-277](file://crates/core/src/engine.rs#L272-L277)
-- [engine.rs:531-536](file://crates/core/src/engine.rs#L531-L536)
+- [engine.rs:531-542](file://crates/core/src/engine.rs#L531-L542)
 
 #### Последовательность 4: раннее отпускание зажатой клавиши
 При отпускании движок ищет в `held` ту же физическую клавишу. Если она была скрыта, `consume` становится true и для отпускания. Запись затем удаляется, поэтому следующее нажатие той же клавиши снова проходит обычное сопоставление правил, а не принимается за повтор. Если при этом открыто спрятанное нажатие Caps, отпускание другой клавиши помечает его испорченным — собственное «вверх» Caps уйдёт как `CapsPress::Hold`, а не как переключение раскладки.

@@ -74,7 +74,7 @@ graph TB
 
 **Diagram sources**  
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [crates/app/src/main.rs:360-642](file://crates/app/src/main.rs#L360-L642)
+- [crates/app/src/main.rs:364-646](file://crates/app/src/main.rs#L364-L646)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 
 **Section sources**  
@@ -147,7 +147,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**  
-- [crates/app/src/main.rs:360-642](file://crates/app/src/main.rs#L360-L642)
+- [crates/app/src/main.rs:364-646](file://crates/app/src/main.rs#L364-L646)
 - [crates/win/src/hook.rs:40-121](file://crates/win/src/hook.rs#L40-L121)
 - [crates/win/src/focus.rs:88-115](file://crates/win/src/focus.rs#L88-L115)
 
@@ -176,6 +176,45 @@ flowchart TD
 **Diagram sources**  
 - [crates/win/src/hook.rs:74-121](file://crates/win/src/hook.rs#L74-L121)
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
+
+### The `DELIVERING` gate: one pass at a time
+
+`crates/app/src/main.rs` keeps a single atomic flag, `DELIVERING`. The hook thread raises it with
+`swap(true)` before it queues a `Task::Deliver`; the worker thread lowers it through
+`DeliverGuard`, whose `Drop` runs whatever the outcome of `deliver`.
+
+While the flag is raised the handler returns `Control::Pass` without reaching `Engine::on_key`:
+no key is hidden, no series is armed, no rule fires. For the length of a pass the applications see
+the keyboard exactly as if the switcher were not running, and everything the person types goes to
+the window. This is the requirement from the task, quoted: «если начали работать, то не слушаем
+хоткеи до окончания», «пока мы делаем перекодировку программа ведёт себя так, как будто её нет.
+ничего не перехватывает и тп. если пользователь будет вмешиваться - это его проблема».
+
+The gate is there because a pass sleeps: `wait_hotkey_release` waits up to 1500 ms for the hotkey
+to be released, and the pipeline then holds `settle_ms` before it returns the clipboard snapshot.
+The stand journal of 2026-12-07 measured eight `fired: rule=hotkey spec=LShift+RShift` lines between
+06:49:36.893 and 06:49:43.737 — 6.84 s from the first to the last, gaps between 0.595 s and 1.407 s
+— and the passes got in each other's way: `recode: выделения нет: после Ctrl+C буфер не
+изменился` at 06:49:39.848, `пропуск: предыдущее срабатывание ещё выполняется — новое не ждём` at
+06:49:39.851, and an inserted fragment, `recode: готово: «jdm » → «овь »`, at 06:49:40.603.
+
+Two consequences of raising the flag inside the hook thread:
+
+* the worker calls `Engine::reset()` before it leaves the guard block: while the flag was up the
+  engine received no events at all and never saw the release of the hotkey, so without the reset
+  half of the combination would stay «held» and the next press would build a rule out of unrelated
+  events;
+* `DELIVERING.swap` also keeps the queue honest. Reaching it means a race inside one event, when
+  both rules fired at once: the loser sends `Task::Busy`, so the journal gets a line instead of
+  silence.
+
+**Section sources**
+- [crates/app/src/main.rs:61-72](file://crates/app/src/main.rs#L61-L72)
+- [crates/app/src/main.rs:793-797](file://crates/app/src/main.rs#L793-L797)
+- [crates/app/src/main.rs:841-851](file://crates/app/src/main.rs#L841-L851)
+- [crates/app/src/main.rs:882-901](file://crates/app/src/main.rs#L882-L901)
+- [crates/app/src/main.rs:936-944](file://crates/app/src/main.rs#L936-L944)
+- [crates/core/src/engine.rs:531-542](file://crates/core/src/engine.rs#L531-L542)
 
 ## Detailed Component Analysis
 
@@ -373,7 +412,7 @@ sequenceDiagram
 
 **Section sources**  
 - [crates/win/src/ipc.rs:1-251](file://crates/win/src/ipc.rs#L1-L251)
-- [crates/app/src/main.rs:642-830](file://crates/app/src/main.rs#L642-L830)
+- [crates/app/src/main.rs:646-843](file://crates/app/src/main.rs#L646-L843)
 
 ### `instance.rs` — Named-Mutex Single-Instance Enforcement
 
@@ -395,7 +434,7 @@ Common pitfall: holding `Guard` in a `let _` variable is deliberate — it is *n
 
 **Section sources**  
 - [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
-- [crates/app/src/main.rs:360-380](file://crates/app/src/main.rs#L360-L380)
+- [crates/app/src/main.rs:364-384](file://crates/app/src/main.rs#L364-L384)
 
 ### `console.rs` — Stdio Wiring for a `windows_subsystem = "windows"` Binary
 
@@ -421,7 +460,7 @@ The comment explicitly states that preserving disk/pipe handles is intentional. 
 
 **Section sources**  
 - [crates/win/src/console.rs:1-187](file://crates/win/src/console.rs#L1-L187)
-- [crates/app/src/main.rs:65-100](file://crates/app/src/main.rs#L65-L100)
+- [crates/app/src/main.rs:65-104](file://crates/app/src/main.rs#L65-L104)
 
 ### `focus.rs` — Foreground Window Tracking and Console Gate
 
@@ -455,7 +494,7 @@ flowchart TD
 
 **Diagram sources**  
 - [crates/win/src/focus.rs:1-200](file://crates/win/src/focus.rs#L1-L200)
-- [crates/app/src/main.rs:510-600](file://crates/app/src/main.rs#L510-L600)
+- [crates/app/src/main.rs:514-604](file://crates/app/src/main.rs#L514-L604)
 
 **Section sources**  
 - [crates/win/src/focus.rs:1-200](file://crates/win/src/focus.rs#L1-L200)
@@ -551,7 +590,7 @@ graph LR
 - [crates/win/src/hook.rs:1-18](file://crates/win/src/hook.rs#L1-L18)
 - [crates/win/src/inject.rs:1-18](file://crates/win/src/inject.rs#L1-L18)
 - [crates/win/src/clipboard.rs:1-40](file://crates/win/src/clipboard.rs#L1-L40)
-- [crates/app/src/main.rs:360-642](file://crates/app/src/main.rs#L360-L642)
+- [crates/app/src/main.rs:364-646](file://crates/app/src/main.rs#L364-L646)
 
 Coupling summary:
 
@@ -614,7 +653,7 @@ Specific failure-handling patterns to respect:
 - [crates/win/src/clipboard.rs:1-40](file://crates/win/src/clipboard.rs#L1-L40)
 - [crates/win/src/ipc.rs:190-251](file://crates/win/src/ipc.rs#L190-L251)
 - [crates/win/src/hook.rs:40-90](file://crates/win/src/hook.rs#L40-L90)
-- [crates/app/src/main.rs:680-760](file://crates/app/src/main.rs#L680-L760)
+- [crates/app/src/main.rs:684-764](file://crates/app/src/main.rs#L684-L764)
 
 ## Conclusion
 

@@ -183,7 +183,7 @@ The staleness check prevents a modifier pressed across long delays — such as a
 
 **Section sources**
 - [engine.rs:269-285](file://crates/core/src/engine.rs#L269-L285)
-- [engine.rs:531-536](file://crates/core/src/engine.rs#L531-L536)
+- [engine.rs:531-542](file://crates/core/src/engine.rs#L531-L542)
 - [engine.rs:105-108](file://crates/core/src/engine.rs#L105-L108)
 
 ### Release handling and auto-repeat suppression
@@ -217,7 +217,7 @@ Because the decision arrives after the keys have already reached applications, `
 - [engine.rs:124-141](file://crates/core/src/engine.rs#L124-L141)
 - [engine.rs:324-345](file://crates/core/src/engine.rs#L324-L345)
 - [engine.rs:375-407](file://crates/core/src/engine.rs#L375-L407)
-- [engine.rs:757-773](file://crates/core/src/engine.rs#L757-L773)
+- [engine.rs:763-779](file://crates/core/src/engine.rs#L763-L779)
 
 ### Two-step double-tap matching (press_count == 2)
 For `DoubleHotkey`, matching still closes on the press; the loop skips every rule with `press_count == 1`:
@@ -296,7 +296,7 @@ A delay longer than `STALE_GAP_MS` calls `reset()`: `held` is cleared, every `ar
 
 **Section sources**
 - [engine.rs:272-277](file://crates/core/src/engine.rs#L272-L277)
-- [engine.rs:531-536](file://crates/core/src/engine.rs#L531-L536)
+- [engine.rs:531-542](file://crates/core/src/engine.rs#L531-L542)
 
 #### Sequence 4: releasing a held key early
 On key-up, the engine searches `held` for the same physical key. If it was hidden, `consume` becomes true for the release. The entry is then removed, so the next press of the same key re-enters normal rule matching rather than being mistaken for a repeat. Releasing a non-Caps key while a hidden Caps press is still open marks that press disqualified, so its own release resolves as `CapsPress::Hold` instead of a layout switch.

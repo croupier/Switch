@@ -274,7 +274,7 @@ flowchart TD
 
 **Источники диаграммы**
 - [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
-- [engine.rs:477-536](file://crates/core/src/engine.rs#L477-L536)
+- [engine.rs:477-542](file://crates/core/src/engine.rs#L477-L542)
 
 **Источники раздела**
 - [engine.rs:8-53](file://crates/core/src/engine.rs#L8-L53)

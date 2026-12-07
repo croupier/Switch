@@ -70,7 +70,7 @@ graph TB
 - [config.rs:1-553](file://crates/core/src/config.rs#L1-L553)
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
 - [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
-- [main.rs:1-1479](file://crates/app/src/main.rs#L1-L1479)
+- [main.rs:1-1498](file://crates/app/src/main.rs#L1-L1498)
 - [tray.rs:1-201](file://crates/app/src/tray.rs#L1-L201)
 
 **Section sources**
@@ -259,7 +259,7 @@ The relationship is therefore: `config.json` → `log_file` → `resolve()` → 
 **Section sources**
 - [journal.rs:21-143](file://crates/core/src/journal.rs#L21-L143)
 - [config.rs:203-218](file://crates/core/src/config.rs#L203-L218)
-- [main.rs:214-231](file://crates/app/src/main.rs#L214-L231)
+- [main.rs:218-235](file://crates/app/src/main.rs#L218-L235)
 
 ### Complete `config.json` Examples
 
@@ -300,7 +300,7 @@ To emit a default file interactively, the CLI accepts `--init`. On success it pr
 
 **Section sources**
 - [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
-- [main.rs:156-206](file://crates/app/src/main.rs#L156-L206)
+- [main.rs:160-210](file://crates/app/src/main.rs#L160-L210)
 - [action.rs:79-99](file://crates/core/src/action.rs#L79-L99)
 
 ### How Reload Is Triggered
@@ -331,14 +331,14 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [main.rs:747-759](file://crates/app/src/main.rs#L747-L759)
-- [main.rs:528-541](file://crates/app/src/main.rs#L528-L541)
+- [main.rs:751-763](file://crates/app/src/main.rs#L751-L763)
+- [main.rs:532-545](file://crates/app/src/main.rs#L532-L545)
 - [config.rs:277-333](file://crates/core/src/config.rs#L277-L333)
 
 **Section sources**
 - [tray.rs:451-530](file://crates/app/src/tray.rs#L451-L530)
-- [main.rs:236-240](file://crates/app/src/main.rs#L236-L240)
-- [main.rs:264-340](file://crates/app/src/main.rs#L264-L340)
+- [main.rs:240-244](file://crates/app/src/main.rs#L240-L244)
+- [main.rs:268-344](file://crates/app/src/main.rs#L268-L344)
 
 ### Program Resolution in Actions
 
@@ -457,8 +457,8 @@ Diagnostic shortcuts available at the CLI level:
 **Section sources**
 - [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
 - [config.rs:126-166](file://crates/core/src/config.rs#L126-L166)
-- [main.rs:152-206](file://crates/app/src/main.rs#L152-L206)
-- [main.rs:264-340](file://crates/app/src/main.rs#L264-L340)
+- [main.rs:156-210](file://crates/app/src/main.rs#L156-L210)
+- [main.rs:268-344](file://crates/app/src/main.rs#L268-L344)
 - [journal.rs:21-96](file://crates/core/src/journal.rs#L21-L96)
 
 ## Conclusion

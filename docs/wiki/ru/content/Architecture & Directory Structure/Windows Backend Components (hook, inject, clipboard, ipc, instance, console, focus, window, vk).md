@@ -74,7 +74,7 @@ graph TB
 
 **Источники диаграммы**  
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [crates/app/src/main.rs:360-642](file://crates/app/src/main.rs#L360-L642)
+- [crates/app/src/main.rs:364-646](file://crates/app/src/main.rs#L364-L646)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 
 **Источники раздела**  
@@ -147,7 +147,7 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**  
-- [crates/app/src/main.rs:360-642](file://crates/app/src/main.rs#L360-L642)
+- [crates/app/src/main.rs:364-646](file://crates/app/src/main.rs#L364-L646)
 - [crates/win/src/hook.rs:40-121](file://crates/win/src/hook.rs#L40-L121)
 - [crates/win/src/focus.rs:88-115](file://crates/win/src/focus.rs#L88-L115)
 
@@ -176,6 +176,44 @@ flowchart TD
 **Источники диаграммы**  
 - [crates/win/src/hook.rs:74-121](file://crates/win/src/hook.rs#L74-L121)
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
+
+### Гейт `DELIVERING`: одна перекодировка за раз
+
+В `crates/app/src/main.rs` один атомарный флаг — `DELIVERING`. Поток хука поднимает его через
+`swap(true)` перед тем, как поставить в очередь задачу `Task::Deliver`; рабочий поток опускает его
+через `DeliverGuard`, у которого `Drop` выполняется при любом исходе `deliver`.
+
+Пока флаг поднят, обработчик возвращает `Control::Pass`, не доходя до `Engine::on_key`: ни одна
+клавиша не прячется, серии не вооружаются, правила не срабатывают. На время прохода приложения
+видят клавиатуру так, будто переключателя нет, и всё, что печатает человек, уходит в окно. Так
+сформулировано требование: «если начали работать, то не слушаем хоткеи до окончания», «пока мы
+делаем перекодировку программа ведёт себя так, как будто её нет. ничего не перехватывает и тп. если
+пользователь будет вмешиваться - это его проблема».
+
+Гейт нужен, потому что проход спит: `wait_hotkey_release` ждёт отпускания клавиш до 1500 мс, после
+чего конвейер выдерживает `settle_ms` перед тем, как вернуть снимок буфера обмена. Журнал стенда за
+2026-12-07 измерил восемь строк `fired: rule=hotkey spec=LShift+RShift` между 06:49:36.893 и
+06:49:43.737 — от первой до последней 6.84 с, промежутки от 0.595 с до 1.407 с, — и проходы мешали
+друг другу: `recode: выделения нет: после Ctrl+C буфер не изменился` в 06:49:39.848,
+`пропуск: предыдущее срабатывание ещё выполняется — новое не ждём` в 06:49:39.851 и вставка обрывка
+`recode: готово: «jdm » → «овь »` в 06:49:40.603.
+
+Два следствия того, что флаг поднимается именно в потоке хука:
+
+* рабочий поток вызывает `Engine::reset()` до выхода из блока страховки: пока флаг был поднят,
+  движок не получил ни одного события и отпускания хоткея не видел, поэтому без сброса половина
+  комбинации осталась бы «зажатой» и следующее нажатие собрало бы правило из чужих событий;
+* `DELIVERING.swap` заодно держит очередь: сюда доходит гонка внутри одного события, когда
+  сработали оба правила сразу, — проигравший отправляет `Task::Busy`, чтобы в журнале была строка,
+  а не молчание.
+
+**Ссылки на раздел**
+- [crates/app/src/main.rs:61-72](file://crates/app/src/main.rs#L61-L72)
+- [crates/app/src/main.rs:793-797](file://crates/app/src/main.rs#L793-L797)
+- [crates/app/src/main.rs:841-851](file://crates/app/src/main.rs#L841-L851)
+- [crates/app/src/main.rs:882-901](file://crates/app/src/main.rs#L882-L901)
+- [crates/app/src/main.rs:936-944](file://crates/app/src/main.rs#L936-L944)
+- [crates/core/src/engine.rs:531-542](file://crates/core/src/engine.rs#L531-L542)
 
 ## Подробный разбор компонентов
 
@@ -376,7 +414,7 @@ sequenceDiagram
 
 **Источники раздела**  
 - [crates/win/src/ipc.rs:1-251](file://crates/win/src/ipc.rs#L1-L251)
-- [crates/app/src/main.rs:642-830](file://crates/app/src/main.rs#L642-L830)
+- [crates/app/src/main.rs:646-843](file://crates/app/src/main.rs#L646-L843)
 
 ### `instance.rs` — единственный экземпляр через именованный мьютекс
 
@@ -402,7 +440,7 @@ sequenceDiagram
 
 **Источники раздела**  
 - [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
-- [crates/app/src/main.rs:360-380](file://crates/app/src/main.rs#L360-L380)
+- [crates/app/src/main.rs:364-384](file://crates/app/src/main.rs#L364-L384)
 
 ### `console.rs` — подключение stdio для бинарника с `windows_subsystem = "windows"`
 
@@ -428,7 +466,7 @@ sequenceDiagram
 
 **Источники раздела**  
 - [crates/win/src/console.rs:1-187](file://crates/win/src/console.rs#L1-L187)
-- [crates/app/src/main.rs:65-100](file://crates/app/src/main.rs#L65-L100)
+- [crates/app/src/main.rs:65-104](file://crates/app/src/main.rs#L65-L104)
 
 ### `focus.rs` — отслеживание окна фокуса и фильтр консоли
 
@@ -462,7 +500,7 @@ flowchart TD
 
 **Источники диаграммы**  
 - [crates/win/src/focus.rs:1-200](file://crates/win/src/focus.rs#L1-L200)
-- [crates/app/src/main.rs:510-600](file://crates/app/src/main.rs#L510-L600)
+- [crates/app/src/main.rs:514-604](file://crates/app/src/main.rs#L514-L604)
 
 **Источники раздела**  
 - [crates/win/src/focus.rs:1-200](file://crates/win/src/focus.rs#L1-L200)
@@ -558,7 +596,7 @@ graph LR
 - [crates/win/src/hook.rs:1-18](file://crates/win/src/hook.rs#L1-L18)
 - [crates/win/src/inject.rs:1-18](file://crates/win/src/inject.rs#L1-L18)
 - [crates/win/src/clipboard.rs:1-40](file://crates/win/src/clipboard.rs#L1-L40)
-- [crates/app/src/main.rs:360-642](file://crates/app/src/main.rs#L360-L642)
+- [crates/app/src/main.rs:364-646](file://crates/app/src/main.rs#L364-L646)
 
 Сводка связности:
 
@@ -621,7 +659,7 @@ graph LR
 - [crates/win/src/clipboard.rs:1-40](file://crates/win/src/clipboard.rs#L1-L40)
 - [crates/win/src/ipc.rs:190-251](file://crates/win/src/ipc.rs#L190-L251)
 - [crates/win/src/hook.rs:40-90](file://crates/win/src/hook.rs#L40-L90)
-- [crates/app/src/main.rs:680-760](file://crates/app/src/main.rs#L680-L760)
+- [crates/app/src/main.rs:684-764](file://crates/app/src/main.rs#L684-L764)
 
 ## Заключение
 

@@ -82,8 +82,8 @@ The user-facing surface consists of four cooperating pieces:
 | `crates/core/src/action.rs` | Action resolution | Resolves the action program relative to the config directory and executable directory before delegating to `PATH`, inherits the configuration directory as working directory, merges extra `env` values, and attaches match metadata via `describe`. |
 
 **Section sources**
-- [crates/app/src/main.rs:70-127](file://crates/app/src/main.rs#L70-L127)
-- [crates/app/src/main.rs:1310-1430](file://crates/app/src/main.rs#L1310-L1430)
+- [crates/app/src/main.rs:74-131](file://crates/app/src/main.rs#L74-L131)
+- [crates/app/src/main.rs:1329-1449](file://crates/app/src/main.rs#L1329-L1449)
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/stub/src/main.rs:1-80](file://crates/stub/src/main.rs#L1-L80)
 
@@ -120,7 +120,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [crates/app/src/main.rs:1310-1430](file://crates/app/src/main.rs#L1310-L1430)
+- [crates/app/src/main.rs:1329-1449](file://crates/app/src/main.rs#L1329-L1449)
 - [crates/core/src/record.rs:97-148](file://crates/core/src/record.rs#L97-L148)
 - [crates/core/src/hotkey.rs:313-346](file://crates/core/src/hotkey.rs#L313-L346)
 - [crates/stub/src/main.rs:11-37](file://crates/stub/src/main.rs#L11-L37)
@@ -155,8 +155,8 @@ sequenceDiagram
 Main routes early-exit flags first: help, print-config, print-log, signal dispatch, and init all return before opening the journal or starting the listener. When no listening mode is requested, the loaded configuration and journal are passed into the application’s run function. A Windows-only global restart flag records that the application received a Reload request. Instead of patching individual listeners in place, the current process exits and is relaunched, ensuring fresh reading of all five configurable areas.
 
 **Section sources**
-- [crates/app/src/main.rs:70-127](file://crates/app/src/main.rs#L70-L127)
-- [crates/app/src/main.rs:145-200](file://crates/app/src/main.rs#L145-L200)
+- [crates/app/src/main.rs:74-131](file://crates/app/src/main.rs#L74-L131)
+- [crates/app/src/main.rs:149-204](file://crates/app/src/main.rs#L149-L204)
 
 #### Command Flow
 ```mermaid
@@ -180,7 +180,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [crates/app/src/main.rs:128-200](file://crates/app/src/main.rs#L128-L200)
+- [crates/app/src/main.rs:132-204](file://crates/app/src/main.rs#L132-L204)
 
 ### Signal Handling and Tray Integration
 The `--signal` path is intentionally separate from recording and listening. Its job is to locate an existing window belonging to the running application and notify it to reload rules, hand control to another instance, mute, or resume the re-typing pipeline. On Windows, accepted names are normalized to lowercase and mapped to `Reload`, `Takeover`, `Pause`, or `Resume`; any other name produces a descriptive error including the received value. After the signal attempt prints either confirmation or an error, the option processing branch returns immediately without starting a new listener. Non-Windows builds return a localized error explaining that signals to the running listener are currently supported only on Windows.
@@ -193,8 +193,8 @@ A Windows-only global restart flag records that the application received a Reloa
 
 **Section sources**
 - [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
-- [crates/app/src/main.rs:169-181](file://crates/app/src/main.rs#L169-L181)
-- [crates/app/src/main.rs:501-548](file://crates/app/src/main.rs#L501-L548)
+- [crates/app/src/main.rs:173-185](file://crates/app/src/main.rs#L173-L185)
+- [crates/app/src/main.rs:505-552](file://crates/app/src/main.rs#L505-L552)
 - [crates/app/Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 
 ### `--set-hotkey` and `--set-double-hotkey` Recorder Loop
@@ -222,8 +222,8 @@ The loop waits per-event with a timeout derived from elapsed milliseconds. Each 
 After `record::record` returns, `record_and_save` parses the string back through `Spec::parse`, validates the field being edited, warns about redundant or risky patterns, prompts once for confirmation, saves only the affected field through `config::set_hotkey`, logs the exact value written, notifies the running listener so it restarts, and reloads the configuration again so the console shows the same warnings the listener will encounter. Once the branch returns, `run()` clears the console input buffer (`switch_win::console::flush_input`), otherwise the `pause` at the end of a `switch.bat` item would consume the keys of the chord that was just recorded and the user would never see the result.
 
 **Section sources**
-- [crates/app/src/main.rs:1306-1320](file://crates/app/src/main.rs#L1306-L1320)
-- [crates/app/src/main.rs:1320-1409](file://crates/app/src/main.rs#L1320-L1409)
+- [crates/app/src/main.rs:1325-1339](file://crates/app/src/main.rs#L1325-L1339)
+- [crates/app/src/main.rs:1339-1428](file://crates/app/src/main.rs#L1339-L1428)
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/core/src/record.rs:45-95](file://crates/core/src/record.rs#L45-L95)
 - [crates/core/src/record.rs:97-216](file://crates/core/src/record.rs#L97-L216)
@@ -262,7 +262,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [crates/app/src/main.rs:1330-1400](file://crates/app/src/main.rs#L1330-L1400)
+- [crates/app/src/main.rs:1349-1419](file://crates/app/src/main.rs#L1349-L1419)
 - [crates/core/src/record.rs:185-274](file://crates/core/src/record.rs#L185-L274)
 - [crates/core/src/hotkey.rs:313-346](file://crates/core/src/hotkey.rs#L313-L346)
 
@@ -440,7 +440,7 @@ Recovery steps:
 The recorder returns a clean, normalized combination string precisely because manual edits are prone to formatting mistakes. Letting it produce the JSON-compatible token sequence minimizes round trips between editing and validation. The caller additionally re-parses the string through `Spec::parse` before writing anything to disk, so an impossible result is rejected immediately rather than corrupting the file.
 
 **Section sources**
-- [crates/app/src/main.rs:1333-1412](file://crates/app/src/main.rs#L1333-L1412)
+- [crates/app/src/main.rs:1352-1431](file://crates/app/src/main.rs#L1352-L1431)
 - [crates/core/src/hotkey.rs:313-346](file://crates/core/src/hotkey.rs#L313-L346)
 
 ### Missing `QEX_*` Variables in Child Processes
@@ -471,7 +471,7 @@ Tray integration is compiled only for Windows and declared in the Windows featur
 
 **Section sources**
 - [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
-- [crates/app/src/main.rs:232-275](file://crates/app/src/main.rs#L232-L275)
+- [crates/app/src/main.rs:236-279](file://crates/app/src/main.rs#L236-L279)
 - [crates/app/Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 
 ### Recorder Hangs Because No New Keystroke Arrives After Release
@@ -491,7 +491,7 @@ If recording fails with a failure message instead of a timeout, the underlying i
 **Section sources**
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/core/src/record.rs:185-274](file://crates/core/src/record.rs#L185-L274)
-- [crates/app/src/main.rs:1310-1409](file://crates/app/src/main.rs#L1310-L1409)
+- [crates/app/src/main.rs:1329-1428](file://crates/app/src/main.rs#L1329-L1428)
 
 ## Conclusion
 The user-facing layer is organized around predictable entry points and explicit contracts. `main.rs` translates short commands into clearly separated responsibilities: instant informational requests, IPC signaling, configuration bootstrapping, recording, or launching the listener. Recording no longer duplicates its loop in the application crate; instead it delegates to `switch_core::record`, whose `record` function owns the keyboard thread, the per-event timeout, auto-repeat filtering, backspace undo, escape cancellation, token capping, and deterministic termination, while the app side only formats console notes, reparses the outcome, prompts for confirmation, persists the changed field, and notifies the running listener. This separation lets the Tauri webview reuse identical recording behavior without rebuilding its own event machinery. `stub.exe` makes the hotkey-to-action pipeline observable by printing exactly the metadata that `action::resolve` and the action runner prepared. Finally, `switch.bat` wraps the whole workflow in a consistent launcher that finds binaries in a known order, asks the binary for its own configuration paths, isolates interactive modes in child consoles, and prevents multiple simultaneous listeners. Together, these pieces keep troubleshooting focused on a small set of well-understood interfaces: arguments, configuration files, environment variables, child process paths, IPC signals, and operating-system hooks.
