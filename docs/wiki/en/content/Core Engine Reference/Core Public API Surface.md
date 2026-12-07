@@ -61,7 +61,7 @@ graph TB
 
 **Diagram sources**
 - [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
-- [main.rs:1-94](file://crates/app/src/main.rs#L1-L94)
+- [main.rs:1-105](file://crates/app/src/main.rs#L1-L105)
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [main.rs:1-40](file://crates/stub/src/main.rs#L1-L40)
 
@@ -147,7 +147,7 @@ graph LR
 
 **Diagram sources**
 - [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
-- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-135](file://crates/app/src/main.rs#L1-L135)
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [main.rs:1-40](file://crates/stub/src/main.rs#L1-L40)
 
@@ -179,7 +179,7 @@ sequenceDiagram
 
 **Diagram sources**
 - [lib.rs:16-16](file://crates/core/src/lib.rs#L16-L16)
-- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-135](file://crates/app/src/main.rs#L1-L135)
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 Important expectations:
@@ -191,7 +191,7 @@ Important expectations:
 **Section sources**
 - [lib.rs:16-16](file://crates/core/src/lib.rs#L16-L16)
 - [engine.rs:1-60](file://crates/core/src/engine.rs#L1-L60)
-- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-135](file://crates/app/src/main.rs#L1-L135)
 
 ### Spec Parsing: Representative Signature
 Hotkey specifications come from the configuration file as strings. The parser turns them into a validated `Spec` and otherwise produces a `SpecError`.
@@ -303,7 +303,7 @@ graph LR
 
 **Diagram sources**
 - [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
-- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-135](file://crates/app/src/main.rs#L1-L135)
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [main.rs:1-40](file://crates/stub/src/main.rs#L1-L40)
 

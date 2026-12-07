@@ -82,7 +82,7 @@ graph TB
 - [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [crates/win/src/vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
-- [crates/app/src/main.rs:1119-1224](file://crates/app/src/main.rs#L1119-L1224)
+- [crates/app/src/main.rs:1268-1404](file://crates/app/src/main.rs#L1268-L1404)
 
 В манифесте крейт объявляет четыре зависимости: `switch-core` — платформенно-нейтральная поверхность API, `thiserror` — форматирование ошибок, `windows` — все биндинги Win32, плюс неявная зависимость от хэндла собственного исполняемого модуля процесса, который используют все компоненты цикла сообщений.
 
@@ -105,7 +105,7 @@ graph TB
 
 **Источники раздела**
 - [crates/core/src/input.rs:28-53](file://crates/core/src/input.rs#L28-L53)
-- [crates/app/src/main.rs:1159-1179](file://crates/app/src/main.rs#L1159-L1179)
+- [crates/app/src/main.rs:1315-1339](file://crates/app/src/main.rs#L1315-L1339)
 
 ### `WindowsBackend`
 
@@ -135,7 +135,7 @@ graph TB
 **Источники раздела**
 - [crates/win/src/lib.rs:47-51](file://crates/win/src/lib.rs#L47-L51)
 - [crates/win/src/hook.rs:25-53](file://crates/win/src/hook.rs#L25-L53)
-- [crates/app/src/main.rs:1139-1154](file://crates/app/src/main.rs#L1139-L1154)
+- [crates/app/src/main.rs:1288-1310](file://crates/app/src/main.rs#L1288-L1310)
 
 ## Обзор архитектуры
 
@@ -321,7 +321,7 @@ flowchart TD
 
 **Источники раздела**
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
-- [crates/app/src/main.rs:1171-1197](file://crates/app/src/main.rs#L1171-L1197)
+- [crates/app/src/main.rs:1331-1364](file://crates/app/src/main.rs#L1331-L1364)
 
 #### Ошибки отравения мьютекса считаются невосстановимыми
 
@@ -413,7 +413,7 @@ graph TD
 
 **Источники раздела**
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
-- [crates/app/src/main.rs:1119-1179](file://crates/app/src/main.rs#L1119-L1179)
+- [crates/app/src/main.rs:1268-1339](file://crates/app/src/main.rs#L1268-L1339)
 
 ## Соображения по производительности
 

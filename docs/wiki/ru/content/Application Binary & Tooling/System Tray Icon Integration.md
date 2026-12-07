@@ -43,7 +43,7 @@
 
 **Источники раздела**
 - [tray.rs:1-87](file://crates/app/src/tray.rs#L1-L87)
-- [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
+- [main.rs:1-71](file://crates/app/src/main.rs#L1-L71)
 - [Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 
 ## Структура проекта
@@ -90,13 +90,13 @@ graph TB
 
 **Источники диаграммы**
 - [tray.rs:1-64](file://crates/app/src/tray.rs#L1-L64)
-- [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
+- [main.rs:1-71](file://crates/app/src/main.rs#L1-L71)
 - [engine.rs:1-60](file://crates/core/src/engine.rs#L1-L60)
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 **Источники раздела**
 - [tray.rs:1-64](file://crates/app/src/tray.rs#L1-L64)
-- [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
+- [main.rs:1-71](file://crates/app/src/main.rs#L1-L71)
 - [Cargo.toml:1-25](file://Cargo.toml#L1-L25)
 
 ## Ключевые компоненты
@@ -112,7 +112,7 @@ graph TB
 
 **Источники раздела**
 - [tray.rs:334-339](file://crates/app/src/tray.rs#L334-L339)
-- [main.rs:739-744](file://crates/app/src/main.rs#L739-L744)
+- [main.rs:893-897](file://crates/app/src/main.rs#L893-L897)
 
 ### Цикл сообщений message-only окна
 
@@ -146,7 +146,7 @@ IPC-обработчик в `main.rs` в ветке `Reload` также вызы
 
 **Источники раздела**
 - [tray.rs:345-356](file://crates/app/src/tray.rs#L345-L356)
-- [main.rs:268-336](file://crates/app/src/main.rs#L268-L336)
+- [main.rs:301-350](file://crates/app/src/main.rs#L301-L350)
 - [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ### Подтверждение выхода («Да/Нет»)
@@ -252,7 +252,7 @@ sequenceDiagram
 
 **Источники диаграммы**
 - [tray.rs:578-754](file://crates/app/src/tray.rs#L578-L754)
-- [main.rs:369-477](file://crates/app/src/main.rs#L369-L477)
+- [main.rs:439-547](file://crates/app/src/main.rs#L439-L547)
 - [engine.rs:228-249](file://crates/core/src/engine.rs#L228-L249)
 
 ## Подробный разбор компонентов
@@ -408,7 +408,7 @@ sequenceDiagram
 - `DETACHED_PROCESS` = `0x0000_0008` (исправлено с `0x0000_0010`, что было `CREATE_NEW_CONSOLE`); комбинируется с `CREATE_NEW_PROCESS_GROUP = 0x0000_0200`.
 
 **Источники раздела**
-- [main.rs:268-336](file://crates/app/src/main.rs#L268-L336)
+- [main.rs:301-350](file://crates/app/src/main.rs#L301-L350)
 - [tray.rs:345-356](file://crates/app/src/tray.rs#L345-L356)
 
 ## UX balloon-подтверждений

@@ -182,7 +182,7 @@ sequenceDiagram
 The configuration layer sits between the command-line interface and runtime behavior. The application locates `config.json`, optionally creates defaults, loads `hotkey`, `double_hotkey`, double-press window, consume flags, injected-input handling, logging path, primary action, and optional double action. Relative program paths are resolved relative to the configuration directory and executable directory before being passed to the action runner.
 
 **Section sources**
-- [crates/app/src/main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [crates/app/src/main.rs:1-135](file://crates/app/src/main.rs#L1-L135)
 - [crates/core/src/config.rs:1-180](file://crates/core/src/config.rs#L1-L180)
 
 ## Detailed Component Analysis
@@ -384,7 +384,7 @@ Important operational characteristics include:
 - The default configuration creates stub actions, consumes hotkeys by default, ignores injected input by default, and keeps configuration alongside the executable rather than in the user profile.
 
 **Section sources**
-- [crates/app/src/main.rs:1-204](file://crates/app/src/main.rs#L1-L204)
+- [crates/app/src/main.rs:1-215](file://crates/app/src/main.rs#L1-L215)
 - [crates/app/Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
 - [switch.bat:1-118](file://switch.bat#L1-L118)
 

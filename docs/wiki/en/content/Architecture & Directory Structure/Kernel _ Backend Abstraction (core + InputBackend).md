@@ -361,7 +361,7 @@ The hook callback returns `LRESULT(1)` for suppressed events so applications do 
 `deliver` is executed in the worker thread so journaling, console printing, clipboard access, child spawning, and synthetic key delays do not starve the hook callback.
 
 **Section sources**
-- [main.rs:524-640](file://crates/app/src/main.rs#L524-L640)
+- [main.rs:644-766](file://crates/app/src/main.rs#L644-L766)
 
 ### Full Event Pipeline: Press to Environment Variables
 
@@ -399,7 +399,7 @@ sequenceDiagram
 **Diagram sources**
 - [hook.rs:97-121](file://crates/win/src/hook.rs#L97-L121)
 - [engine.rs:92-216](file://crates/core/src/engine.rs#L92-L216)
-- [main.rs:524-754](file://crates/app/src/main.rs#L524-L754)
+- [main.rs:644-898](file://crates/app/src/main.rs#L644-L898)
 - [action.rs:15-99](file://crates/core/src/action.rs#L15-L99)
 
 `Action::describe` converts a `Fire` into the `QEX_*` environment variable map:
@@ -417,7 +417,7 @@ Clipboard recoding runs before the external action. It waits for physical modifi
 
 **Section sources**
 - [action.rs:15-99](file://crates/core/src/action.rs#L15-L99)
-- [main.rs:641-803](file://crates/app/src/main.rs#L641-L803)
+- [main.rs:767-929](file://crates/app/src/main.rs#L767-L929)
 
 ### Stale-Gap Expiry Policy (`STALE_GAP_MS = 3_000`)
 
@@ -567,8 +567,8 @@ Potential optimization targets for very large rule sets include indexing rules b
 **Section sources**
 - [engine.rs:111-190](file://crates/core/src/engine.rs#L111-L190)
 - [hook.rs:86-95](file://crates/win/src/hook.rs#L86-L95)
-- [main.rs:545-640](file://crates/app/src/main.rs#L545-L640)
-- [main.rs:641-719](file://crates/app/src/main.rs#L641-L719)
+- [main.rs:665-766](file://crates/app/src/main.rs#L665-L766)
+- [main.rs:767-873](file://crates/app/src/main.rs#L767-L873)
 
 ## Troubleshooting Guide
 
@@ -588,7 +588,7 @@ The journal records listen start, fired rules, recode results, recode errors, an
 **Section sources**
 - [engine.rs:92-118](file://crates/core/src/engine.rs#L92-L118)
 - [engine.rs:143-163](file://crates/core/src/engine.rs#L143-L163)
-- [main.rs:545-754](file://crates/app/src/main.rs#L545-L754)
+- [main.rs:667-898](file://crates/app/src/main.rs#L667-L898)
 
 ## Conclusion
 

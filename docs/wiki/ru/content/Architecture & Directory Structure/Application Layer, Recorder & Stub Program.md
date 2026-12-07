@@ -60,14 +60,14 @@ graph TB
 ```
 
 **Источники диаграмм**
-- [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
+- [crates/app/src/main.rs:1-41](file://crates/app/src/main.rs#L1-L41)
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/core/src/hotkey.rs:306-411](file://crates/core/src/hotkey.rs#L306-L411)
 - [crates/stub/src/main.rs:1-40](file://crates/stub/src/main.rs#L1-L40)
 - [switch.bat:9-25](file://switch.bat#L9-L25)
 
 **Источники раздела**
-- [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
+- [crates/app/src/main.rs:1-41](file://crates/app/src/main.rs#L1-L41)
 - [crates/core/src/lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 - [switch.bat:9-25](file://switch.bat#L9-L25)
 
@@ -82,8 +82,8 @@ graph TB
 | `crates/core/src/action.rs` | Разрешение действия | Находит программу действия относительно директории конфигурации и директории исполняемого файла до обращения к `PATH`, делает директорию конфигурации рабочей, добавляет переменные из `env` и передаёт метаданные срабатывания через `describe`. |
 
 **Источники раздела**
-- [crates/app/src/main.rs:74-131](file://crates/app/src/main.rs#L74-L131)
-- [crates/app/src/main.rs:1329-1449](file://crates/app/src/main.rs#L1329-L1449)
+- [crates/app/src/main.rs:85-142](file://crates/app/src/main.rs#L85-L142)
+- [crates/app/src/main.rs:1509-1629](file://crates/app/src/main.rs#L1509-L1629)
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/stub/src/main.rs:1-80](file://crates/stub/src/main.rs#L1-L80)
 
@@ -120,7 +120,7 @@ sequenceDiagram
 ```
 
 **Источники диаграмм**
-- [crates/app/src/main.rs:1329-1449](file://crates/app/src/main.rs#L1329-L1449)
+- [crates/app/src/main.rs:1509-1629](file://crates/app/src/main.rs#L1509-L1629)
 - [crates/core/src/record.rs:97-148](file://crates/core/src/record.rs#L97-L148)
 - [crates/core/src/hotkey.rs:313-346](file://crates/core/src/hotkey.rs#L313-L346)
 - [crates/stub/src/main.rs:11-37](file://crates/stub/src/main.rs#L11-L37)
@@ -155,8 +155,8 @@ sequenceDiagram
 `main` сначала обрабатывает флаги раннего выхода: справка, print-config, print-log, отправка сигнала и init завершаются до открытия журнала и запуска слушателя. Без запроса на прослушивание загруженная конфигурация и журнал уходят в функцию запуска приложения. Глобальный флаг перезапуска, только для Windows, фиксирует, что приложение получило запрос Reload. Вместо точечной перенастройки слушателей текущий процесс завершается и поднимается заново — так заново читаются все пять настраиваемых областей.
 
 **Источники раздела**
-- [crates/app/src/main.rs:74-131](file://crates/app/src/main.rs#L74-L131)
-- [crates/app/src/main.rs:149-204](file://crates/app/src/main.rs#L149-L204)
+- [crates/app/src/main.rs:85-142](file://crates/app/src/main.rs#L85-L142)
+- [crates/app/src/main.rs:160-215](file://crates/app/src/main.rs#L160-L215)
 
 #### Порядок выполнения команд
 ```mermaid
@@ -180,7 +180,7 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [crates/app/src/main.rs:132-204](file://crates/app/src/main.rs#L132-L204)
+- [crates/app/src/main.rs:143-215](file://crates/app/src/main.rs#L143-L215)
 
 ### Обработка сигналов и интеграция с треем
 Ветка `--signal` намеренно отделена от записи и прослушивания. Её задача — найти окно запущенного приложения и сообщить ему о перезагрузке правил, о передаче управления другому экземпляру, о постановке перекодировки на паузу или о её снятии. На Windows допустимые имена приводятся к нижнему регистру и отображаются в `Reload`, `Takeover`, `Pause` или `Resume`; любое другое имя даёт описательную ошибку с полученным значением. После попытки печатается подтверждение или ошибка, и разбор опций возвращается сразу, не запуская новый слушатель. В сборках не-Windows возвращается локализованная ошибка с объяснением, что сигналы работающему слушателю пока поддержаны только на Windows.
@@ -192,9 +192,9 @@ flowchart TD
 Глобальный флаг перезапуска, только для Windows, фиксирует получение запроса Reload. Функция `restart_self` очищает IPC-слот и трей до запуска отсоединённого потомка, выбрасывает унаследованный аргумент `--pause`, при необходимости подставляет pid окна настройки, из-за которого перекодировка сейчас притуплена, и стартует исполняемый файл с `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`, чтобы новый экземпляр не унаследовал ни консоль запускающего окна, ни его Ctrl+C и не был убит вместе с родителем.
 
 **Источники раздела**
-- [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
-- [crates/app/src/main.rs:173-185](file://crates/app/src/main.rs#L173-L185)
-- [crates/app/src/main.rs:505-552](file://crates/app/src/main.rs#L505-L552)
+- [crates/app/src/main.rs:1-41](file://crates/app/src/main.rs#L1-L41)
+- [crates/app/src/main.rs:184-196](file://crates/app/src/main.rs#L184-L196)
+- [crates/app/src/main.rs:625-672](file://crates/app/src/main.rs#L625-L672)
 - [crates/app/Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 
 ### Цикл рекордера для `--set-hotkey` и `--set-double-hotkey`
@@ -222,8 +222,8 @@ flowchart TD
 После возврата `record::record` функция `record_and_save` разбирает строку обратно через `Spec::parse`, проверяет редактируемое поле, предупреждает о избыточных или рискованных шаблонах, один раз просит подтверждение, сохраняет только затронутое поле через `config::set_hotkey`, пишет в журнал ровно то значение, которое записала, уведомляет работающий слушатель, чтобы тот перезапустился, и ещё раз перечитывает конфигурацию — ради тех же предупреждений в консоли, которые увидит слушатель. После возврата из ветки `run()` чистит буфер ввода консоли (`switch_win::console::flush_input`): иначе `pause` в конце пункта `switch.bat` мгновенно съел бы клавиши только что записанной комбинации, и человек не увидел бы итог.
 
 **Источники раздела**
-- [crates/app/src/main.rs:1325-1339](file://crates/app/src/main.rs#L1325-L1339)
-- [crates/app/src/main.rs:1339-1428](file://crates/app/src/main.rs#L1339-L1428)
+- [crates/app/src/main.rs:1505-1519](file://crates/app/src/main.rs#L1505-L1519)
+- [crates/app/src/main.rs:1519-1608](file://crates/app/src/main.rs#L1519-L1608)
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/core/src/record.rs:45-95](file://crates/core/src/record.rs#L45-L95)
 - [crates/core/src/record.rs:97-216](file://crates/core/src/record.rs#L97-L216)
@@ -262,7 +262,7 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [crates/app/src/main.rs:1349-1419](file://crates/app/src/main.rs#L1349-L1419)
+- [crates/app/src/main.rs:1529-1599](file://crates/app/src/main.rs#L1529-L1599)
 - [crates/core/src/record.rs:185-274](file://crates/core/src/record.rs#L185-L274)
 - [crates/core/src/hotkey.rs:313-346](file://crates/core/src/hotkey.rs#L313-L346)
 
@@ -402,14 +402,14 @@ graph LR
 ```
 
 **Источники диаграмм**
-- [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
+- [crates/app/src/main.rs:1-41](file://crates/app/src/main.rs#L1-L41)
 - [crates/core/src/lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 - [crates/app/Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 - [crates/stub/src/main.rs:6-37](file://crates/stub/src/main.rs#L6-L37)
 - [switch.bat:12-47](file://switch.bat#L12-L47)
 
 **Источники раздела**
-- [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
+- [crates/app/src/main.rs:1-41](file://crates/app/src/main.rs#L1-L41)
 - [crates/app/Cargo.toml:1-25](file://crates/app/Cargo.toml#L1-L25)
 - [crates/core/src/lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 - [crates/core/src/action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
@@ -440,7 +440,7 @@ graph LR
 Рекордер возвращает чистую нормализованную строку именно потому, что ручные правки склонны к ошибкам форматирования. Если совместимую с JSON последовательность токенов создаёт он, циклов «редактирование — проверка» нужно меньше. Вызывающий код дополнительно разбирает строку через `Spec::parse` до любой записи на диск, поэтому невозможный результат отбраковывается сразу, а не портит файл.
 
 **Источники раздела**
-- [crates/app/src/main.rs:1352-1431](file://crates/app/src/main.rs#L1352-L1431)
+- [crates/app/src/main.rs:1532-1611](file://crates/app/src/main.rs#L1532-L1611)
 - [crates/core/src/hotkey.rs:313-346](file://crates/core/src/hotkey.rs#L313-L346)
 
 ### Дочерний процесс не получает переменные `QEX_*`
@@ -470,8 +470,8 @@ graph LR
 6. Помните, что штатный путь выхода вызывает и `shutdown()` у IPC-слота, и `tray::quit()`, поэтому иконка переживает процесс только если тот завершился внезапно, не дойдя до очистки.
 
 **Источники раздела**
-- [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
-- [crates/app/src/main.rs:236-279](file://crates/app/src/main.rs#L236-L279)
+- [crates/app/src/main.rs:1-41](file://crates/app/src/main.rs#L1-L41)
+- [crates/app/src/main.rs:247-310](file://crates/app/src/main.rs#L247-L310)
 - [crates/app/Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 
 ### Рекордер висит: после отпускания новые нажатия не приходят
@@ -491,7 +491,7 @@ graph LR
 **Источники раздела**
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/core/src/record.rs:185-274](file://crates/core/src/record.rs#L185-L274)
-- [crates/app/src/main.rs:1329-1428](file://crates/app/src/main.rs#L1329-L1428)
+- [crates/app/src/main.rs:1509-1608](file://crates/app/src/main.rs#L1509-L1608)
 
 ## Заключение
 Пользовательский слой построен вокруг предсказуемых точек входа и явных контрактов. `main.rs` переводит короткие команды в разделённые по ответственности сценарии: мгновенные информационные запросы, IPC-сигнализация, подготовка конфигурации, запись или запуск слушателя. Запись больше не дублирует свой цикл в крейте приложения: она делегирует `switch_core::record`, чья функция `record` владеет потоком клавиатуры, таймаутом на событие, фильтром автоповтора, откатом по Backspace, отменой по Escape, ограничением числа токенов и детерминированным завершением, а на стороне приложения остаются только форматирование заметок для консоли, повторный разбор результата, запрос подтверждения, запись изменённого поля и уведомление работающего слушателя. Благодаря этому разделению Tauri-вебвью переиспользует ровно то же поведение записи, не строя собственный механизм событий. `stub.exe` делает цепочку «хоткей — действие» наблюдаемой, печатая ровно те метаданные, что подготовили `action::resolve` и раннер. `switch.bat` оборачивает процесс в единый лаунчер: находит бинарники в известном порядке, спрашивает у бинарника его пути, поднимает интерактивные режимы в дочерних консолях и не допускает нескольких слушателей одновременно. Отладка сводится к небольшому набору понятных интерфейсов: аргументы, файлы конфигурации, переменные окружения, пути дочерних процессов, IPC-сигналы и низкоуровневые хуки операционной системы.
