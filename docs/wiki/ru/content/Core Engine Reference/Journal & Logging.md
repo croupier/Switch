@@ -139,7 +139,7 @@ sequenceDiagram
 **Источники диаграммы**
 - [journal.rs:49-81](file://crates/core/src/journal.rs#L49-L81)
 - [main.rs:232-249](file://crates/app/src/main.rs#L232-L249)
-- [main.rs:1185-1253](file://crates/app/src/main.rs#L1185-L1253)
+- [main.rs:1191-1259](file://crates/app/src/main.rs#L1191-L1259)
 
 **Источники раздела**
 - [journal.rs:49-124](file://crates/core/src/journal.rs#L49-L124)
@@ -229,7 +229,7 @@ flowchart TD
 Поле `consume` разрешает сам движок правил — решения принимаются на отпускании клавиш, когда удерживаемые клавиши можно наконец спрятать задним числом, — и переносится в тот `Fire`, который доходит до `deliver`. Значит, одно совпавшее правило даёт ровно одну строку `fired:`, в колонке `keys=` перечислены все участвовавшие физические клавиши, а вокруг перекодировки и действия стоят свои отметки времени. Цикла «срабатывание на каждое завершение» нет: журнал отражает по одной эмиссии на правило, которое действительно сработало.
 
 **Источники раздела**
-- [main.rs:1185-1253](file://crates/app/src/main.rs#L1185-L1253)
+- [main.rs:1191-1259](file://crates/app/src/main.rs#L1191-L1259)
 - [engine.rs:55-106](file://crates/core/src/engine.rs#L55-L106)
 - [engine.rs:441-466](file://crates/core/src/engine.rs#L441-L466)
 
@@ -239,7 +239,7 @@ flowchart TD
 
 **Источники раздела**
 - [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)
-- [main.rs:1244-1252](file://crates/app/src/main.rs#L1244-L1252)
+- [main.rs:1250-1258](file://crates/app/src/main.rs#L1250-L1258)
 
 ### Вывод `--print-log`
 
@@ -266,7 +266,7 @@ flowchart TD
 
 **Источники раздела**
 - [journal.rs:109-124](file://crates/core/src/journal.rs#L109-L124)
-- [main.rs:1185-1253](file://crates/app/src/main.rs#L1185-L1253)
+- [main.rs:1191-1259](file://crates/app/src/main.rs#L1191-L1259)
 
 ## Анализ зависимостей
 
@@ -353,9 +353,9 @@ classDiagram
 
 **Источники раздела**
 - [journal.rs:102-107](file://crates/core/src/journal.rs#L102-L107)
-- [main.rs:1185-1253](file://crates/app/src/main.rs#L1185-L1253)
+- [main.rs:1191-1259](file://crates/app/src/main.rs#L1191-L1259)
 - [main.rs:771-773](file://crates/app/src/main.rs#L771-L773)
-- [main.rs:1729-1744](file://crates/app/src/main.rs#L1729-L1744)
+- [main.rs:1735-1750](file://crates/app/src/main.rs#L1735-L1750)
 - [main.rs:178-183](file://crates/app/src/main.rs#L178-L183)
 
 ## Заключение

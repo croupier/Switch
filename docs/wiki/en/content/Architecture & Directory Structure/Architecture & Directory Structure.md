@@ -357,7 +357,7 @@ A known limitation worth noting: `main.rs` is monolithic, bundling CLI parsing, 
 
 **Section sources**
 - [crates/app/src/main.rs:146-270](file://crates/app/src/main.rs#L146-L270)
-- [crates/app/src/main.rs:1948-1995](file://crates/app/src/main.rs#L1948-L1995)
+- [crates/app/src/main.rs:1954-2001](file://crates/app/src/main.rs#L1954-L2001)
 - [crates/core/src/record.rs:97-274](file://crates/core/src/record.rs#L97-L274)
 
 ### Verification Stub

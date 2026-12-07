@@ -139,7 +139,7 @@ sequenceDiagram
 **Diagram sources**
 - [journal.rs:49-81](file://crates/core/src/journal.rs#L49-L81)
 - [main.rs:232-249](file://crates/app/src/main.rs#L232-L249)
-- [main.rs:1185-1253](file://crates/app/src/main.rs#L1185-L1253)
+- [main.rs:1191-1259](file://crates/app/src/main.rs#L1191-L1259)
 
 **Section sources**
 - [journal.rs:49-124](file://crates/core/src/journal.rs#L49-L124)
@@ -229,7 +229,7 @@ Engine rules themselves do not call the journal directly. Instead, `engine.rs::o
 The `consume` field is resolved by the rule engine itself — decisions are made on key release, when held keys can finally be hidden retroactively — and is propagated into the `Fire` that reaches `deliver`. Consequently, a single matched rule produces exactly one `fired:` line whose `keys=` column lists every physical key involved, together with timestamps around recode and action phases. There is no per-completion firing loop; the journal reflects one emission per rule that actually fired.
 
 **Section sources**
-- [main.rs:1185-1253](file://crates/app/src/main.rs#L1185-L1253)
+- [main.rs:1191-1259](file://crates/app/src/main.rs#L1191-L1259)
 - [engine.rs:55-106](file://crates/core/src/engine.rs#L55-L106)
 - [engine.rs:441-466](file://crates/core/src/engine.rs#L441-L466)
 
@@ -239,7 +239,7 @@ The `consume` field is resolved by the rule engine itself — decisions are made
 
 **Section sources**
 - [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)
-- [main.rs:1244-1252](file://crates/app/src/main.rs#L1244-L1252)
+- [main.rs:1250-1258](file://crates/app/src/main.rs#L1250-L1258)
 
 ### `--print-log` Display
 
@@ -266,7 +266,7 @@ Every `fired:` line corresponds to exactly one matched rule, and the decision ab
 
 **Section sources**
 - [journal.rs:109-124](file://crates/core/src/journal.rs#L109-L124)
-- [main.rs:1185-1253](file://crates/app/src/main.rs#L1185-L1253)
+- [main.rs:1191-1259](file://crates/app/src/main.rs#L1191-L1259)
 
 ## Dependency Analysis
 
@@ -353,9 +353,9 @@ Common symptoms and their origins:
 
 **Section sources**
 - [journal.rs:102-107](file://crates/core/src/journal.rs#L102-L107)
-- [main.rs:1185-1253](file://crates/app/src/main.rs#L1185-L1253)
+- [main.rs:1191-1259](file://crates/app/src/main.rs#L1191-L1259)
 - [main.rs:771-773](file://crates/app/src/main.rs#L771-L773)
-- [main.rs:1729-1744](file://crates/app/src/main.rs#L1729-L1744)
+- [main.rs:1735-1750](file://crates/app/src/main.rs#L1735-L1750)
 - [main.rs:178-183](file://crates/app/src/main.rs#L178-L183)
 
 ## Conclusion

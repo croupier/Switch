@@ -248,7 +248,7 @@ sequenceDiagram
 
 **Источники раздела**
 - [switch.bat:27-39](file://switch.bat#L27-L39)
-- [crates/app/src/main.rs:1966-1977](file://crates/app/src/main.rs#L1966-L1977)
+- [crates/app/src/main.rs:1972-1983](file://crates/app/src/main.rs#L1972-L1983)
 - [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
 
 ## Минимальный справочник по config.json
@@ -296,7 +296,7 @@ sequenceDiagram
 **Источники раздела**
 - [crates/core/src/record.rs:1-24](file://crates/core/src/record.rs#L1-L24)
 - [crates/core/src/config.rs:96-124](file://crates/core/src/config.rs#L96-L124)
-- [crates/app/src/main.rs:1587-1689](file://crates/app/src/main.rs#L1587-L1689)
+- [crates/app/src/main.rs:1593-1695](file://crates/app/src/main.rs#L1593-L1695)
 - [crates/app/src/main.rs:611-618](file://crates/app/src/main.rs#L611-L618)
 
 ## Руководство по устранению неполадок

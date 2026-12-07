@@ -211,8 +211,8 @@ flowchart TD
 - [crates/app/src/main.rs:75-86](file://crates/app/src/main.rs#L75-L86)
 - [crates/app/src/main.rs:997-1001](file://crates/app/src/main.rs#L997-L1001)
 - [crates/app/src/main.rs:1056-1066](file://crates/app/src/main.rs#L1056-L1066)
-- [crates/app/src/main.rs:1097-1116](file://crates/app/src/main.rs#L1097-L1116)
-- [crates/app/src/main.rs:1151-1159](file://crates/app/src/main.rs#L1151-L1159)
+- [crates/app/src/main.rs:1103-1122](file://crates/app/src/main.rs#L1103-L1122)
+- [crates/app/src/main.rs:1157-1165](file://crates/app/src/main.rs#L1157-L1165)
 - [crates/core/src/engine.rs:531-542](file://crates/core/src/engine.rs#L531-L542)
 
 ## Подробный разбор компонентов

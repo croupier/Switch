@@ -148,9 +148,9 @@ sequenceDiagram
 
 **Источники раздела**
 - [main.rs:88-119](file://crates/app/src/main.rs#L88-L119)
-- [main.rs:1708-1774](file://crates/app/src/main.rs#L1708-L1774)
+- [main.rs:1714-1780](file://crates/app/src/main.rs#L1714-L1780)
 - [main.rs:121-145](file://crates/app/src/main.rs#L121-L145)
-- [main.rs:2044-2067](file://crates/app/src/main.rs#L2044-L2067)
+- [main.rs:2050-2073](file://crates/app/src/main.rs#L2050-L2073)
 
 ### Проверка самотестом
 
@@ -160,7 +160,7 @@ sequenceDiagram
 
 **Источники раздела**
 - [main.rs:912-936](file://crates/app/src/main.rs#L912-L936)
-- [main.rs:1969-1970](file://crates/app/src/main.rs#L1969-L1970)
+- [main.rs:1975-1976](file://crates/app/src/main.rs#L1975-L1976)
 - [switch.bat:110-118](file://switch.bat#L110-L118)
 
 ### Формат журнала и разбор постфактум
@@ -175,7 +175,7 @@ sequenceDiagram
 - [journal.rs:109-137](file://crates/core/src/journal.rs#L109-L137)
 - [config.rs:200-217](file://crates/core/src/config.rs#L200-L217)
 - [main.rs:230-250](file://crates/app/src/main.rs#L230-L250)
-- [main.rs:1718-1774](file://crates/app/src/main.rs#L1718-L1774)
+- [main.rs:1724-1780](file://crates/app/src/main.rs#L1724-L1780)
 - [switch.bat:29-39](file://switch.bat#L29-L39)
 
 ### Устаревший промежуток и сопоставление таймингов
