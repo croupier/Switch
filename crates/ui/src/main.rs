@@ -68,6 +68,11 @@ const ARG_RECORD: &str = "--record";
 const TAB_SINGLE: &str = "hotkey";
 const TAB_DOUBLE: &str = "double-hotkey";
 
+/// Код выхода, когда окно отказалось быть вторым экземпляром. Его читает `switch --settings`
+/// (`SETTINGS_ALREADY_OPEN` в `crates/app/src/main.rs`), чтобы не отвечать «поднято» там, где
+/// окно осталось прежним.
+const SETTINGS_ALREADY_OPEN: i32 = 3;
+
 /// Заголовок окна — обязан совпадать с `app.windows[0].title` в `tauri.conf.json`: по нему второй
 /// экземпляр ищет уже открытое окно, чтобы поднять его. Tauri заголовок берёт из конфига, поэтому
 /// читаем мы, а не задаём. Строка общая с треем (`switch_win::window::SETTINGS_TITLE`): он поднимает
@@ -230,8 +235,17 @@ fn snapshot() -> Result<Snapshot, String> {
 }
 
 #[tauri::command]
-fn read_state() -> Result<Snapshot, String> {
-    snapshot()
+fn read_state(ui: tauri::State<'_, Ui>) -> Result<Snapshot, String> {
+    let state = snapshot();
+    // Единственный признак того, что JS страницы жив: страница сама зовёт эту команду при загрузке
+    // и при каждом возврате фокуса. Без строки «окно не принимает клавиши» неотличимо от
+    // «страница не загрузилась» — на мини 01:04–01:12 процесс окна и WebContent рядом, а строк
+    // `key:` нет ни у одной сборки.
+    match &state {
+        Ok(snap) => say(&ui, &format!("ui: страница: состояние отдано (вкладка {})", snap.tab)),
+        Err(err) => say(&ui, &format!("ui: страница: конфиг не прочитан: {err}")),
+    }
+    state
 }
 
 /// Строка комбо из событий страницы: `["ShiftLeft", "ShiftRight"]` → `LShift+RShift`.
@@ -519,7 +533,9 @@ fn main() {
             tell("ui: второй экземпляр: окно уже открыто — выхожу");
             #[cfg(windows)]
             switch_win::window::raise_by_title(WINDOW_TITLE);
-            return;
+            // Код 3 нужен поднявшему нас `switch --settings`: на macOS подъёма по заголовку нет, и
+            // без кода команда ответила бы «поднято», хотя окно осталось тем же самым.
+            std::process::exit(SETTINGS_ALREADY_OPEN);
         }
     };
     let (tab, path, record) = read_args();

@@ -25,8 +25,8 @@ use std::sync::atomic::AtomicU32;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
-// Нужен только ожиданию права «Расширенные возможности», а оно живёт на macOS.
-#[cfg(target_os = "macos")]
+// Нужен ожиданию права «Расширенные возможности» (macOS) и `--settings`, где по времени ждут
+// ребёнка-окно.
 use std::time::Instant;
 
 // Платформенный слой целиком. `switch_win` и `switch_mac` намеренно дают одинаковые модули `ipc`,
@@ -740,19 +740,67 @@ fn open_settings(opts: &Options) -> ExitCode {
         );
         return ExitCode::FAILURE;
     }
-    match std::process::Command::new(&ui).arg("--config").arg(&path).spawn() {
-        Ok(child) => {
-            println!(
-                "окно настройки поднято (pid {}), конфиг {}",
-                child.id(),
-                path.display()
-            );
-            ExitCode::SUCCESS
-        }
+    let mut child = match std::process::Command::new(&ui).arg("--config").arg(&path).spawn() {
+        Ok(child) => child,
         Err(err) => {
             eprintln!("switch: окно не поднялось: {err}");
-            ExitCode::FAILURE
+            return ExitCode::FAILURE;
         }
+    };
+    // Ребёнок может выйти через миллисекунду: замок окна занят живым экземпляром, и второй
+    // процесс отказывается, не показавшись. Сказать в этот момент «поднято» — соврать, поэтому
+    // смотрим на исход ребёнка, а не только на удачный spawn.
+    let deadline = Instant::now() + Duration::from_millis(SETTINGS_LOOKBACK_MS);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let (msg, ok) = settings_outcome(status.code());
+                if ok {
+                    println!("{msg}, конфиг {}", path.display());
+                    return ExitCode::SUCCESS;
+                }
+                eprintln!("{msg}");
+                return ExitCode::FAILURE;
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    println!(
+                        "окно настройки поднято (pid {}), конфиг {}",
+                        child.id(),
+                        path.display()
+                    );
+                    return ExitCode::SUCCESS;
+                }
+            }
+            Err(err) => {
+                eprintln!("switch: состояние окна не проверить: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Окно настройки отвечает этим кодом, когда отказывается быть вторым экземпляром. Совпадает с
+/// `SETTINGS_ALREADY_OPEN` в `crates/ui/src/main.rs`: там этот код ставят, здесь читают.
+const SETTINGS_ALREADY_OPEN: i32 = 3;
+/// Сколько секунд ждём ребёнка: отказ приходит через миллисекунду после старта, а стартует он
+/// дольше, поэтому «жив по прошествии» значит «окно открылось».
+const SETTINGS_LOOKBACK_MS: u64 = 1_500;
+
+/// Что ответить по коду завершения окна: текст и считать ли это успехом.
+fn settings_outcome(code: Option<i32>) -> (String, bool) {
+    match code {
+        Some(SETTINGS_ALREADY_OPEN) => (
+            "окно настройки уже открыто — новое не поднимали".to_string(),
+            true,
+        ),
+        other => (
+            format!(
+                "switch: окно настройки вышло сразу (код {other:?}) — детали в switch-ui.log рядом с config.json"
+            ),
+            false,
+        ),
     }
 }
 
@@ -2267,7 +2315,9 @@ f1-f24, num0-num9, space, enter, numenter, tab, esc, стрелки и проч�
 
 #[cfg(test)]
 mod tests {
-    use super::{Options, RuleKind, parse_args};
+    use super::{
+        Options, RuleKind, SETTINGS_ALREADY_OPEN, parse_args, settings_outcome,
+    };
 
     fn flags(args: &[&str]) -> Options {
         // разобрать аргументы, упасть с объяснением при ошибке
@@ -2348,6 +2398,17 @@ mod tests {
                 .unwrap_or_else(|| panic!("{args:?} должны отклоняться"));
             assert!(err.contains("--init"), "сообщение про {args:?}: {err}");
         }
+    }
+
+    #[test]
+    fn settings_reports_second_instance_as_success_and_crash_as_failure() {
+        // Отказ «окно уже открыто» — это желаемый итог: окно человеку видно. Всё остальное, что
+        // закончилось раньше окна, успехом быть не может: молчать про него нельзя.
+        assert!(settings_outcome(Some(SETTINGS_ALREADY_OPEN)).1);
+        assert!(!settings_outcome(Some(0)).1);
+        assert!(!settings_outcome(Some(1)).1);
+        assert!(!settings_outcome(None).1, "смерть от сигнала — тоже не поднятое окно");
+        assert!(settings_outcome(Some(SETTINGS_ALREADY_OPEN)).0.contains("уже открыто"));
     }
 
     #[test]
