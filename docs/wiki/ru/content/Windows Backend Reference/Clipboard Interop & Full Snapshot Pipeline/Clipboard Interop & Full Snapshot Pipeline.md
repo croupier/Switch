@@ -583,7 +583,7 @@ graph LR
 
 **Источники раздела**
 - [clipboard.rs (render_pending):457-498](file://crates/win/src/clipboard.rs#L457-L498)
-- [clipboard.rs (pending):633-666](file://crates/win/src/clipboard.rs#L620-L660)
+- [clipboard.rs (pending):620-660](file://crates/win/src/clipboard.rs#L620-L660)
 
 ### Взаимная блокировка из-за отсутствующей пары к `CloseClipboard`
 

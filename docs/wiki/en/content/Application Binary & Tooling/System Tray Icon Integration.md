@@ -31,7 +31,7 @@ The tray implements a dual-UX model driven entirely by which mouse button is pre
 | Action | Mouse Input | Behavior |
 | --- | --- | --- |
 | Toggle pause/resume | Left click (button up) | Flips the engine's `enabled` flag; the icon redraws and tooltip changes; a balloon confirms the result |
-| Open context menu | Right click | Shows entries for assigning a single hotkey, assigning a double hotkey, and quit |
+| Open context menu | Right click | Shows entries for assigning a single hotkey, assigning a double hotkey, the three layout checkboxes, and quit — which asks "Да/Нет" before it stops anything |
 
 Both behaviors are gated behind `#[cfg(windows)]`, because macOS and Linux use completely different tray libraries and no equivalent integration point exists there. The relevant dependency is declared under a conditional block in `crates/app/Cargo.toml`: `tray-icon = "0"`, plus the `windows` crate used for `PostThreadMessageW` / `PostQuitMessage` and for `Shell_NotifyIconW(NIM_MODIFY, NIF_INFO)`.
 
@@ -42,7 +42,7 @@ Every visible outcome of tray interaction — successful toggle, a failed settin
 A companion asset pipeline lives in `tools/make-tray-icons.py`. It draws two 32×32 states (green arrow "encoding works", yellow slash-over arrow "paused") using Pillow at 4× supersampling then downscaling with LANCZOS, writes exactly `32*32*4` bytes RGBA to `crates/app/assets/tray-on.rgba` and `crates/app/assets/tray-off.rgba` (consumed by `include_bytes!`), and emits `.sandbox/tray-*.png` previews.
 
 **Section sources**
-- [tray.rs:1-80](file://crates/app/src/tray.rs#L1-L80)
+- [tray.rs:1-86](file://crates/app/src/tray.rs#L1-L86)
 - [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
 - [Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 
@@ -89,13 +89,13 @@ graph TB
 ```
 
 **Diagram sources**
-- [tray.rs:1-60](file://crates/app/src/tray.rs#L1-L60)
+- [tray.rs:1-63](file://crates/app/src/tray.rs#L1-L63)
 - [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
 - [engine.rs:1-60](file://crates/core/src/engine.rs#L1-L60)
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 **Section sources**
-- [tray.rs:1-60](file://crates/app/src/tray.rs#L1-L60)
+- [tray.rs:1-63](file://crates/app/src/tray.rs#L1-L63)
 - [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
 - [Cargo.toml:1-25](file://Cargo.toml#L1-L25)
 
@@ -111,7 +111,7 @@ graph TB
 Errors during spawn are intentionally dropped — an absent tray icon should never prevent key interception.
 
 **Section sources**
-- [tray.rs:315-320](file://crates/app/src/tray.rs#L315-L320)
+- [tray.rs:416-421](file://crates/app/src/tray.rs#L416-L421)
 - [main.rs:735-740](file://crates/app/src/main.rs#L735-L740)
 
 ### Message-Only Window Pump
@@ -123,15 +123,15 @@ The `run()` function constructs the `Menu`, appends the item IDs `SET_HOTKEY` an
 - Swallows double-left to suppress the immediate `Up` event that follows a Win32 double-click.
 - On left-button `Up`, calls `toggle(&journal, &engine, &suppress)`.
 
-`MenuEvent::set_event_handler` handles `QUIT` (posts `WM_QUIT` to the same thread), `SET_HOTKEY` and `SET_DOUBLE_HOTKEY` (delegate to `open_settings(tab, …)`, which starts `switch-ui.exe` with `--tab hotkey` / `--tab double-hotkey` and the listener's own `--config` path), and the three check-item IDs, each of which calls `toggle_flag(&journal, &config, Flag::…)`.
+`MenuEvent::set_event_handler` handles `QUIT` (asks "Да/Нет" through `confirm_exit` and posts `WM_QUIT` to the same thread only after "Да"), `SET_HOTKEY` and `SET_DOUBLE_HOTKEY` (delegate to `open_settings(tab, …)`, which starts `switch-ui.exe` with `--tab hotkey` / `--tab double-hotkey` and the listener's own `--config` path), and the three check-item IDs, each of which calls `toggle_flag(&journal, &config, Flag::…)`.
 
 `toggle_flag` reads `config.json`, writes the new boolean, and then signals the running listener to reload; the checkbox state in the menu is re-derived from the file (`Flag::read`), not from what muda reports, because a check mark can be stale if the listener restarted with a different config.
 
 After storing the `TrayIcon` into the `TRAY` `thread_local` slot and registering `THREAD_ID`, the loop dispatches messages until `GetMessageW` returns ≤ 0 (i.e., `WM_QUIT`). This is required because the `tray-icon` crate owns a window procedure, and Windows routes notifications to `GetMessageW` of the thread that created the icon.
 
 **Section sources**
-- [tray.rs:479-649](file://crates/app/src/tray.rs#L479-L649)
-- [tray.rs:552-628](file://crates/app/src/tray.rs#L552-L628)
+- [tray.rs:660-836](file://crates/app/src/tray.rs#L660-L836)
+- [tray.rs:733-815](file://crates/app/src/tray.rs#L733-L815)
 
 ### `quit()` / Shutdown Entry Points
 
@@ -145,9 +145,23 @@ After storing the `TrayIcon` into the `TRAY` `thread_local` slot and registering
 The IPC handler in `main.rs` also invokes `switch_win::stop_listen()` from within the `Reload` branch, letting the hook thread's `listen` loop return so `run()` releases the instance mutex.
 
 **Section sources**
-- [tray.rs:326-337](file://crates/app/src/tray.rs#L326-L337)
+- [tray.rs:427-438](file://crates/app/src/tray.rs#L427-L438)
 - [main.rs:264-332](file://crates/app/src/main.rs#L264-L332)
 - [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
+
+### Exit Confirmation ("Да/Нет")
+
+Because the shipped build starts without any window, the menu item "Выход" is the only way a person stops the listener — an accidental click must not kill it. `QUIT` therefore goes through `confirm_exit(&journal, &quit)`, which shows a system modal question with `MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND` and only posts `WM_QUIT` when the answer is "Да".
+
+The dialog is raised on its own thread (`thread::Builder::new().name("switch-tray-confirm")` around `confirm_dialog()`), never inside the menu handler. The handler runs from the tray window procedure, and a modal message box would hold that thread's queue for as long as the person reads the question — exactly the defect that earlier made clicks pile up in the event channel (see "Message-Only Window Pump"). The worker reports its decision through the shared `quit` atomic, and the tray loop exits on the next `GetMessageW`. `MB_TOPMOST | MB_SETFOREGROUND` are not decoration: the process owns no window, so without them the question sinks under the folded app and the menu click looks like silence.
+
+`static CONFIRM: AtomicBool` guarantees a single question: `confirm_exit` opens with `CONFIRM.swap(true, …)`, and if the flag was already set it journals "tray: вопрос о выходе уже задан — повторный клик пропущен" and returns. Two modal dialogs for one intention would mean the answer to whichever one the person notices decides the process. If spawning the dialog thread fails, the flag is cleared and the process quits directly — a person who pressed "Выход" without getting a second chance should not be left with a listener that ignores the menu.
+
+Every branch is journalled with the reason: "tray: выход подтверждён («Да» в запросе)", "tray: выход отменён человеком («Нет» в запросе)", "tray error: выход по меню невозможен — нить трея уже завершилась" (the thread id is read before spawning, because the loop zeroes it on exit and there would be nowhere to post).
+
+**Section sources**
+- [tray.rs:440-491](file://crates/app/src/tray.rs#L440-L491)
+- [tray.rs:493-513](file://crates/app/src/tray.rs#L493-L513)
 
 ### Engine Integration via `Arc<Mutex<Engine>>`
 
@@ -156,12 +170,12 @@ The tray holds an `Arc<Mutex<Engine>>` clone passed from `main.rs`. In `toggle()
 1. Checks and clears the `suppress` atomic flag (double-click guard) and takes a `TRAY` slot handle.
 2. Acquires the engine lock, reads `is_enabled()`, and calls `set_enabled(!enabled)`.
 3. Builds the new icon via `icon(!enabled)` and calls `tray.set_icon(Some(picture))`.
-4. Refreshes the tooltip via `tray.set_tooltip(Some(tooltip(enabled)))`.
+4. Refreshes the tooltip via `tray.set_tooltip(Some(tooltip(enabled)))` — the state text plus the ` · билд {BUILD}` suffix while badges are enabled.
 
 Because `Engine::set_enabled(on)` zeroes the internal state when turned off (so keys held during the pause don't resurface), the flip happens atomically with respect to the hook thread — even though `backend.listen(handler)` is blocking, the mutex serializes access from both threads. When the engine mutex is poisoned, `toggle()` logs a descriptive error and fires a warning balloon instead of silently ignoring the click.
 
 **Section sources**
-- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
+- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
 - [engine.rs:228-249](file://crates/core/src/engine.rs#L228-L249)
 
 ### Context Menu Entries
@@ -174,7 +188,8 @@ Because `Engine::set_enabled(on)` zeroes the internal state when turned off (so 
 | `SET_DOUBLE_HOTKEY` | "Назначить двойной хоткей" | Same, with `--tab double-hotkey` |
 | `caps_switches_layout` | "Менять раскладку по Caps" | Check item; toggling rewrites the config field and signals reload, then a balloon states the new behaviour |
 | `recode_switches_layout` | "Менять раскладку при перекодировке" | Check item; when off, recoding substitutes clipboard characters only, without emulating the system layout switcher |
-| `smart_replace` | "Умная замена" | Check item; when on, the pipeline expands the selection word by word and rewrites only Latin runs next to Cyrillic (see "Smart replacement" below) |
+| `smart_replace` | "Умная замена" | Check item; when on, a match with nothing selected expands the word by word and rewrites only Latin runs next to Cyrillic. A selection the person made by hand is recoded as a whole either way (see "Smart replacement" below) |
+| `QUIT` | "Выход" | Asks "Да/Нет" through `confirm_exit`; only "Да" sets the `quit` flag and posts `WM_QUIT` so `GetMessageW` returns |
 | `QUIT` | "Выход" | Sets a `quit` flag and posts `WM_QUIT` so `GetMessageW` returns |
 
 The record spawner is deduplicated: it keeps a `static RECORD: Mutex<Option<Child>>`. While the previous settings window is alive, a repeated click does not start a second one and does not warn — `open_settings` grants the window the right to come to the foreground (`allow_foreground(child.id())`) and raises it by its title (`raise_by_title(SETTINGS_TITLE)`), logging "tray: окно настройки уже открыто (вкладка {tab}, pid {pid}) — поднимаю его: …". A request from a person looking at the tray is answered by focus, not by a balloon. Once `try_wait()` reports the child exited, the slot is cleared and the next click starts a fresh window. If `try_wait()` itself fails, the slot is cleared too and the failure is journalled, because an unknowable child state must not block the menu forever.
@@ -182,9 +197,9 @@ The record spawner is deduplicated: it keeps a `static RECORD: Mutex<Option<Chil
 `settings_exe(journal)` looks for `switch-ui.exe` in the directory of the running `switch.exe` and nowhere else; when the file is missing the item logs "tray error: окно настройки не найдено: …", shows a balloon telling the person to build it with `cargo build --release -p switch-ui` and place it beside the listener, and returns without spawning anything — the listener and its checkboxes keep working without the settings window.
 
 **Section sources**
-- [tray.rs:166-190](file://crates/app/src/tray.rs#L166-L190)
-- [tray.rs:552-628](file://crates/app/src/tray.rs#L552-L628)
-- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
+- [tray.rs:172-196](file://crates/app/src/tray.rs#L172-L196)
+- [tray.rs:733-815](file://crates/app/src/tray.rs#L733-L815)
+- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
 
 ## Architecture Overview
 
@@ -236,7 +251,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [tray.rs:479-649](file://crates/app/src/tray.rs#L479-L649)
+- [tray.rs:660-836](file://crates/app/src/tray.rs#L660-L836)
 - [main.rs:365-473](file://crates/app/src/main.rs#L365-L473)
 - [engine.rs:228-249](file://crates/core/src/engine.rs#L228-L249)
 
@@ -265,7 +280,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [tray.rs:479-649](file://crates/app/src/tray.rs#L479-L649)
+- [tray.rs:660-836](file://crates/app/src/tray.rs#L660-L836)
 
 ### Component: `toggle()` — State Flip, Redraw, and Balloon Confirmation
 
@@ -294,7 +309,24 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
+- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
+
+### Component: Build Badge and Build Number in the Tooltip
+
+A live check needs to answer "which build is in the tray right now" before anyone opens a log. `crates/app/build.rs` puts the commit ordinal into the binary with `cargo:rustc-env=QEX_BUILD`, and `BUILD` reads it back. `0` means "no badge": that is a release build (`QEX_BADGE=0 cargo build --release`) or a build without `.git`; a `+` suffix marks uncommitted changes in the working tree and is not drawn — the number alone distinguishes builds.
+
+`draw_build()` paints over the raw 32×32 RGBA buffer before `Icon::from_rgba` sees it: two digits (`n % 100`, because a three-digit commit number does not fit) in a 3×5 bitmap font scaled by `BADGE_SCALE = 4`, giving a 28×22 plate in the source image. Windows renders the tray icon at 16 pixels, so roughly 14×11 remains on screen. Scale 2 (a 15×12 plate) left 7×6 and was unreadable in a folded tray, so the plate deliberately covers the arrow of the pause icon: a temporary build marker ranks above icon aesthetics.
+
+The tooltip complements the badge: `tooltip(on)` appends ` · билд {BUILD}` to the state text, because hovering works even when the tray is folded. Both disappear together with `QEX_BADGE=0` — the release icon shows only its state, and the tooltip only the action.
+
+Tests pin the behaviour: `build_zero_leaves_the_icon_alone` requires the buffer to stay byte-identical to the asset, `dirty_marker_does_not_change_the_picture` that `214+` draws like `214`, and `badge_sits_in_the_bottom_right_corner` fixes the plate size and its corner.
+
+**Section sources**
+- [tray.rs:61-63](file://crates/app/src/tray.rs#L61-L63)
+- [tray.rs:206-232](file://crates/app/src/tray.rs#L206-L232)
+- [tray.rs:317-328](file://crates/app/src/tray.rs#L317-L328)
+- [tray.rs:332-393](file://crates/app/src/tray.rs#L332-L393)
+- [build.rs:6-42](file://crates/app/build.rs#L6-L42)
 
 ### Component: Asset Pipeline — `tools/make-tray-icons.py`
 
@@ -380,7 +412,7 @@ Key ordering guarantees from the source comments:
 
 **Section sources**
 - [main.rs:264-332](file://crates/app/src/main.rs#L264-L332)
-- [tray.rs:326-337](file://crates/app/src/tray.rs#L326-L337)
+- [tray.rs:427-438](file://crates/app/src/tray.rs#L427-L438)
 
 ## Balloon Confirmation UX
 
@@ -428,21 +460,28 @@ Every visible tray-side decision that can surprise the user now emits a balloon 
 On modern Windows the tray icon often lives in the overflow collection, so visual updates may be hidden. The distinction between `NIIF_INFO` and `NIIF_WARNING` is intentional: warnings stand out against info bubbles so a failed action is distinguishable from a status update even without reading the balloon text.
 
 **Section sources**
-- [tray.rs:216-307](file://crates/app/src/tray.rs#L216-L307)
-- [tray.rs:552-628](file://crates/app/src/tray.rs#L552-L628)
-- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
+- [tray.rs:234-325](file://crates/app/src/tray.rs#L234-L325)
+- [tray.rs:733-815](file://crates/app/src/tray.rs#L733-L815)
+- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
 
 ### Smart replacement and what a checkbox changes
 
-`smart_replace` is a plain boolean in `config.json`, and the tray only flips it; the behaviour lives in the recode pipeline. With the checkbox on, a hotkey match with nothing selected no longer recodes exactly one word: the pipeline taps the right-hand `RCtrl+RShift+Left` chord (`TapKeys::word`) and re-reads the clipboard after each simulated `Ctrl+C`, stopping when the copied text contains whitespace, when the selection stops growing, after `MAX_EXPAND` (10) taps, or when a newline appears in the copy — the last case yields `Outcome::CrossedLine` and pastes nothing. The Latin-only parts of the grown text are then rewritten by `recode_smart`, so "моя k.,jdm" becomes "моя любовь" while an already-correct Cyrillic word is left alone. With the checkbox off, the pipeline performs the single-pass behaviour: the user's selection if there is one, otherwise exactly one last word, and `recode` over the whole string.
+`smart_replace` is a plain boolean in `config.json`, and the tray only flips it; the behaviour lives in the recode pipeline (`recode_selection`). The checkbox changes one thing: what happens when NOTHING is selected.
+
+With the checkbox on, a hotkey match with nothing selected no longer recodes exactly one word: the pipeline taps the right-hand `RCtrl+RShift+Left` chord (`TapKeys::word`) and re-reads the clipboard after each simulated `Ctrl+C`, stopping when the copied text contains whitespace, when the selection stops growing, after `MAX_EXPAND` (10) taps, or when a newline appears in the copy — the last case yields `Outcome::CrossedLine` and pastes nothing. The grown text is rewritten by `recode_smart`, so "моя k.,jdm" becomes "моя любовь" while an already-correct Cyrillic word is left alone. If the expansion crossed a word boundary, only the LAST word is rewritten and everything to its left is returned byte for byte — the person typed that word earlier and decides themselves whether to fix it.
+
+A selection the person made by hand stays outside the checkbox: `recode` over the whole fragment in one pass, with no `word` taps, exactly as with the checkbox off. Highlighting a fragment means "swap the layout of everything I selected", not "choose which word looks correct". On a mixed "ффф aaa" the word-by-word rewrite spares the Cyrillic word and moves the Latin run to the same side, producing "ффф ффф"; the plain swap produces the expected "aaa ффф".
+
+With the checkbox off, the pipeline performs the single-pass behaviour in all cases: the user's selection if there is one, otherwise exactly one last word, and `recode` over the whole string.
 
 The three check items share one code path (`Flag`, `ALL`, `field()`, `title()`, `read()`, `done_text()`), so adding a fourth checkbox means adding an enum variant and four match arms; the menu builds `items: [CheckMenuItem; 3]` from `ALL` and the event handler compares `event.id` against the field-name constants.
 
 **Section sources**
-- [tray.rs:97-190](file://crates/app/src/tray.rs#L97-L190)
-- [tray.rs:597-648](file://crates/app/src/tray.rs#L597-L648)
-- [tray.rs:664-745](file://crates/app/src/tray.rs#L664-L745)
-- [clipboard.rs:207-330](file://crates/core/src/clipboard.rs#L207-L330)
+- [tray.rs:103-196](file://crates/app/src/tray.rs#L103-L196)
+- [tray.rs:778-835](file://crates/app/src/tray.rs#L778-L835)
+- [tray.rs:851-932](file://crates/app/src/tray.rs#L851-L932)
+- [clipboard.rs:207-380](file://crates/core/src/clipboard.rs#L207-L380)
+- [recode.rs:127-186](file://crates/core/src/recode.rs#L127-L186)
 
 ## Dependency Analysis
 
@@ -470,7 +509,7 @@ graph LR
 
 **Diagram sources**
 - [Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
-- [tray.rs:60-70](file://crates/app/src/tray.rs#L60-L70)
+- [tray.rs:65-75](file://crates/app/src/tray.rs#L65-L75)
 - [make-tray-icons.py:1-20](file://tools/make-tray-icons.py#L1-L20)
 
 The root `Cargo.toml` declares the `windows` crate with the `Win32_UI_Shell` feature explicitly, because the tray's balloon path needs `Shell_NotifyIconW`, `NOTIFYICONDATAW`, `NIM_MODIFY`, `NIF_INFO`, `NIIF_INFO`, and `NIIF_WARNING` from that API surface — features that were unnecessary before the balloon layer was added.
@@ -478,7 +517,7 @@ The root `Cargo.toml` declares the `windows` crate with the `Win32_UI_Shell` fea
 **Section sources**
 - [Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 - [Cargo.toml:1-78](file://Cargo.toml#L1-L78)
-- [tray.rs:60-70](file://crates/app/src/tray.rs#L60-L70)
+- [tray.rs:65-75](file://crates/app/src/tray.rs#L65-L75)
 
 ## Performance Considerations
 
@@ -491,10 +530,10 @@ The root `Cargo.toml` declares the `windows` crate with the `Win32_UI_Shell` fea
 - **Short-circuit on destroyed icon.** `balloon()` checks `TRAY_HWND` before allocating `NOTIFYICONDATAW`; a zero handle bails out before any Win32 call.
 
 **Section sources**
-- [tray.rs:1-40](file://crates/app/src/tray.rs#L1-L40)
-- [tray.rs:216-307](file://crates/app/src/tray.rs#L216-L307)
-- [tray.rs:166-190](file://crates/app/src/tray.rs#L166-L190)
-- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
+- [tray.rs:1-51](file://crates/app/src/tray.rs#L1-L51)
+- [tray.rs:234-325](file://crates/app/src/tray.rs#L234-L325)
+- [tray.rs:172-196](file://crates/app/src/tray.rs#L172-L196)
+- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
 
 ## Troubleshooting Guide
 
@@ -522,10 +561,10 @@ The root `Cargo.toml` declares the `windows` crate with the `Win32_UI_Shell` fea
 | Balloon says "Окно настройки не открыто: ..." | `switch-ui.exe` is missing next to `switch.exe`, or `spawn()` failed | Build it with `cargo build --release -p switch-ui` and place it beside the listener; the raw OS error is in the journal line right before the balloon. `--set-hotkey` in a console still works without the window |
 
 **Section sources**
-- [tray.rs:352-431](file://crates/app/src/tray.rs#L352-L431)
-- [tray.rs:479-649](file://crates/app/src/tray.rs#L479-L649)
-- [tray.rs:552-628](file://crates/app/src/tray.rs#L552-L628)
-- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
+- [tray.rs:533-612](file://crates/app/src/tray.rs#L533-L612)
+- [tray.rs:660-836](file://crates/app/src/tray.rs#L660-L836)
+- [tray.rs:733-815](file://crates/app/src/tray.rs#L733-L815)
+- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
 - [make-tray-icons.py:1-35](file://tools/make-tray-icons.py#L1-L35)
 
 ## Conclusion

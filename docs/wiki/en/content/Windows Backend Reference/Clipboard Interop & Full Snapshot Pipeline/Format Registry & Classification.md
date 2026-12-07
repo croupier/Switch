@@ -52,10 +52,10 @@ graph TB
 ```
 
 **Diagram sources**
-- [clipboard.rs:46-1047](file://crates/win/src/clipboard.rs#L1-L200)
+- [clipboard.rs:1-200](file://crates/win/src/clipboard.rs#L1-L200)
 
 **Section sources**
-- [clipboard.rs:46-1047](file://crates/win/src/clipboard.rs#L1-L200)
+- [clipboard.rs:1-200](file://crates/win/src/clipboard.rs#L1-L200)
 
 ## Core Components
 
@@ -166,7 +166,7 @@ flowchart TD
 
 **Section sources**
 - [clipboard.rs (is_text_format):69-73](file://crates/win/src/clipboard.rs#L69-L73)
-- [clipboard.rs (CONTENT_NAMES):90-127](file://crates/win/src/clipboard.rs#L90-L131)
+- [clipboard.rs (CONTENT_NAMES):90-131](file://crates/win/src/clipboard.rs#L90-L131)
 - [clipboard.rs:134-171](file://crates/win/src/clipboard.rs#L134-L171)
 
 ### Device-Open References
@@ -216,7 +216,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [clipboard.rs (peek):566-593](file://crates/win/src/clipboard.rs#L578-L664)
+- [clipboard.rs (peek):566-593](file://crates/win/src/clipboard.rs#L566-L593)
 
 ## Detailed Component Analysis
 
@@ -234,21 +234,21 @@ The distinction is what decides whether the pipeline may continue. Text formats 
 **Section sources**
 - [clipboard.rs:69-73](file://crates/win/src/clipboard.rs#L69-L73)
 - [clipboard.rs:90-115](file://crates/win/src/clipboard.rs#L90-L115)
-- [clipboard.rs:193-200](file://crates/win/src/clipboard.rs#L193-L199)
+- [clipboard.rs:193-199](file://crates/win/src/clipboard.rs#L193-L199)
 
 ### Why `CONTENT_NAMES` Cannot Be Matched by Id
 
 `HTML Format`, `Rich Text Format`, and `XML Spreadsheet` are registered by applications at runtime using a dynamically assigned numeric identifier. There is no stable `WinUser.h` value for them, so an id-only check would miss real content. Matching the decoded Unicode name returned by `GetClipboardFormatNameW` is the only reliable way to recognize them, which is why `is_content_format` takes both parameters and short-circuits on the name table.
 
 **Section sources**
-- [clipboard.rs:90-102](file://crates/win/src/clipboard.rs#L90-L101)
+- [clipboard.rs:90-101](file://crates/win/src/clipboard.rs#L90-L101)
 
 ### `OBJECT_HANDLE_NAMES` and the Heap-Corruption Observation
 
 `OBJECT_HANDLE_NAMES` groups handles that are **not** `HGLOBAL` blocks: COM `IDataObject` references and OLE private-data blobs. Applying `GlobalLock` to a bitmap handle or `HENHMETAFILE` corrupts the process heap. Measurements recorded 2026-12-05 show a `.NET`-originated screenshot (types `DataObject`, `System.Drawing.Bitmap`, `CF_BITMAP`, `Ole Private Data`) producing an `Application Error` with exception `0xc0000374` (`STATUS_HEAP_CORRUPTION`) in `ntdll.dll` precisely at the buffer-snapshot step. Additionally, trying to write such handles back fails immediately at `SetClipboardData(id, 7)` with `STATUS_HEAP_CORRUPTION`. The classifier therefore exists to skip these entirely rather than crash the switch pipeline.
 
 **Section sources**
-- [clipboard.rs (OBJECT_HANDLE_NAMES):106-115](file://crates/win/src/clipboard.rs#L103-L115)
+- [clipboard.rs (OBJECT_HANDLE_NAMES):103-115](file://crates/win/src/clipboard.rs#L103-L115)
 
 ### `LINE_COPY_MARKERS`: Notepad++ Line Copy Semantics
 
@@ -276,10 +276,10 @@ stateDiagram-v2
 ```
 
 **Diagram sources**
-- [clipboard.rs (LINE_COPY_MARKERS):188-200](file://crates/win/src/clipboard.rs#L173-L199)
+- [clipboard.rs (LINE_COPY_MARKERS):173-199](file://crates/win/src/clipboard.rs#L173-L199)
 
 **Section sources**
-- [clipboard.rs (LINE_COPY_MARKERS):188-200](file://crates/win/src/clipboard.rs#L173-L199)
+- [clipboard.rs (LINE_COPY_MARKERS):173-199](file://crates/win/src/clipboard.rs#L173-L199)
 
 ### Concrete Code Examples Against Representative Inputs
 
@@ -316,9 +316,9 @@ For `buffer_kind`, representative lists are validated in the tests:
 | Mix of text + image | `1 \| 2 = 3` | `BufferKind::Mixed` |
 
 **Section sources**
-- [clipboard.rs:809-860](file://crates/win/src/clipboard.rs#L811-L860)
-- [clipboard.rs:904-942](file://crates/win/src/clipboard.rs#L884-L900)
-- [clipboard.rs:945-956](file://crates/win/src/clipboard.rs#L947-L955)
+- [clipboard.rs:811-860](file://crates/win/src/clipboard.rs#L811-L860)
+- [clipboard.rs:884-900](file://crates/win/src/clipboard.rs#L884-L900)
+- [clipboard.rs:947-955](file://crates/win/src/clipboard.rs#L947-L955)
 
 ### Complete Format Grouping Table
 
@@ -343,9 +343,9 @@ For `buffer_kind`, representative lists are validated in the tests:
 | Object handle (dynamic) | varies | `DataObject` / `Ole Private Data` | `is_object_handle` ✓ |
 
 **Section sources**
-- [clipboard.rs:46-127](file://crates/win/src/clipboard.rs#L28-L131)
+- [clipboard.rs:28-131](file://crates/win/src/clipboard.rs#L28-L131)
 - [clipboard.rs:69-115](file://crates/win/src/clipboard.rs#L69-L115)
-- [clipboard.rs:134-200](file://crates/win/src/clipboard.rs#L134-L199)
+- [clipboard.rs:134-199](file://crates/win/src/clipboard.rs#L134-L199)
 
 ## Dependency Analysis
 
@@ -364,10 +364,10 @@ graph LR
 ```
 
 **Diagram sources**
-- [clipboard.rs:24-43](file://crates/win/src/clipboard.rs#L1-L27)
+- [clipboard.rs:1-27](file://crates/win/src/clipboard.rs#L1-L27)
 
 **Section sources**
-- [clipboard.rs:24-43](file://crates/win/src/clipboard.rs#L1-L27)
+- [clipboard.rs:1-27](file://crates/win/src/clipboard.rs#L1-L27)
 
 ## Performance Considerations
 
@@ -390,8 +390,8 @@ Classification is intentionally cheap: `is_text_format`, `is_content_format`, `i
 4. Re-run with the in-file probes (`clip/probe.rs`, editor live logs) to capture the exact id that triggered the failure.
 
 **Section sources**
-- [clipboard.rs:106-115](file://crates/win/src/clipboard.rs#L103-L115)
-- [clipboard.rs:186-200](file://crates/win/src/clipboard.rs#L173-L199)
+- [clipboard.rs:103-115](file://crates/win/src/clipboard.rs#L103-L115)
+- [clipboard.rs:173-199](file://crates/win/src/clipboard.rs#L173-L199)
 
 ### Reading `MSDEVLineSelect` / `VisualStudioEditorOperationsLineCutCopyClipboardTag` Returns `ERROR_INVALID_HANDLE`
 
@@ -400,7 +400,7 @@ Classification is intentionally cheap: `is_text_format`, `is_content_format`, `i
 **Cause:** these are editor service tags, not payload-bearing formats. They signal "a line was copied without a selection" and are not backed by accessible memory. Attempting to read or write them is fatal; the correct approach is to treat their mere presence as an observation flag and skip them during restore.
 
 **Section sources**
-- [clipboard.rs (MSDEVLineSelect):188-200](file://crates/win/src/clipboard.rs#L173-L199)
+- [clipboard.rs (MSDEVLineSelect):173-199](file://crates/win/src/clipboard.rs#L173-L199)
 
 ## Conclusion
 
@@ -415,7 +415,7 @@ The format registry in `crates/win/src/clipboard.rs` is a compact, hard-coded sn
 - Calling into Win32 requires `unsafe` blocks around raw pointer and memory-block handling, and ownership rules must be respected: `SetClipboardData` transfers ownership of blocks to the system, `GetClipboardData` returns system-owned blocks that must only be read, and delayed-rendering formats require a round-trip through OLE `IDataObject::GetData`.
 
 **Section sources**
-- [clipboard.rs:1-22](file://crates/win/src/clipboard.rs#L1-L27)
+- [clipboard.rs:1-27](file://crates/win/src/clipboard.rs#L1-L27)
 
 ### Appendix B: API Surface Index
 
@@ -448,4 +448,4 @@ The format registry in `crates/win/src/clipboard.rs` is a compact, hard-coded sn
 | `is_line_copy_marker` | `fn` | `(name: &str) -> bool` | ~line 198 |
 
 **Section sources**
-- [clipboard.rs:46-200](file://crates/win/src/clipboard.rs#L28-L199)
+- [clipboard.rs:28-199](file://crates/win/src/clipboard.rs#L28-L199)

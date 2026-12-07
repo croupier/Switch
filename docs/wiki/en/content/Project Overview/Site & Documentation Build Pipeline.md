@@ -60,7 +60,7 @@ graph TB
 ```
 
 **Diagram sources**
-- [.github/workflows/pages.yml:1-66](file://.github/workflows/pages.yml#L1-L64)
+- [.github/workflows/pages.yml:1-64](file://.github/workflows/pages.yml#L1-L64)
 - [site/scripts/build.mjs:1-75](file://site/scripts/build.mjs#L1-L75)
 - [site/scripts/check.mjs:1-84](file://site/scripts/check.mjs#L1-L84)
 - [site/scripts/serve.mjs:1-48](file://site/scripts/serve.mjs#L1-L48)
@@ -143,7 +143,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [.github/workflows/pages.yml:1-66](file://.github/workflows/pages.yml#L1-L64)
+- [.github/workflows/pages.yml:1-64](file://.github/workflows/pages.yml#L1-L64)
 - [site/scripts/build.mjs:20-75](file://site/scripts/build.mjs#L20-L75)
 - [site/scripts/check.mjs:24-84](file://site/scripts/check.mjs#L24-L84)
 
@@ -209,10 +209,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [.github/workflows/pages.yml:1-66](file://.github/workflows/pages.yml#L1-L64)
+- [.github/workflows/pages.yml:1-64](file://.github/workflows/pages.yml#L1-L64)
 
 **Section sources**
-- [.github/workflows/pages.yml:1-66](file://.github/workflows/pages.yml#L1-L64)
+- [.github/workflows/pages.yml:1-64](file://.github/workflows/pages.yml#L1-L64)
 
 ### Scripts and Entrypoints
 
@@ -424,7 +424,7 @@ CI depends on two higher layers:
 
 **Section sources**
 - [site/package.json:1-19](file://site/package.json#L1-L19)
-- [.github/workflows/pages.yml:1-66](file://.github/workflows/pages.yml#L1-L64)
+- [.github/workflows/pages.yml:1-64](file://.github/workflows/pages.yml#L1-L64)
 
 ## Performance Considerations
 
@@ -504,7 +504,7 @@ Both build and check scripts locate binaries by resolving the package directory 
 This is expected. The `deploy` job carries an `if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/')` guard. Feature branches such as `feat/site-landing` satisfy neither predicate, so the job is skipped before reaching the `github-pages` environment constraint. Without the guard, the step would appear as a red-crossed failure instead of a silent skip. The `build` job still runs fully, so `site/dist` artifacts and logs are available for verification; the deployment branch restriction is what makes the early skip necessary.
 
 **Section sources**
-- [.github/workflows/pages.yml:36-66](file://.github/workflows/pages.yml#L36-L64)
+- [.github/workflows/pages.yml:36-64](file://.github/workflows/pages.yml#L36-L64)
 
 ### GitHub Pages build fails even though local checks pass
 

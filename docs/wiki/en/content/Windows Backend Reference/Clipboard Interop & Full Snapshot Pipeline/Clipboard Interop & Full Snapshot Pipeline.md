@@ -583,7 +583,7 @@ If delay rendering itself fails, the format is indistinguishable from a genuinel
 
 **Section sources**
 - [clipboard.rs (render_pending):457-498](file://crates/win/src/clipboard.rs#L457-L498)
-- [clipboard.rs (pending):633-666](file://crates/win/src/clipboard.rs#L620-L660)
+- [clipboard.rs (pending):620-660](file://crates/win/src/clipboard.rs#L620-L660)
 
 ### Deadlock from unpaired `CloseClipboard`
 

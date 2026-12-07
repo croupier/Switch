@@ -502,7 +502,7 @@ For beginners, the working mental model is simple: a keypress becomes a `KeyEven
 | Arbitrary action spawning | Implemented | `Action`, `ResolvedAction`, `describe`, and `run` |
 | Configuration via JSON | Implemented | `Config`, `locate`, `load`, relative path resolution |
 | Layout-invariant behavior | Implemented | Virtual-Key tables do not check active layout |
-| Smart replacement of mixed text | Implemented | `smart_replace` (default on) plus tray checkbox; `recode_smart` repairs only Latin runs next to Cyrillic, `recode_selection` expands the selection word by word (right `RCtrl+RShift+Left`, up to `MAX_EXPAND` = 10) and refuses to paste across a newline |
+| Smart replacement of mixed text | Implemented | `smart_replace` (default on) plus tray checkbox; it changes the no-selection case only — `recode_smart` repairs Latin runs next to Cyrillic and `recode_selection` expands word by word (right `RCtrl+RShift+Left`, up to `MAX_EXPAND` = 10) and refuses to paste across a newline. A selection made by hand is recoded as a whole |
 
 ### High-Level Event Path Diagram
 

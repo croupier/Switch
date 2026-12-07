@@ -295,7 +295,7 @@ sequenceDiagram
 **Источники раздела**
 - [Cargo.toml:1-20](file://Cargo.toml#L1-L20)
 - [crates/ui/tauri.conf.json:34-43](file://crates/ui/tauri.conf.json#L34-L43)
-- [crates/app/src/tray.rs:72-80](file://crates/app/src/tray.rs#L72-L80)
+- [crates/app/src/tray.rs:78-86](file://crates/app/src/tray.rs#L78-L86)
 
 ## Обзор архитектуры
 
@@ -413,7 +413,7 @@ stateDiagram-v2
 **Источники раздела**
 - [crates/ui/src/main.rs:57-128](file://crates/ui/src/main.rs#L57-L128)
 - [crates/ui/src/main.rs:450-534](file://crates/ui/src/main.rs#L450-L534)
-- [crates/app/src/tray.rs:72-80](file://crates/app/src/tray.rs#L72-L80)
+- [crates/app/src/tray.rs:78-86](file://crates/app/src/tray.rs#L78-L86)
 
 ### Поведение вне Windows
 
@@ -454,7 +454,7 @@ graph TB
 
 **Источники раздела**
 - [crates/ui/Cargo.toml:1-28](file://crates/ui/Cargo.toml#L1-L28)
-- [crates/app/src/tray.rs:72-80](file://crates/app/src/tray.rs#L72-L80)
+- [crates/app/src/tray.rs:78-86](file://crates/app/src/tray.rs#L78-L86)
 - [crates/ui/src/main.rs:57-128](file://crates/ui/src/main.rs#L57-L128)
 
 ## Вопросы производительности

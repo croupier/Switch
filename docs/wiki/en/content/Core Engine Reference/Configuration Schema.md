@@ -113,7 +113,7 @@ Because `program` is accepted as a plain string rather than a `PathBuf`, the res
 | `caps_switches_layout` | `bool` | `false` | Tray checkbox "Change layout with Caps": a short Caps Lock tap switches the keyboard layout, a long press keeps the normal Caps Lock behaviour. Off by default, because a person expects the key to do what is printed on it; it is turned on only deliberately. |
 | `caps_hold_ms` | `u64` | `400` (`DEFAULT_CAPS_HOLD_MS`) | Boundary between "tapped" and "held" for the rule above. Shorter than this is a layout switch, longer is an ordinary Caps Lock toggle. |
 | `recode_switches_layout` | `bool` | `true` | Tray checkbox "Change layout while recoding". When off, the recode pipeline changes only the characters in the clipboard instead of emulating the system layout switcher. On by default, matching Punto Switcher. |
-| `smart_replace` | `bool` | `true` | Tray checkbox "Smart replacement". When on, the recode pipeline (a) expands the selection word by word with the right-hand `RCtrl+RShift+Left` tap until a space or the start of the line appears, instead of taking a single word, and (b) rewrites only Latin runs that sit next to Cyrillic, so a correctly typed "моя" stays "моя" while "k.,jdm" becomes "любовь". When off the pipeline makes one pass over the selection or the last word, i.e. classic Punto Switcher behaviour. |
+| `smart_replace` | `bool` | `true` | Tray checkbox "Smart replacement". When on — and only when nothing is selected — the recode pipeline (a) expands word by word with the right-hand `RCtrl+RShift+Left` tap until a space or the start of the line appears, instead of taking a single word, and (b) rewrites only Latin runs that sit next to Cyrillic, so a correctly typed "моя" stays "моя" while "k.,jdm" becomes "любовь". A selection the person made by hand is recoded as a whole either way. When off the pipeline makes one pass over the selection or the last word, i.e. classic Punto Switcher behaviour. |
 
 Note that `hotkey` and `double_hotkey` are stored as *raw strings*; validation happens at deserialization time and again in `validate()`, which detects shared keys between the two rules.
 
@@ -336,7 +336,7 @@ sequenceDiagram
 - [config.rs:277-333](file://crates/core/src/config.rs#L277-L333)
 
 **Section sources**
-- [tray.rs:352-431](file://crates/app/src/tray.rs#L352-L431)
+- [tray.rs:533-612](file://crates/app/src/tray.rs#L533-L612)
 - [main.rs:236-240](file://crates/app/src/main.rs#L236-L240)
 - [main.rs:264-340](file://crates/app/src/main.rs#L264-L340)
 

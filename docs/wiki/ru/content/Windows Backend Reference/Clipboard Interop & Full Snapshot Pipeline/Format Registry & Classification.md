@@ -52,10 +52,10 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [clipboard.rs:46-1047](file://crates/win/src/clipboard.rs#L1-L200)
+- [clipboard.rs:1-200](file://crates/win/src/clipboard.rs#L1-L200)
 
 **Источники раздела**
-- [clipboard.rs:46-1047](file://crates/win/src/clipboard.rs#L1-L200)
+- [clipboard.rs:1-200](file://crates/win/src/clipboard.rs#L1-L200)
 
 ## Основные компоненты
 
@@ -166,7 +166,7 @@ flowchart TD
 
 **Источники раздела**
 - [clipboard.rs (is_text_format):69-73](file://crates/win/src/clipboard.rs#L69-L73)
-- [clipboard.rs (CONTENT_NAMES):90-127](file://crates/win/src/clipboard.rs#L90-L131)
+- [clipboard.rs (CONTENT_NAMES):90-131](file://crates/win/src/clipboard.rs#L90-L131)
 - [clipboard.rs:134-171](file://crates/win/src/clipboard.rs#L134-L171)
 
 ### Справочные константы открытия устройств
@@ -216,7 +216,7 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [clipboard.rs (peek):566-593](file://crates/win/src/clipboard.rs#L578-L664)
+- [clipboard.rs (peek):566-593](file://crates/win/src/clipboard.rs#L566-L593)
 
 ## Подробный анализ компонентов
 
@@ -234,21 +234,21 @@ sequenceDiagram
 **Источники раздела**
 - [clipboard.rs:69-73](file://crates/win/src/clipboard.rs#L69-L73)
 - [clipboard.rs:90-115](file://crates/win/src/clipboard.rs#L90-L115)
-- [clipboard.rs:193-200](file://crates/win/src/clipboard.rs#L193-L199)
+- [clipboard.rs:193-199](file://crates/win/src/clipboard.rs#L193-L199)
 
 ### Почему `CONTENT_NAMES` нельзя сопоставить по id
 
 `HTML Format`, `Rich Text Format` и `XML Spreadsheet` приложения регистрируют в рантайме под динамически назначенным числовым идентификатором. Стабильного значения из `WinUser.h` для них нет, поэтому проверка только по id промахнётся мимо реального содержимого. Единственный надёжный способ их опознать — сопоставление расшифрованного Unicode-имени, которое возвращает `GetClipboardFormatNameW`; поэтому `is_content_format` принимает оба параметра и коротко замыкается по таблице имён.
 
 **Источники раздела**
-- [clipboard.rs:90-102](file://crates/win/src/clipboard.rs#L90-L101)
+- [clipboard.rs:90-101](file://crates/win/src/clipboard.rs#L90-L101)
 
 ### `OBJECT_HANDLE_NAMES` и наблюдение о повреждении кучи
 
 `OBJECT_HANDLE_NAMES` группирует дескрипторы, которые **не** являются блоками `HGLOBAL`: ссылки COM `IDataObject` и приватные OLE-данные. `GlobalLock`, применённый к дескриптору растра или `HENHMETAFILE`, портит кучу процесса. Замеры 2026-12-05: снимок экрана родом из `.NET` (типы `DataObject`, `System.Drawing.Bitmap`, `CF_BITMAP`, `Ole Private Data`) дал `Application Error` с исключением `0xc0000374` (`STATUS_HEAP_CORRUPTION`) в `ntdll.dll` ровно на шаге снимка буфера. Дополнительно попытка записать такие дескрипторы обратно тотчас падает на `SetClipboardData(id, 7)` с `STATUS_HEAP_CORRUPTION`. Классификатор и существует, чтобы полностью их пропускать, а не ронять конвейер переключения.
 
 **Источники раздела**
-- [clipboard.rs (OBJECT_HANDLE_NAMES):106-115](file://crates/win/src/clipboard.rs#L103-L115)
+- [clipboard.rs (OBJECT_HANDLE_NAMES):103-115](file://crates/win/src/clipboard.rs#L103-L115)
 
 ### `LINE_COPY_MARKERS`: семантика копирования строки в Notepad++
 
@@ -276,10 +276,10 @@ stateDiagram-v2
 ```
 
 **Источники диаграммы**
-- [clipboard.rs (LINE_COPY_MARKERS):188-200](file://crates/win/src/clipboard.rs#L173-L199)
+- [clipboard.rs (LINE_COPY_MARKERS):173-199](file://crates/win/src/clipboard.rs#L173-L199)
 
 **Источники раздела**
-- [clipboard.rs (LINE_COPY_MARKERS):188-200](file://crates/win/src/clipboard.rs#L173-L199)
+- [clipboard.rs (LINE_COPY_MARKERS):173-199](file://crates/win/src/clipboard.rs#L173-L199)
 
 ### Конкретные примеры кода на типовых входах
 
@@ -316,9 +316,9 @@ stateDiagram-v2
 | Смесь текста и изображения | `1 \| 2 = 3` | `BufferKind::Mixed` |
 
 **Источники раздела**
-- [clipboard.rs:809-860](file://crates/win/src/clipboard.rs#L811-L860)
-- [clipboard.rs:904-942](file://crates/win/src/clipboard.rs#L884-L900)
-- [clipboard.rs:945-956](file://crates/win/src/clipboard.rs#L947-L955)
+- [clipboard.rs:811-860](file://crates/win/src/clipboard.rs#L811-L860)
+- [clipboard.rs:884-900](file://crates/win/src/clipboard.rs#L884-L900)
+- [clipboard.rs:947-955](file://crates/win/src/clipboard.rs#L947-L955)
 
 ### Полная таблица группировки форматов
 
@@ -343,9 +343,9 @@ stateDiagram-v2
 | Дескриптор объекта (динамический) | разный | `DataObject` / `Ole Private Data` | `is_object_handle` ✓ |
 
 **Источники раздела**
-- [clipboard.rs:46-127](file://crates/win/src/clipboard.rs#L28-L131)
+- [clipboard.rs:28-131](file://crates/win/src/clipboard.rs#L28-L131)
 - [clipboard.rs:69-115](file://crates/win/src/clipboard.rs#L69-L115)
-- [clipboard.rs:134-200](file://crates/win/src/clipboard.rs#L134-L199)
+- [clipboard.rs:134-199](file://crates/win/src/clipboard.rs#L134-L199)
 
 ## Анализ зависимостей
 
@@ -364,10 +364,10 @@ graph LR
 ```
 
 **Источники диаграммы**
-- [clipboard.rs:24-43](file://crates/win/src/clipboard.rs#L1-L27)
+- [clipboard.rs:1-27](file://crates/win/src/clipboard.rs#L1-L27)
 
 **Источники раздела**
-- [clipboard.rs:24-43](file://crates/win/src/clipboard.rs#L1-L27)
+- [clipboard.rs:1-27](file://crates/win/src/clipboard.rs#L1-L27)
 
 ## Соображения по производительности
 
@@ -390,8 +390,8 @@ graph LR
 4. Перезапустить с зондами из файла (`clip/probe.rs`, живые логи редактора), чтобы поймать точный id, вызвавший падение.
 
 **Источники раздела**
-- [clipboard.rs:106-115](file://crates/win/src/clipboard.rs#L103-L115)
-- [clipboard.rs:186-200](file://crates/win/src/clipboard.rs#L173-L199)
+- [clipboard.rs:103-115](file://crates/win/src/clipboard.rs#L103-L115)
+- [clipboard.rs:173-199](file://crates/win/src/clipboard.rs#L173-L199)
 
 ### Чтение `MSDEVLineSelect` / `VisualStudioEditorOperationsLineCutCopyClipboardTag` возвращает `ERROR_INVALID_HANDLE`
 
@@ -400,7 +400,7 @@ graph LR
 **Причина:** это служебные теги редактора, а не форматы с полезной нагрузкой. Они сообщают «строку скопировали без выделения» и не имеют доступной памяти за собой. Читать или писать их — фатально; правильно относиться к одному их присутствию как к наблюдательному флагу и пропускать при восстановлении.
 
 **Источники раздела**
-- [clipboard.rs (MSDEVLineSelect):188-200](file://crates/win/src/clipboard.rs#L173-L199)
+- [clipboard.rs (MSDEVLineSelect):173-199](file://crates/win/src/clipboard.rs#L173-L199)
 
 ## Заключение
 
@@ -415,7 +415,7 @@ graph LR
 - Вызовы Win32 требуют `unsafe`-блоков вокруг сырых указателей и блоков памяти, и правила владения надо соблюдать: `SetClipboardData` передаёт владение блоками системе, `GetClipboardData` возвращает блоки, принадлежащие системе, — их можно только читать, а форматам с отложенной отрисовкой нужен круг через OLE `IDataObject::GetData`.
 
 **Источники раздела**
-- [clipboard.rs:1-22](file://crates/win/src/clipboard.rs#L1-L27)
+- [clipboard.rs:1-27](file://crates/win/src/clipboard.rs#L1-L27)
 
 ### Приложение B: указатель поверхности API
 
@@ -448,4 +448,4 @@ graph LR
 | `is_line_copy_marker` | `fn` | `(name: &str) -> bool` | ~строка 198 |
 
 **Источники раздела**
-- [clipboard.rs:46-200](file://crates/win/src/clipboard.rs#L28-L199)
+- [clipboard.rs:28-199](file://crates/win/src/clipboard.rs#L28-L199)

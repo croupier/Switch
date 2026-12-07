@@ -154,20 +154,20 @@ This fallback exists because registered formats get dynamic ids that the OS does
 Why the owned `Vec<u8>` and zero mutation: the lock only grants transient read access; copying guarantees the data survives unlocking, and writing to the locked region would corrupt the system's movable-global accounting. `copy_block` never mutates the block and never frees it.
 
 **Section sources**
-- [clipboard.rs:340-370](file://crates/win/src/clipboard.rs#L340-L370)
+- [clipboard.rs:316-333](file://crates/win/src/clipboard.rs#L316-L333)
 
 ### Per-format dispatch: `copy_format(id, name)`
 `copy_format` short-circuits on object handles (bitmaps, metafiles, `DataObject`, `Ole Private Data`) where `GlobalLock` is meaningless and destructive. It then calls `GetClipboardData(id)`; a null result is propagated as `None`, which signals "delay-rendered or absent". For a valid handle, it forwards to `copy_block`.
 
 **Section sources**
-- [clipboard.rs:372-390](file://crates/win/src/clipboard.rs#L372-L390)
+- [clipboard.rs:335-347](file://crates/win/src/clipboard.rs#L335-L347)
 - [clipboard.rs:420-460](file://crates/win/src/clipboard.rs#L420-L460)
 
 ### Text-specific helpers: `utf16_text` and `read_text`
 `read_text()` requests `CF_UNICODETEXT` and, if bytes arrived, passes them to `utf16_text`, which interprets them as UTF-16 little-endian units (length = byte count / 2), trims trailing NULs, and returns `None` for empty strings.
 
 **Section sources**
-- [clipboard.rs:445-470](file://crates/win/src/clipboard.rs#L445-L470)
+- [clipboard.rs:380-398](file://crates/win/src/clipboard.rs#L380-L398)
 
 ### Two-phase split inside `snapshot()`
 Phase 1 — enumerate and classify, before any byte access:
@@ -249,7 +249,7 @@ flowchart LR
 ```
 
 **Diagram sources**
-- [clipboard.rs:340-370](file://crates/win/src/clipboard.rs#L340-L370)
+- [clipboard.rs:316-333](file://crates/win/src/clipboard.rs#L316-L333)
 - [clipboard.rs:395-445](file://crates/win/src/clipboard.rs#L395-L445)
 
 ### Decision table for format resolution during snapshot

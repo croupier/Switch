@@ -386,7 +386,7 @@ A title-marker bridge (`#QEXSW<token>#` stamped into the console title and match
 **Section sources**
 - [crates/win/src/window.rs:126-185](file://crates/win/src/window.rs#L126-L185)
 - [crates/win/src/console.rs:90-155](file://crates/win/src/console.rs#L90-L155)
-- [crates/app/src/tray.rs:352-376](file://crates/app/src/tray.rs#L352-L376)
+- [crates/app/src/tray.rs:533-612](file://crates/app/src/tray.rs#L533-L612)
 
 ## Dependency Analysis
 
