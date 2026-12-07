@@ -31,7 +31,7 @@
   "name": "qexSwitcher",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "Windows 10, Windows 11",
-  "softwareVersion": "0.2.0",
+  "softwareVersion": "0.3.0",
   "license": "https://opensource.org/licenses/MIT",
   "url": "https://switcher.qex.su/",
   "codeRepository": "https://github.com/croupier/Switch",
@@ -84,7 +84,7 @@
   <section class="hero-glow grid-pattern text-cream">
     <div class="site-container grid items-center gap-12 py-16 md:grid-cols-[1.05fr_0.95fr] md:py-24">
       <div>
-        <p class="state-chip mb-6">Windows · версия 0.2.0 · слушатель 1.1 МБ</p>
+        <p class="state-chip mb-6">Windows · версия 0.3.0 · слушатель 1.1 МБ</p>
         <h1 class="text-balance max-w-[34rem] font-display text-[2.05rem] leading-[1.12] font-bold sm:text-[2.5rem] md:text-[2.9rem]">
           Набрали <span class="text-mint">ghbdtn</span>? Хоткей — и там <span class="text-mint">привет</span>
         </h1>
@@ -157,7 +157,7 @@
             По сработавшему правилу идёт Ctrl+C, текст меняется по таблице клавиш, результат
             возвращается через Ctrl+V. Не было выделения — сначала выделяется последнее набранное слово
             правым аккордом. После вставки выделение не возвращается: следующий хоткей выделит
-            набранное слово заново тем же аккордом и вернёт исходную раскладку.
+            набранное слово заново тем же аккордом и вернёт исходную раскладку. Галочка «Умная замена» (<span class="font-mono">smart_replace</span>, по умолчанию включена) правит в наращенном выделении только латинские куски рядом с кириллицей, поэтому уже верное «моя» не превращается в «любя»; пробел на конце в перекодировку не входит и возвращается как стоял. То, что вы выделили сами, меняется целиком.
           </p>
         </article>
 
@@ -296,8 +296,8 @@
         <p class="card reveal p-6 text-sm leading-relaxed text-muted">
           <span class="font-semibold text-ink">Страховки.</span> Состояние движка считается протухшим,
           если между нажатиями прошло больше 3 секунд — после экранов UAC, сна или долгой паузы старые
-          «удерживаемые клавиши» не должны влиять на новое срабатывание. Второй экземпляр не запускается:
-          слушатель держит системный мьютекс <span class="font-mono">Local\QEX.Switch.listener</span>.
+          «удерживаемые клавиши» не должны влиять на новое срабатывание. Второй запуск вытесняет первый:
+          слушатель держит системный мьютекс <span class="font-mono">Local\QEX.Switch.listener</span>, и новый экземпляр просит старый штатно выйти — до 2 секунд, а иначе снимает его.
           Каждая проверка, срабатывание и ошибка — строкой в <span class="font-mono">switch.log</span>
           рядом с exe, с миллисекундами.
         </p>
@@ -378,7 +378,7 @@
 switch --set-hotkey                      записать одинарную комбинацию
 switch --set-double-hotkey               записать клавишу для двойного нажатия
 switch --signal reload|pause|resume      перечитать конфиг / замолчать / снова слушать
-switch --signal takeover                 задел: вытеснить экземпляр (пока только строка в журнал)
+switch --signal takeover                 вытеснить работающий экземпляр: вежливый выход до 2 с, иначе снятие
 switch --send "ctrl+shift" [--count 2]   отправить комбинацию (проверка)
 switch --selftest "rctrl" --count 2      слушать и отправить самому себе
 switch --consume                         слушать и прятать срабатывание
@@ -410,13 +410,12 @@ switch --init                            создать конфиг по умо
       </div>
 
       <div class="card-dark reveal p-7 md:p-9">
-        <p class="font-display text-xs tracking-[0.2em] uppercase text-mint">Честно про 0.2.0</p>
+        <p class="font-display text-xs tracking-[0.2em] uppercase text-mint">Честно про 0.3.0</p>
         <h2 class="mt-3 font-display text-2xl font-bold text-cream">Что пока не умеет</h2>
         <ul class="mt-6 space-y-3 text-[0.95rem] leading-relaxed text-cream/75">
           <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Только Windows: реализован один бэкенд ввода; macOS и Linux — в очереди, портирование Linux начато.</span></li>
           <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Факт выделения определяется по изменению буфера после Ctrl+C, а не через UIA: поля с запретом копирования остаются без перекодировки.</span></li>
           <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Служебные метки редакторов (<span class="font-mono">MSDEVLineSelect</span> и подобные) вернуть нельзя — их значение живёт в самой ручке, не в блоке памяти. На текст это не влияет.</span></li>
-          <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Вытеснение работающего экземпляра по <span class="font-mono">takeover</span> — пока сигнал в журнал.</span></li>
           <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Своего автозапуска нет: MSI ставит ярлык в меню «Пуск», но в автозагрузку не пишет. До этого пункта — ярлык в <span class="font-mono">shell:startup</span>.</span></li>
           <li class="flex gap-3"><span class="text-mint" aria-hidden="true">—</span><span>Windows 11 по умолчанию прячет значок трея в overflow-области лотка.</span></li>
         </ul>
@@ -429,14 +428,14 @@ switch --init                            создать конфиг по умо
     <div class="site-container">
       <p class="font-display text-xs tracking-[0.2em] uppercase text-mint">Установка</p>
       <h2 class="text-balance mt-3 max-w-[42rem] font-display text-3xl leading-tight font-bold md:text-[2.2rem]">
-        Положить в папку и запустить — установщика нет
+        MSI без прав администратора — или архив в свою папку
       </h2>
 
       <div class="mt-12 grid gap-6 md:grid-cols-3">
         <div class="card-dark reveal p-7">
           <p class="font-display text-sm text-mint">Шаг 1</p>
           <h3 class="mt-2 font-display text-lg font-bold text-cream">Скачать</h3>
-          <p class="mt-3 text-sm leading-relaxed text-cream/70">В разделе Releases репозитория — архив <span class="font-mono text-mint">qexSwitcher-…-win-x64.zip</span>: в нём <span class="font-mono text-mint">switch.exe</span> (слушатель), <span class="font-mono text-mint">switch-ui.exe</span> (окно настройки рядом с ним), <span class="font-mono text-mint">stub.exe</span> и <span class="font-mono text-mint">config.json</span> по умолчанию. Рядом лежит архив исходников; отдельными exe файлы релиза не выкладываются. Нужны права на запись в папку, куда распаковываете: конфиг и журнал создаются рядом с exe.</p>
+          <p class="mt-3 text-sm leading-relaxed text-cream/70">В разделе Releases репозитория — установщик <span class="font-mono text-mint">qexSwitcher-…-win-x64.msi</span> ( 2 727 936 Б): per-user, без прав администратора, файлы в <span class="font-mono text-mint">%LOCALAPPDATA%\qexSwitcher</span>. Тот же комплект вторым файлом — архив <span class="font-mono text-mint">qexSwitcher-…-win-x64.zip</span>: в нём <span class="font-mono text-mint">switch.exe</span> (слушатель), <span class="font-mono text-mint">switch-ui.exe</span> (окно настройки рядом с ним), <span class="font-mono text-mint">stub.exe</span> и <span class="font-mono text-mint">config.json</span> по умолчанию. Рядом лежит архив исходников; отдельными exe файлы релиза не выкладываются. Нужны права на запись в папку, куда распаковываете: конфиг и журнал создаются рядом с exe.</p>
         </div>
         <div class="card-dark reveal p-7">
           <p class="font-display text-sm text-mint">Шаг 2</p>
@@ -574,7 +573,7 @@ switch --init                            создать конфиг по умо
     </nav>
   </div>
   <div class="site-container mt-10 flex flex-wrap items-center gap-4 border-t border-graphite-line pt-6 text-xs text-cream/45">
-    <span>© 2026 QEX · qexSwitcher 0.2.0 для Windows 10–11 · <a class="hover:text-mint" href="https://github.com/croupier/Switch/blob/master/LICENSE">MIT</a></span>
+    <span>© 2026 QEX · qexSwitcher 0.3.0 для Windows 10–11 · <a class="hover:text-mint" href="https://github.com/croupier/Switch/blob/master/LICENSE">MIT</a></span>
     <a class="ml-auto hover:text-mint" href="https://qex.su/">qex.su</a>
   </div>
 </footer>
