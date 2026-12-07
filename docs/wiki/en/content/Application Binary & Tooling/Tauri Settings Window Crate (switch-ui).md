@@ -295,7 +295,7 @@ sequenceDiagram
 **Section sources**
 - [Cargo.toml:1-20](file://Cargo.toml#L1-L20)
 - [crates/ui/tauri.conf.json:34-43](file://crates/ui/tauri.conf.json#L34-L43)
-- [crates/app/src/tray.rs:78-86](file://crates/app/src/tray.rs#L78-L86)
+- [crates/app/src/tray.rs:79-87](file://crates/app/src/tray.rs#L79-L87)
 
 ## Architecture Overview
 
@@ -413,7 +413,7 @@ The tray holds a `Mutex<Option<Child>>` for the dialog and passes:
 **Section sources**
 - [crates/ui/src/main.rs:57-128](file://crates/ui/src/main.rs#L57-L128)
 - [crates/ui/src/main.rs:450-534](file://crates/ui/src/main.rs#L450-L534)
-- [crates/app/src/tray.rs:78-86](file://crates/app/src/tray.rs#L78-L86)
+- [crates/app/src/tray.rs:79-87](file://crates/app/src/tray.rs#L79-L87)
 
 ### Non-Windows behavior
 
@@ -454,7 +454,7 @@ There is one structural coupling worth noting: `SWITCH_TITLE` and `TAB_SINGLE` /
 
 **Section sources**
 - [crates/ui/Cargo.toml:1-28](file://crates/ui/Cargo.toml#L1-L28)
-- [crates/app/src/tray.rs:78-86](file://crates/app/src/tray.rs#L78-L86)
+- [crates/app/src/tray.rs:79-87](file://crates/app/src/tray.rs#L79-L87)
 - [crates/ui/src/main.rs:57-128](file://crates/ui/src/main.rs#L57-L128)
 
 ## Performance Considerations

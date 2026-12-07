@@ -42,7 +42,7 @@
 Сопутствующий конвейер ресурсов лежит в `tools/make-tray-icons.py`. Он рисует два состояния 32×32 (зелёная стрелка — «кодирование работает», жёлтая перечёркнутая стрелка — «пауза») средствами Pillow: 4-кратное суперсэмплирование, затем уменьшение LANCZOS; пишет ровно `32*32*4` байт RGBA в `crates/app/assets/tray-on.rgba` и `crates/app/assets/tray-off.rgba` (их забирает `include_bytes!`) и выдаёт превью в `.sandbox/tray-*.png`.
 
 **Источники раздела**
-- [tray.rs:1-86](file://crates/app/src/tray.rs#L1-L86)
+- [tray.rs:1-87](file://crates/app/src/tray.rs#L1-L87)
 - [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
 - [Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 
@@ -89,13 +89,13 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [tray.rs:1-63](file://crates/app/src/tray.rs#L1-L63)
+- [tray.rs:1-64](file://crates/app/src/tray.rs#L1-L64)
 - [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
 - [engine.rs:1-60](file://crates/core/src/engine.rs#L1-L60)
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 **Источники раздела**
-- [tray.rs:1-63](file://crates/app/src/tray.rs#L1-L63)
+- [tray.rs:1-64](file://crates/app/src/tray.rs#L1-L64)
 - [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
 - [Cargo.toml:1-25](file://Cargo.toml#L1-L25)
 
@@ -111,7 +111,7 @@ graph TB
 Ошибки при старте намеренно отбрасываются — отсутствующая иконка трея никогда не должна мешать перехвату клавиш.
 
 **Источники раздела**
-- [tray.rs:416-421](file://crates/app/src/tray.rs#L416-L421)
+- [tray.rs:334-339](file://crates/app/src/tray.rs#L334-L339)
 - [main.rs:735-740](file://crates/app/src/main.rs#L735-L740)
 
 ### Цикл сообщений message-only окна
@@ -130,8 +130,8 @@ graph TB
 После сохранения `TrayIcon` в слот `thread_local` `TRAY` и регистрации `THREAD_ID` цикл разбирает сообщения, пока `GetMessageW` не вернёт ≤ 0 (то есть `WM_QUIT`). Это обязательно: оконной процедурой владеет крейт `tray-icon`, а Windows направляет уведомления в `GetMessageW` того потока, который создал иконку.
 
 **Источники раздела**
-- [tray.rs:660-836](file://crates/app/src/tray.rs#L660-L836)
-- [tray.rs:733-815](file://crates/app/src/tray.rs#L733-L815)
+- [tray.rs:578-754](file://crates/app/src/tray.rs#L578-L754)
+- [tray.rs:651-733](file://crates/app/src/tray.rs#L651-L733)
 
 ### `quit()` / Точки завершения работы
 
@@ -145,7 +145,7 @@ graph TB
 IPC-обработчик в `main.rs` в ветке `Reload` также вызывает `switch_win::stop_listen()`: цикл `listen` потока хука возвращается, и `run()` освобождает мьютекс экземпляра.
 
 **Источники раздела**
-- [tray.rs:427-438](file://crates/app/src/tray.rs#L427-L438)
+- [tray.rs:345-356](file://crates/app/src/tray.rs#L345-L356)
 - [main.rs:264-332](file://crates/app/src/main.rs#L264-L332)
 - [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
@@ -160,8 +160,8 @@ IPC-обработчик в `main.rs` в ветке `Reload` также вызы
 Каждая ветка записана в журнал с причиной: «tray: выход подтверждён («Да» в запросе)», «tray: выход отменён человеком («Нет» в запросе)», «tray error: выход по меню невозможен — нить трея уже завершилась» (id потока читается до старта нити, потому что на выходе из цикла он обнуляется и постить будет некуда).
 
 **Ссылки на раздел**
-- [tray.rs:440-491](file://crates/app/src/tray.rs#L440-L491)
-- [tray.rs:493-513](file://crates/app/src/tray.rs#L493-L513)
+- [tray.rs:358-409](file://crates/app/src/tray.rs#L358-L409)
+- [tray.rs:411-431](file://crates/app/src/tray.rs#L411-L431)
 
 ### Интеграция с движком через `Arc<Mutex<Engine>>`
 
@@ -170,12 +170,12 @@ IPC-обработчик в `main.rs` в ветке `Reload` также вызы
 1. Проверяет и сбрасывает атомарный флаг `suppress` (защита от двойного клика).
 2. Берёт лок движка, читает `is_enabled()` и вызывает `set_enabled(!enabled)`.
 3. Строит новую иконку через `icon(!enabled)` и вызывает `tray.set_icon(Some(picture))`.
-4. Обновляет подсказку через `tray.set_tooltip(Some(tooltip(enabled)))` — текст состояния плюс приставка ` · билд {BUILD}`, пока бейджи включены.
+4. Обновляет подсказку через `tray.set_tooltip(Some(tooltip(enabled)))` — текст состояния плюс приставка ` · билд {BUILD}` во всех сборках, кроме релизной.
 
 Поскольку `Engine::set_enabled(on)` при выключении обнуляет внутреннее состояние (клавиши, удерживаемые во время паузы, не всплывают позже), переключение атомарно относительно потока хука: хотя `backend.listen(handler)` блокирует, мьютекс сериализует доступ из обоих потоков. Когда мьютекс движка отравлен, `toggle()` пишет в журнал содержательную ошибку и вызывает warning-balloon вместо молчаливого игнорирования клика.
 
 **Источники раздела**
-- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
+- [tray.rs:854-923](file://crates/app/src/tray.rs#L854-L923)
 - [engine.rs:228-249](file://crates/core/src/engine.rs#L228-L249)
 
 ### Пункты контекстного меню
@@ -197,9 +197,9 @@ IPC-обработчик в `main.rs` в ветке `Reload` также вызы
 `settings_exe(journal)` ищет `switch-ui.exe` в каталоге запущенного `switch.exe` и больше нигде; если файл отсутствует, пункт пишет в журнал «tray error: окно настройки не найдено: …», показывает balloon с предложением собрать его через `cargo build --release -p switch-ui` и положить рядом со слушателем, и возвращается без запуска — слушатель и его галочки продолжают работать без окна настройки.
 
 **Источники раздела**
-- [tray.rs:172-196](file://crates/app/src/tray.rs#L172-L196)
-- [tray.rs:733-815](file://crates/app/src/tray.rs#L733-L815)
-- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
+- [tray.rs:173-197](file://crates/app/src/tray.rs#L173-L197)
+- [tray.rs:651-733](file://crates/app/src/tray.rs#L651-L733)
+- [tray.rs:854-923](file://crates/app/src/tray.rs#L854-L923)
 
 ## Обзор архитектуры
 
@@ -251,7 +251,7 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [tray.rs:660-836](file://crates/app/src/tray.rs#L660-L836)
+- [tray.rs:578-754](file://crates/app/src/tray.rs#L578-L754)
 - [main.rs:365-473](file://crates/app/src/main.rs#L365-L473)
 - [engine.rs:228-249](file://crates/core/src/engine.rs#L228-L249)
 
@@ -280,7 +280,7 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [tray.rs:660-836](file://crates/app/src/tray.rs#L660-L836)
+- [tray.rs:578-754](file://crates/app/src/tray.rs#L578-L754)
 
 ### Компонент: `toggle()` — смена состояния, перерисовка и balloon-подтверждение
 
@@ -309,24 +309,21 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
+- [tray.rs:854-923](file://crates/app/src/tray.rs#L854-L923)
 
-### Компонент: бейдж номера билда и номер билда в подсказке
+### Компонент: номер билда в подсказке и в журнале
 
-Живой прогон должен отвечать на «какая именно сборка сейчас в лотке» до того, как кто-то откроет журнал. `crates/app/build.rs` подставляет порядковый номер коммита в бинарник через `cargo:rustc-env=QEX_BUILD`, а `BUILD` читает его обратно. `0` означает «бейджа нет»: так выходит релизная сборка (`QEX_BADGE=0 cargo build --release`) или сборка без `.git`; суффикс `+` отмечает незакоммиченные правки и на иконке не рисуется — номера хватает, чтобы сборки различать.
+Живой прогон должен отвечать на «какая именно сборка сейчас в лотке» до того, как кто-то откроет журнал. `crates/app/build.rs` подставляет порядковый номер коммита в бинарник через `cargo:rustc-env=QEX_BUILD`, а `BUILD` читает его обратно. `0` означает «номера нет вовсе»: так выходит релизная сборка (`QEX_BADGE=0 cargo build --release`) или сборка без `.git`; суффикс `+` отмечает незакоммиченные правки.
 
-`draw_build()` рисует поверх сырого буфера RGBA 32×32 до того, как его увидит `Icon::from_rgba`: две цифры (`n % 100`, потому что трёхзначный номер коммита в 32 пикселя не влезает) из bitmap-шрифта 3×5 с масштабом `BADGE_SCALE = 4` — плашка 28×22 в исходнике. Windows рисует иконку лотка в 16 пикселях, то есть на экране остаётся примерно 14×11. Масштаб 2 (плашка 15×12) давал 7×6 и в свёрнутом лотке не читался, поэтому плашка намеренно перекрывает стрелку пиктограммы паузы: временная метка билда важнее аккуратности иконки.
+Номер — текст, а не пиксели. `tooltip(on)` добавляет к тексту состояния ` · билд {BUILD}`, потому что наведение работает и в свёрнутом лотке, и та же приставка уходит в стартовую строку журнала. `icon(off)` отдаёт нетронутый ресурс RGBA 32×32 прямо в `Icon::from_rgba`, поэтому картинка показывает только состояние. Две последние цифры раньше рисовали в правом нижнем углу иконки; отрисовку убрали 2026-12-07 по требованию проверки: «убираем бейдж с иконки, оставляем только в тайтле номер билда».
 
-Подсказка дополняет бейдж: `tooltip(on)` добавляет к тексту состояния ` · билд {BUILD}`, потому что наведение работает и в свёрнутом лотке. Оба исчезают вместе с `QEX_BADGE=0` — релизная иконка показывает только состояние, а подсказка только действие.
-
-Поведение закреплено тестами: `build_zero_leaves_the_icon_alone` требует побайтового совпадения буфера с ресурсом, `dirty_marker_does_not_change_the_picture` — что `214+` рисуется как `214`, а `badge_sits_in_the_bottom_right_corner` фиксирует размер плашки и её угол.
+Тест `tooltip_names_the_build_except_in_release` закрепляет остающееся поведение: приставка обязана появляться в обоих состояниях ровно тогда, когда `BUILD` не `0`.
 
 **Ссылки на раздел**
-- [tray.rs:61-63](file://crates/app/src/tray.rs#L61-L63)
-- [tray.rs:206-232](file://crates/app/src/tray.rs#L206-L232)
-- [tray.rs:317-328](file://crates/app/src/tray.rs#L317-L328)
-- [tray.rs:332-393](file://crates/app/src/tray.rs#L332-L393)
-- [build.rs:6-42](file://crates/app/build.rs#L6-L42)
+- [tray.rs:61-64](file://crates/app/src/tray.rs#L61-L64)
+- [tray.rs:207-233](file://crates/app/src/tray.rs#L207-L233)
+- [tray.rs:318-327](file://crates/app/src/tray.rs#L318-L327)
+- [build.rs:6-44](file://crates/app/build.rs#L6-L44)
 
 ### Компонент: конвейер ресурсов — `tools/make-tray-icons.py`
 
@@ -412,7 +409,7 @@ sequenceDiagram
 
 **Источники раздела**
 - [main.rs:264-332](file://crates/app/src/main.rs#L264-L332)
-- [tray.rs:427-438](file://crates/app/src/tray.rs#L427-L438)
+- [tray.rs:345-356](file://crates/app/src/tray.rs#L345-L356)
 
 ## UX balloon-подтверждений
 
@@ -460,9 +457,9 @@ sequenceDiagram
 На современных Windows иконка трея часто живёт в скрытой части, поэтому визуальные обновления могут быть не видны. Различение `NIIF_INFO` и `NIIF_WARNING` осмысленно: предупреждения выделяются на фоне информационных всплывашек, так что неудачное действие отличается от смены статуса, даже если не читать текст balloon.
 
 **Источники раздела**
-- [tray.rs:234-325](file://crates/app/src/tray.rs#L234-L325)
-- [tray.rs:733-815](file://crates/app/src/tray.rs#L733-L815)
-- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
+- [tray.rs:235-327](file://crates/app/src/tray.rs#L235-L327)
+- [tray.rs:651-733](file://crates/app/src/tray.rs#L651-L733)
+- [tray.rs:854-923](file://crates/app/src/tray.rs#L854-L923)
 
 ### Умная замена и то, что меняет галочка
 
@@ -477,9 +474,9 @@ sequenceDiagram
 Три пункта с галочками делят один путь кода (`Flag`, `ALL`, `field()`, `title()`, `read()`, `done_text()`), поэтому добавить четвёртую галочку — значит добавить вариант enum и четыре ветки match; меню собирает `items: [CheckMenuItem; 3]` из `ALL`, а обработчик событий сравнивает `event.id` с константами имён полей.
 
 **Источники раздела**
-- [tray.rs:103-196](file://crates/app/src/tray.rs#L103-L196)
-- [tray.rs:778-835](file://crates/app/src/tray.rs#L778-L835)
-- [tray.rs:851-932](file://crates/app/src/tray.rs#L851-L932)
+- [tray.rs:104-197](file://crates/app/src/tray.rs#L104-L197)
+- [tray.rs:696-753](file://crates/app/src/tray.rs#L696-L753)
+- [tray.rs:769-850](file://crates/app/src/tray.rs#L769-L850)
 - [clipboard.rs:207-380](file://crates/core/src/clipboard.rs#L207-L380)
 - [recode.rs:127-186](file://crates/core/src/recode.rs#L127-L186)
 
@@ -509,7 +506,7 @@ graph LR
 
 **Источники диаграммы**
 - [Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
-- [tray.rs:65-75](file://crates/app/src/tray.rs#L65-L75)
+- [tray.rs:66-76](file://crates/app/src/tray.rs#L66-L76)
 - [make-tray-icons.py:1-20](file://tools/make-tray-icons.py#L1-L20)
 
 Корневой `Cargo.toml` явно объявляет у крейта `windows` фичу `Win32_UI_Shell`, потому что balloon-путь трея нуждается в `Shell_NotifyIconW`, `NOTIFYICONDATAW`, `NIM_MODIFY`, `NIF_INFO`, `NIIF_INFO` и `NIIF_WARNING` с этого API-среза — фичи, которые были не нужны до появления balloon-слоя.
@@ -517,7 +514,7 @@ graph LR
 **Источники раздела**
 - [Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 - [Cargo.toml:1-78](file://Cargo.toml#L1-L78)
-- [tray.rs:65-75](file://crates/app/src/tray.rs#L65-L75)
+- [tray.rs:66-76](file://crates/app/src/tray.rs#L66-L76)
 
 ## Вопросы производительности
 
@@ -531,9 +528,9 @@ graph LR
 
 **Источники раздела**
 - [tray.rs:1-51](file://crates/app/src/tray.rs#L1-L51)
-- [tray.rs:234-325](file://crates/app/src/tray.rs#L234-L325)
-- [tray.rs:172-196](file://crates/app/src/tray.rs#L172-L196)
-- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
+- [tray.rs:235-327](file://crates/app/src/tray.rs#L235-L327)
+- [tray.rs:173-197](file://crates/app/src/tray.rs#L173-L197)
+- [tray.rs:854-923](file://crates/app/src/tray.rs#L854-L923)
 
 ## Руководство по устранению неполадок
 
@@ -561,10 +558,10 @@ graph LR
 | Balloon гласит "Окно настройки не открыто: ..." | `switch-ui.exe` нет рядом с `switch.exe` либо `spawn()` не удался | Соберите его (`cargo build --release -p switch-ui`) и положите рядом со слушателем; сырая ошибка ОС — в строке журнала перед balloon. Запись через `--set-hotkey` в консоли работает и без окна |
 
 **Источники раздела**
-- [tray.rs:533-612](file://crates/app/src/tray.rs#L533-L612)
-- [tray.rs:660-836](file://crates/app/src/tray.rs#L660-L836)
-- [tray.rs:733-815](file://crates/app/src/tray.rs#L733-L815)
-- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
+- [tray.rs:451-530](file://crates/app/src/tray.rs#L451-L530)
+- [tray.rs:578-754](file://crates/app/src/tray.rs#L578-L754)
+- [tray.rs:651-733](file://crates/app/src/tray.rs#L651-L733)
+- [tray.rs:854-923](file://crates/app/src/tray.rs#L854-L923)
 - [make-tray-icons.py:1-35](file://tools/make-tray-icons.py#L1-L35)
 
 ## Заключение

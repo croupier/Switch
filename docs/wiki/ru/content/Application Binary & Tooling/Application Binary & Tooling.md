@@ -138,7 +138,7 @@ graph LR
 **Источники диаграмм**
 - [main.rs:1-200](file://crates/app/src/main.rs#L1-L200)
 - [record.rs:1-80](file://crates/core/src/record.rs#L1-L80)
-- [tray.rs:1-100](file://crates/app/src/tray.rs#L1-L100)
+- [tray.rs:1-101](file://crates/app/src/tray.rs#L1-L101)
 - [stub main.rs:1-30](file://crates/stub/src/main.rs#L1-L30)
 
 **Источники раздела**
@@ -297,7 +297,7 @@ graph TB
 **Источники диаграмм**
 - [main.rs:200-550](file://crates/app/src/main.rs#L200-L550)
 - [record.rs:60-150](file://crates/core/src/record.rs#L60-L150)
-- [tray.rs:100-260](file://crates/app/src/tray.rs#L100-L260)
+- [tray.rs:101-261](file://crates/app/src/tray.rs#L101-L261)
 - [switch.bat:1-118](file://switch.bat#L1-L118)
 
 ## Подробный разбор компонентов
@@ -546,8 +546,8 @@ sequenceDiagram
 ```
 
 **Источники диаграмм**
-- [tray.rs:100-240](file://crates/app/src/tray.rs#L100-L240)
-- [tray.rs:240-358](file://crates/app/src/tray.rs#L240-L358)
+- [tray.rs:101-241](file://crates/app/src/tray.rs#L101-L241)
+- [tray.rs:241-327](file://crates/app/src/tray.rs#L241-L327)
 
 Код документирует типичные ловушки:
 
@@ -558,9 +558,9 @@ sequenceDiagram
 - Забывают, что `TrayIconEvent::set_event_handler` действует на весь процесс.
 
 **Источники раздела**
-- [tray.rs:1-100](file://crates/app/src/tray.rs#L1-L100)
-- [tray.rs:100-200](file://crates/app/src/tray.rs#L100-L200)
-- [tray.rs:200-358](file://crates/app/src/tray.rs#L200-L358)
+- [tray.rs:1-101](file://crates/app/src/tray.rs#L1-L101)
+- [tray.rs:101-201](file://crates/app/src/tray.rs#L101-L201)
+- [tray.rs:201-327](file://crates/app/src/tray.rs#L201-L327)
 
 ### Поведение скрипта запуска
 
@@ -731,7 +731,7 @@ graph TB
 **Источники раздела**
 - [main.rs:106-200](file://crates/app/src/main.rs#L106-L200)
 - [main.rs:280-550](file://crates/app/src/main.rs#L280-L550)
-- [tray.rs:100-260](file://crates/app/src/tray.rs#L100-L260)
+- [tray.rs:101-261](file://crates/app/src/tray.rs#L101-L261)
 - [switch.bat:1-118](file://switch.bat#L1-L118)
 - [make-tray-icons.py:1-97](file://tools/make-tray-icons.py#L1-L97)
 

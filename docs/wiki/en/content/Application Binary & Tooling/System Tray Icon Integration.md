@@ -42,7 +42,7 @@ Every visible outcome of tray interaction — successful toggle, a failed settin
 A companion asset pipeline lives in `tools/make-tray-icons.py`. It draws two 32×32 states (green arrow "encoding works", yellow slash-over arrow "paused") using Pillow at 4× supersampling then downscaling with LANCZOS, writes exactly `32*32*4` bytes RGBA to `crates/app/assets/tray-on.rgba` and `crates/app/assets/tray-off.rgba` (consumed by `include_bytes!`), and emits `.sandbox/tray-*.png` previews.
 
 **Section sources**
-- [tray.rs:1-86](file://crates/app/src/tray.rs#L1-L86)
+- [tray.rs:1-87](file://crates/app/src/tray.rs#L1-L87)
 - [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
 - [Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 
@@ -89,13 +89,13 @@ graph TB
 ```
 
 **Diagram sources**
-- [tray.rs:1-63](file://crates/app/src/tray.rs#L1-L63)
+- [tray.rs:1-64](file://crates/app/src/tray.rs#L1-L64)
 - [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
 - [engine.rs:1-60](file://crates/core/src/engine.rs#L1-L60)
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 **Section sources**
-- [tray.rs:1-63](file://crates/app/src/tray.rs#L1-L63)
+- [tray.rs:1-64](file://crates/app/src/tray.rs#L1-L64)
 - [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
 - [Cargo.toml:1-25](file://Cargo.toml#L1-L25)
 
@@ -111,7 +111,7 @@ graph TB
 Errors during spawn are intentionally dropped — an absent tray icon should never prevent key interception.
 
 **Section sources**
-- [tray.rs:416-421](file://crates/app/src/tray.rs#L416-L421)
+- [tray.rs:334-339](file://crates/app/src/tray.rs#L334-L339)
 - [main.rs:735-740](file://crates/app/src/main.rs#L735-L740)
 
 ### Message-Only Window Pump
@@ -130,8 +130,8 @@ The `run()` function constructs the `Menu`, appends the item IDs `SET_HOTKEY` an
 After storing the `TrayIcon` into the `TRAY` `thread_local` slot and registering `THREAD_ID`, the loop dispatches messages until `GetMessageW` returns ≤ 0 (i.e., `WM_QUIT`). This is required because the `tray-icon` crate owns a window procedure, and Windows routes notifications to `GetMessageW` of the thread that created the icon.
 
 **Section sources**
-- [tray.rs:660-836](file://crates/app/src/tray.rs#L660-L836)
-- [tray.rs:733-815](file://crates/app/src/tray.rs#L733-L815)
+- [tray.rs:578-754](file://crates/app/src/tray.rs#L578-L754)
+- [tray.rs:651-733](file://crates/app/src/tray.rs#L651-L733)
 
 ### `quit()` / Shutdown Entry Points
 
@@ -145,7 +145,7 @@ After storing the `TrayIcon` into the `TRAY` `thread_local` slot and registering
 The IPC handler in `main.rs` also invokes `switch_win::stop_listen()` from within the `Reload` branch, letting the hook thread's `listen` loop return so `run()` releases the instance mutex.
 
 **Section sources**
-- [tray.rs:427-438](file://crates/app/src/tray.rs#L427-L438)
+- [tray.rs:345-356](file://crates/app/src/tray.rs#L345-L356)
 - [main.rs:264-332](file://crates/app/src/main.rs#L264-L332)
 - [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
@@ -160,8 +160,8 @@ The dialog is raised on its own thread (`thread::Builder::new().name("switch-tra
 Every branch is journalled with the reason: "tray: выход подтверждён («Да» в запросе)", "tray: выход отменён человеком («Нет» в запросе)", "tray error: выход по меню невозможен — нить трея уже завершилась" (the thread id is read before spawning, because the loop zeroes it on exit and there would be nowhere to post).
 
 **Section sources**
-- [tray.rs:440-491](file://crates/app/src/tray.rs#L440-L491)
-- [tray.rs:493-513](file://crates/app/src/tray.rs#L493-L513)
+- [tray.rs:358-409](file://crates/app/src/tray.rs#L358-L409)
+- [tray.rs:411-431](file://crates/app/src/tray.rs#L411-L431)
 
 ### Engine Integration via `Arc<Mutex<Engine>>`
 
@@ -170,12 +170,12 @@ The tray holds an `Arc<Mutex<Engine>>` clone passed from `main.rs`. In `toggle()
 1. Checks and clears the `suppress` atomic flag (double-click guard) and takes a `TRAY` slot handle.
 2. Acquires the engine lock, reads `is_enabled()`, and calls `set_enabled(!enabled)`.
 3. Builds the new icon via `icon(!enabled)` and calls `tray.set_icon(Some(picture))`.
-4. Refreshes the tooltip via `tray.set_tooltip(Some(tooltip(enabled)))` — the state text plus the ` · билд {BUILD}` suffix while badges are enabled.
+4. Refreshes the tooltip via `tray.set_tooltip(Some(tooltip(enabled)))` — the state text plus the ` · билд {BUILD}` suffix in every build except a release one.
 
 Because `Engine::set_enabled(on)` zeroes the internal state when turned off (so keys held during the pause don't resurface), the flip happens atomically with respect to the hook thread — even though `backend.listen(handler)` is blocking, the mutex serializes access from both threads. When the engine mutex is poisoned, `toggle()` logs a descriptive error and fires a warning balloon instead of silently ignoring the click.
 
 **Section sources**
-- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
+- [tray.rs:854-923](file://crates/app/src/tray.rs#L854-L923)
 - [engine.rs:228-249](file://crates/core/src/engine.rs#L228-L249)
 
 ### Context Menu Entries
@@ -197,9 +197,9 @@ The record spawner is deduplicated: it keeps a `static RECORD: Mutex<Option<Chil
 `settings_exe(journal)` looks for `switch-ui.exe` in the directory of the running `switch.exe` and nowhere else; when the file is missing the item logs "tray error: окно настройки не найдено: …", shows a balloon telling the person to build it with `cargo build --release -p switch-ui` and place it beside the listener, and returns without spawning anything — the listener and its checkboxes keep working without the settings window.
 
 **Section sources**
-- [tray.rs:172-196](file://crates/app/src/tray.rs#L172-L196)
-- [tray.rs:733-815](file://crates/app/src/tray.rs#L733-L815)
-- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
+- [tray.rs:173-197](file://crates/app/src/tray.rs#L173-L197)
+- [tray.rs:651-733](file://crates/app/src/tray.rs#L651-L733)
+- [tray.rs:854-923](file://crates/app/src/tray.rs#L854-L923)
 
 ## Architecture Overview
 
@@ -251,7 +251,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [tray.rs:660-836](file://crates/app/src/tray.rs#L660-L836)
+- [tray.rs:578-754](file://crates/app/src/tray.rs#L578-L754)
 - [main.rs:365-473](file://crates/app/src/main.rs#L365-L473)
 - [engine.rs:228-249](file://crates/core/src/engine.rs#L228-L249)
 
@@ -280,7 +280,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [tray.rs:660-836](file://crates/app/src/tray.rs#L660-L836)
+- [tray.rs:578-754](file://crates/app/src/tray.rs#L578-L754)
 
 ### Component: `toggle()` — State Flip, Redraw, and Balloon Confirmation
 
@@ -309,24 +309,21 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
+- [tray.rs:854-923](file://crates/app/src/tray.rs#L854-L923)
 
-### Component: Build Badge and Build Number in the Tooltip
+### Component: Build Number in the Tooltip and the Log
 
-A live check needs to answer "which build is in the tray right now" before anyone opens a log. `crates/app/build.rs` puts the commit ordinal into the binary with `cargo:rustc-env=QEX_BUILD`, and `BUILD` reads it back. `0` means "no badge": that is a release build (`QEX_BADGE=0 cargo build --release`) or a build without `.git`; a `+` suffix marks uncommitted changes in the working tree and is not drawn — the number alone distinguishes builds.
+A live check needs to answer "which build is in the tray right now" before anyone opens a log. `crates/app/build.rs` puts the commit ordinal into the binary with `cargo:rustc-env=QEX_BUILD`, and `BUILD` reads it back. `0` means "no number at all": that is a release build (`QEX_BADGE=0 cargo build --release`) or a build without `.git`; a `+` suffix marks uncommitted changes in the working tree.
 
-`draw_build()` paints over the raw 32×32 RGBA buffer before `Icon::from_rgba` sees it: two digits (`n % 100`, because a three-digit commit number does not fit) in a 3×5 bitmap font scaled by `BADGE_SCALE = 4`, giving a 28×22 plate in the source image. Windows renders the tray icon at 16 pixels, so roughly 14×11 remains on screen. Scale 2 (a 15×12 plate) left 7×6 and was unreadable in a folded tray, so the plate deliberately covers the arrow of the pause icon: a temporary build marker ranks above icon aesthetics.
+The number is text, not pixels. `tooltip(on)` appends ` · билд {BUILD}` to the state text, because hovering works even when the notification area is folded, and the same suffix goes into the start-up journal line. `icon(off)` hands the untouched 32×32 RGBA asset straight to `Icon::from_rgba`, so the picture carries only the state. Two digits used to be painted over the bottom-right corner of that picture; the drawing was removed on 2026-12-07 at the review request quoted verbatim: «убираем бейдж с иконки, оставляем только в тайтле номер билда».
 
-The tooltip complements the badge: `tooltip(on)` appends ` · билд {BUILD}` to the state text, because hovering works even when the tray is folded. Both disappear together with `QEX_BADGE=0` — the release icon shows only its state, and the tooltip only the action.
-
-Tests pin the behaviour: `build_zero_leaves_the_icon_alone` requires the buffer to stay byte-identical to the asset, `dirty_marker_does_not_change_the_picture` that `214+` draws like `214`, and `badge_sits_in_the_bottom_right_corner` fixes the plate size and its corner.
+`tooltip_names_the_build_except_in_release` pins the remaining behaviour: the suffix must appear in both states exactly when `BUILD` is not `0`.
 
 **Section sources**
-- [tray.rs:61-63](file://crates/app/src/tray.rs#L61-L63)
-- [tray.rs:206-232](file://crates/app/src/tray.rs#L206-L232)
-- [tray.rs:317-328](file://crates/app/src/tray.rs#L317-L328)
-- [tray.rs:332-393](file://crates/app/src/tray.rs#L332-L393)
-- [build.rs:6-42](file://crates/app/build.rs#L6-L42)
+- [tray.rs:61-64](file://crates/app/src/tray.rs#L61-L64)
+- [tray.rs:207-233](file://crates/app/src/tray.rs#L207-L233)
+- [tray.rs:318-327](file://crates/app/src/tray.rs#L318-L327)
+- [build.rs:6-44](file://crates/app/build.rs#L6-L44)
 
 ### Component: Asset Pipeline — `tools/make-tray-icons.py`
 
@@ -412,7 +409,7 @@ Key ordering guarantees from the source comments:
 
 **Section sources**
 - [main.rs:264-332](file://crates/app/src/main.rs#L264-L332)
-- [tray.rs:427-438](file://crates/app/src/tray.rs#L427-L438)
+- [tray.rs:345-356](file://crates/app/src/tray.rs#L345-L356)
 
 ## Balloon Confirmation UX
 
@@ -460,9 +457,9 @@ Every visible tray-side decision that can surprise the user now emits a balloon 
 On modern Windows the tray icon often lives in the overflow collection, so visual updates may be hidden. The distinction between `NIIF_INFO` and `NIIF_WARNING` is intentional: warnings stand out against info bubbles so a failed action is distinguishable from a status update even without reading the balloon text.
 
 **Section sources**
-- [tray.rs:234-325](file://crates/app/src/tray.rs#L234-L325)
-- [tray.rs:733-815](file://crates/app/src/tray.rs#L733-L815)
-- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
+- [tray.rs:235-327](file://crates/app/src/tray.rs#L235-L327)
+- [tray.rs:651-733](file://crates/app/src/tray.rs#L651-L733)
+- [tray.rs:854-923](file://crates/app/src/tray.rs#L854-L923)
 
 ### Smart replacement and what a checkbox changes
 
@@ -477,9 +474,9 @@ With the checkbox off, the pipeline performs the single-pass behaviour in all ca
 The three check items share one code path (`Flag`, `ALL`, `field()`, `title()`, `read()`, `done_text()`), so adding a fourth checkbox means adding an enum variant and four match arms; the menu builds `items: [CheckMenuItem; 3]` from `ALL` and the event handler compares `event.id` against the field-name constants.
 
 **Section sources**
-- [tray.rs:103-196](file://crates/app/src/tray.rs#L103-L196)
-- [tray.rs:778-835](file://crates/app/src/tray.rs#L778-L835)
-- [tray.rs:851-932](file://crates/app/src/tray.rs#L851-L932)
+- [tray.rs:104-197](file://crates/app/src/tray.rs#L104-L197)
+- [tray.rs:696-753](file://crates/app/src/tray.rs#L696-L753)
+- [tray.rs:769-850](file://crates/app/src/tray.rs#L769-L850)
 - [clipboard.rs:207-380](file://crates/core/src/clipboard.rs#L207-L380)
 - [recode.rs:127-186](file://crates/core/src/recode.rs#L127-L186)
 
@@ -509,7 +506,7 @@ graph LR
 
 **Diagram sources**
 - [Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
-- [tray.rs:65-75](file://crates/app/src/tray.rs#L65-L75)
+- [tray.rs:66-76](file://crates/app/src/tray.rs#L66-L76)
 - [make-tray-icons.py:1-20](file://tools/make-tray-icons.py#L1-L20)
 
 The root `Cargo.toml` declares the `windows` crate with the `Win32_UI_Shell` feature explicitly, because the tray's balloon path needs `Shell_NotifyIconW`, `NOTIFYICONDATAW`, `NIM_MODIFY`, `NIF_INFO`, `NIIF_INFO`, and `NIIF_WARNING` from that API surface — features that were unnecessary before the balloon layer was added.
@@ -517,7 +514,7 @@ The root `Cargo.toml` declares the `windows` crate with the `Win32_UI_Shell` fea
 **Section sources**
 - [Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 - [Cargo.toml:1-78](file://Cargo.toml#L1-L78)
-- [tray.rs:65-75](file://crates/app/src/tray.rs#L65-L75)
+- [tray.rs:66-76](file://crates/app/src/tray.rs#L66-L76)
 
 ## Performance Considerations
 
@@ -531,9 +528,9 @@ The root `Cargo.toml` declares the `windows` crate with the `Win32_UI_Shell` fea
 
 **Section sources**
 - [tray.rs:1-51](file://crates/app/src/tray.rs#L1-L51)
-- [tray.rs:234-325](file://crates/app/src/tray.rs#L234-L325)
-- [tray.rs:172-196](file://crates/app/src/tray.rs#L172-L196)
-- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
+- [tray.rs:235-327](file://crates/app/src/tray.rs#L235-L327)
+- [tray.rs:173-197](file://crates/app/src/tray.rs#L173-L197)
+- [tray.rs:854-923](file://crates/app/src/tray.rs#L854-L923)
 
 ## Troubleshooting Guide
 
@@ -561,10 +558,10 @@ The root `Cargo.toml` declares the `windows` crate with the `Win32_UI_Shell` fea
 | Balloon says "Окно настройки не открыто: ..." | `switch-ui.exe` is missing next to `switch.exe`, or `spawn()` failed | Build it with `cargo build --release -p switch-ui` and place it beside the listener; the raw OS error is in the journal line right before the balloon. `--set-hotkey` in a console still works without the window |
 
 **Section sources**
-- [tray.rs:533-612](file://crates/app/src/tray.rs#L533-L612)
-- [tray.rs:660-836](file://crates/app/src/tray.rs#L660-L836)
-- [tray.rs:733-815](file://crates/app/src/tray.rs#L733-L815)
-- [tray.rs:936-1005](file://crates/app/src/tray.rs#L936-L1005)
+- [tray.rs:451-530](file://crates/app/src/tray.rs#L451-L530)
+- [tray.rs:578-754](file://crates/app/src/tray.rs#L578-L754)
+- [tray.rs:651-733](file://crates/app/src/tray.rs#L651-L733)
+- [tray.rs:854-923](file://crates/app/src/tray.rs#L854-L923)
 - [make-tray-icons.py:1-35](file://tools/make-tray-icons.py#L1-L35)
 
 ## Conclusion

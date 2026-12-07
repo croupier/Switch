@@ -71,7 +71,7 @@ graph TB
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
 - [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
 - [main.rs:1-1479](file://crates/app/src/main.rs#L1-L1479)
-- [tray.rs:1-200](file://crates/app/src/tray.rs#L1-L200)
+- [tray.rs:1-201](file://crates/app/src/tray.rs#L1-L201)
 
 **Источники раздела**
 - [config.rs:1-553](file://crates/core/src/config.rs#L1-L553)
@@ -336,7 +336,7 @@ sequenceDiagram
 - [config.rs:277-333](file://crates/core/src/config.rs#L277-L333)
 
 **Источники раздела**
-- [tray.rs:533-612](file://crates/app/src/tray.rs#L533-L612)
+- [tray.rs:451-530](file://crates/app/src/tray.rs#L451-L530)
 - [main.rs:236-240](file://crates/app/src/main.rs#L236-L240)
 - [main.rs:264-340](file://crates/app/src/main.rs#L264-L340)
 
