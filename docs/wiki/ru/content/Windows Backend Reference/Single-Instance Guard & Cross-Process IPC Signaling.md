@@ -85,7 +85,7 @@ graph TB
 - [lib.rs:1-10](file://crates/win/src/lib.rs#L1-L10)
 - [instance.rs:1-30](file://crates/win/src/instance.rs#L1-L30)
 - [ipc.rs:1-35](file://crates/win/src/ipc.rs#L1-L35)
-- [main.rs:351-492](file://crates/app/src/main.rs#L351-L492)
+- [main.rs:356-497](file://crates/app/src/main.rs#L356-L497)
 
 Крейт `switch-win` объявляет три зависимости: `switch-core`, `thiserror` и биндинги `windows`, которые дают `CreateMutexW`, `RegisterWindowMessageW`, `CreateWindowExW`, `FindWindowExW`, `PostThreadMessageW` и смежные API сообщений. `instance.rs` использует подмножество Threading Foundation; `ipc.rs` — подмножество Windows-And-Messaging плюс `GetModuleHandleW` из Library Loader.
 
@@ -103,7 +103,7 @@ graph TB
 | константа `SETTINGS` | `instance.rs` | пооконный мьютекс `Local\QEX.Switch.settings`, охраняющий диалог записи | UI/window-модуль |
 | `Guard(HANDLE)` | `instance.rs` | RAII-обёртка, чей `Drop` вызывает `CloseHandle` и освобождает мьютекс сразу | возвращаемое значение `instance::acquire`; модуль `hook` держит одну, пока слушает |
 | `acquire(name)` | `instance.rs` | заявляет именованный мьютекс; при неудаче возвращает `Err(String)` | модуль `hook` на старте, `acquire_listener` |
-| `Signal { Reload, Takeover, Pause, Resume }` | `ipc.rs` | тип сообщения со строкой `name()` и id, разыскиваемыми через `RegisterWindowMessageW` | `send_signal` и `notify_reload` в `main.rs`; диспетчеризация сообщений в IPC |
+| `Signal { Reload, Takeover, Pause, Resume, Mute }` | `ipc.rs` | тип сообщения со строкой `name()` и id, разыскиваемыми через `RegisterWindowMessageW` | `send_signal` и `notify_reload` в `main.rs`; диспетчеризация сообщений в IPC |
 | `spawn(on_signal, journal)` | `ipc.rs` | создаёт замыкание-обработчик, регистрирует id сообщений, запускает поток цикла сообщений | `run` в `main.rs` |
 | `shutdown()` | `ipc.rs` | постит `WM_QUIT` на id рабочего потока, присоединяет поток, очищает обработчик | `main.rs` перед перезапуском / выходом |
 | `post(signal)` | `ipc.rs` | находит окно слушателя по классу, постит сигнал и возвращает pid получателя | `acquire_listener` и `send_signal` в `main.rs` |
@@ -111,8 +111,8 @@ graph TB
 
 **Источники раздела**
 - [instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
-- [ipc.rs:1-375](file://crates/win/src/ipc.rs#L1-L375)
-- [main.rs:351-547](file://crates/app/src/main.rs#L351-L547)
+- [ipc.rs:1-385](file://crates/win/src/ipc.rs#L1-L385)
+- [main.rs:356-564](file://crates/app/src/main.rs#L356-L564)
 
 ## Обзор архитектуры
 
@@ -153,10 +153,10 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [ipc.rs:1-200](file://crates/win/src/ipc.rs#L1-L200)
-- [ipc.rs:201-375](file://crates/win/src/ipc.rs#L201-L375)
-- [main.rs:351-492](file://crates/app/src/main.rs#L351-L492)
-- [main.rs:648-677](file://crates/app/src/main.rs#L648-L677)
+- [ipc.rs:1-210](file://crates/win/src/ipc.rs#L1-L210)
+- [ipc.rs:211-385](file://crates/win/src/ipc.rs#L211-L385)
+- [main.rs:356-497](file://crates/app/src/main.rs#L356-L497)
+- [main.rs:676-707](file://crates/app/src/main.rs#L676-L707)
 
 Критический инвариант — порядок: `Guard` освобождается *после* того, как отработал `shutdown()`, а `shutdown()` блокируется до выхода потока цикла сообщений. Только тогда свежезапущенный второй процесс сможет заявить имя, не столкнувшись с умирающим окном, которое всё ещё находится через `FindWindowExW`.
 
@@ -242,7 +242,7 @@ Doc-комментарий `acquire` фиксирует важные семан�
 
 #### `Signal` и id сообщений
 
-`pub enum Signal { Reload, Takeover, Pause, Resume }` получает `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq`, потому что передаётся через замыкания и хранится в статической таблице `IDS`.
+`pub enum Signal { Reload, Takeover, Pause, Resume, Mute }` получает `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq`, потому что передаётся через замыкания и хранится в статической таблице `IDS`.
 
 | Вариант | Смысл | Строка `name()` |
 | --- | --- | --- |
@@ -250,10 +250,13 @@ Doc-комментарий `acquire` фиксирует важные семан�
 | `Takeover` | запускается более свежая копия, и старой нужно штатно выйти, освободив имя слушателя | `QEX.Switch.takeover` |
 | `Pause` | открылось окно настройки — притупить перекодировку, пока живо окно записи | `QEX.Switch.pause` |
 | `Resume` | окно настройки закрылось — вернуть перекодировку | `QEX.Switch.resume` |
+| `Mute` | человек попросил паузу из командной строки (`switch --signal pause`) — притуплять до `Resume`, без слежения за просителем | `QEX.Switch.mute` |
 
 Пару `Pause` / `Resume` подключило окно настройки на Tauri: пока окно открыто, всё, что впрыскивает клавиши в активное окно фокуса (Ctrl+C, Ctrl+V, стрелки), прилетело бы обратно в сам диалог записи и испортило записываемый хоткей. Окно постит `Pause` при открытии/фокусе и `Resume` при закрытии/потере фокуса, а слушатель запоминает pid запросившего окна — по нему watchdog определяет, что окно скончалось неожиданно.
 
-`ALL` — константный массив из четырёх вариантов в порядке регистрации, а `IDS` хранит ровно четыре кортежа `(u32, Signal)` — по одному на вариант. В комментарии это названо обязательным: индекс кортежа обязан совпадать с порядком вариантов, иначе возможен сбой «Pause приходит как Takeover».
+`Mute` появился потому, что слежение за pid — ровно то, чего CLI-пауза не должна наследовать: процесс `--signal` выходит сразу после отправки, и `Pause` от него отменился бы сторожем через шаг опроса (замер 2026-12-07: `Pause` в 12:32:04.722, «мертво» в 12:32:05.723). `Mute` не несёт осмысленного pid и снимается только `Resume` или перезапуском.
+
+`ALL` — константный массив из пяти вариантов в порядке регистрации, а `IDS` хранит ровно пять кортежей `(u32, Signal)` — по одному на вариант. В комментарии это названо обязательным: индекс кортежа обязан совпадать с порядком вариантов, иначе возможен сбой «Pause приходит как Takeover».
 
 `name(self)` возвращает `'static str` с префиксом `QEX.` — он нужен против коллизий с чужими зарегистрированными сообщениями. `message_id(self)` кодирует это имя в UTF-16 с нулевым терминатором и вызывает `RegisterWindowMessageW`; результат внутренне кэшируется, поскольку на данной строке функция идемпотентна, и повторные вызовы (от отправителя и получателя) возвращают тот же id.
 
@@ -302,7 +305,7 @@ Doc-комментарий `acquire` фиксирует важные семан�
 
 `run` исполняется целиком на потоке `switch-ipc` по строгой последовательности:
 
-1. Разыскивает id сообщений через `Signal::Reload.message_id()` и `Signal::Takeover.message_id()` (то же для `Pause` / `Resume`) и кладёт четыре кортежа в `IDS`.
+1. Разыскивает каждый id через `Signal::message_id()` — `Reload`, `Takeover`, `Pause`, `Resume`, `Mute` — и кладёт пять кортежей в `IDS`.
 2. Находит дескриптор модуля через `GetModuleHandleW(None)`. Если это не удалось, вызывает `clear_ids()` и выходит — зарегистрировать всё равно было нечего.
 3. Собирает структуру `WNDCLASSW`: `lpfnWndProc` указывает на `wnd_proc`, `hInstance` — из дескриптора модуля, `lpszClassName` — из закодированного имени класса.
 4. Вызывает `RegisterClassW(&class)`. Ноль в ответе в сочетании с `GetLastError() == ERROR_CLASS_ALREADY_EXISTS` означает, что класс уже зарегистрирован предыдущим `spawn` в этом же процессе — что и ожидается при повторных стартах. В этом случае функция продолжает работу: окно всё равно нужно создать. Любая другая ошибка вызывает `clear_ids()` и ранний выход.
@@ -372,8 +375,8 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [ipc.rs:300-375](file://crates/win/src/ipc.rs#L300-L375)
-- [main.rs:351-492](file://crates/app/src/main.rs#L351-L492)
+- [ipc.rs:310-385](file://crates/win/src/ipc.rs#L310-L385)
+- [main.rs:356-497](file://crates/app/src/main.rs#L356-L497)
 
 #### Как вызывающий использует pid
 
@@ -385,16 +388,16 @@ sequenceDiagram
 Когда `shutdown` наконец отработал, `notify_reload` докладывает `"config: выключил приемник, слушаю сам (pid {self_pid})"`, чтобы передача прав была видна явно.
 
 **Источники раздела**
-- [ipc.rs:1-375](file://crates/win/src/ipc.rs#L1-L375)
-- [main.rs:648-740](file://crates/app/src/main.rs#L648-L740)
+- [ipc.rs:1-385](file://crates/win/src/ipc.rs#L1-L385)
+- [main.rs:676-770](file://crates/app/src/main.rs#L676-L770)
 
 #### Требование при смене имени класса
 
 `CLASS` — константа `const CLASS: &str = "QEX.Switch.listener"`, и комментарий рядом говорит прямо: это *единственное*, по чему другой процесс нас находит, поэтому менять имя можно только вместе с пересборкой всех сборок. Ограничение важно, потому что `FindWindowExW` сравнивает имя класса строкой целиком, и несовпадение собранного отправителя с работающим получателем даёт ошибку «слушатель не найден», а не падение.
 
 **Источники раздела**
-- [ipc.rs:1-375](file://crates/win/src/ipc.rs#L1-L375)
-- [main.rs:648-740](file://crates/app/src/main.rs#L648-L740)
+- [ipc.rs:1-385](file://crates/win/src/ipc.rs#L1-L385)
+- [main.rs:676-770](file://crates/app/src/main.rs#L676-L770)
 
 ### Поток вытеснения из `main.rs`
 
@@ -437,9 +440,9 @@ stateDiagram-v2
 ```
 
 **Источники диаграммы**
-- [ipc.rs:130-258](file://crates/win/src/ipc.rs#L130-L258)
-- [ipc.rs:300-375](file://crates/win/src/ipc.rs#L300-L375)
-- [main.rs:351-492](file://crates/app/src/main.rs#L351-L492)
+- [ipc.rs:140-268](file://crates/win/src/ipc.rs#L140-L268)
+- [ipc.rs:310-385](file://crates/win/src/ipc.rs#L310-L385)
+- [main.rs:356-497](file://crates/app/src/main.rs#L356-L497)
 
 ## Анализ зависимостей
 
@@ -526,9 +529,9 @@ graph LR
 
 **Источники раздела**
 - [instance.rs:31-84](file://crates/win/src/instance.rs#L31-L84)
-- [ipc.rs:130-375](file://crates/win/src/ipc.rs#L130-L375)
-- [main.rs:351-547](file://crates/app/src/main.rs#L351-L547)
-- [main.rs:648-740](file://crates/app/src/main.rs#L648-L740)
+- [ipc.rs:140-385](file://crates/win/src/ipc.rs#L140-L385)
+- [main.rs:356-564](file://crates/app/src/main.rs#L356-L564)
+- [main.rs:676-770](file://crates/app/src/main.rs#L676-L770)
 
 ## Заключение
 
@@ -540,6 +543,6 @@ graph LR
 - `ipc::post` теперь возвращает `Result<u32, String>`, где успех несёт pid **слушателя**, полученный через `GetWindowThreadProcessId`, так что вызывающие показывают именно тот адрес, куда дошли, а не собственный pid — различие, которое doc-комментарий подчёркивает, потому что путаница стоит потерянного времени при определении, какой слушатель обработал перезагрузку. Двойной `FindWindowExF` (в `owner()` и снова внутри `post`) делает гонку между двумя окнами явной вместо тихого падения.
 - Расширенный перечень `Signal` теперь покрывает `Reload`, `Takeover`, `Pause` и `Resume` — все регистрируются тем же механизмом `RegisterWindowMessageW` и раскладываются по таблице `ALL`/`IDS` с фиксированным порядком. `Pause`/`Resume` использует окно настройки на Tauri, чтобы притупить перекодировку на время записи хоткея.
 - Путь вытеснения в `main.rs` надстраивает политику над этими примитивами: вежливые `Signal::Takeover` + опрос, проверка `owner()`, которая отказывается снимать чужой слушатель (защищая реального победителя гонки), и `process::terminate` как ограниченный резерв.
-- Имя класса `QEX.Switch.listener` и четыре имени сообщений `QEX.Switch.reload`, `QEX.Switch.takeover`, `QEX.Switch.pause`, `QEX.Switch.resume` — это межпроцессная поверхность протокола; комментарий на `CLASS` справедливо помечает смену имени как согласованную пересборку каждой сборки.
+- Имя класса `QEX.Switch.listener` и пять имён сообщений `QEX.Switch.reload`, `QEX.Switch.takeover`, `QEX.Switch.pause`, `QEX.Switch.resume`, `QEX.Switch.mute` — это межпроцессная поверхность протокола; комментарий на `CLASS` справедливо помечает смену имени как согласованную пересборку каждой сборки.
 
 Итоговое поведение — именно то, что ждут пользователи: правка конфигурации применяется без захода в иконку трея, второй запуск корректно вытесняет первый вместо того, чтобы прятать его клавиши, а окно настройки может записывать хоткеи, не ломая запись собственными синтетическими нажатиями.
