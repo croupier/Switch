@@ -208,8 +208,18 @@ const MAX_EXPAND: usize = 10;
 
 /// Есть ли в набранном граница между словами. Пробел и тап — да; перевод строки тоже, но его
 /// ловит отдельная проверка ниже: через него вставка перескочила бы на чужую строку.
+///
+/// Пробел в КОНЦЕ границей не считается. Если после слова стоит пробел, первый тап «выделить слово»
+/// приносит слово с хвостом или один хвост, и по пробелу на конце мы остановились бы, так и не
+/// добрав слово: «моя k.,jdm » перекодалось бы в «моя k.,овь » вместо «моя любовь ».
 fn has_word_gap(text: &str) -> bool {
-    text.chars().any(char::is_whitespace)
+    head_of(text).chars().any(char::is_whitespace)
+}
+
+/// Набранное без хвостовых пробелов. Хвост не идёт ни в поиск слова, ни в перекодировку, но при
+/// вставке обязан вернуться байт в байт: пробел после слова человек поставил сам.
+fn head_of(text: &str) -> &str {
+    text.trim_end_matches(char::is_whitespace)
 }
 
 /// Границы `[начало, конец)` последнего слова в набранном. Хвостовые пробелы в слово не входят:
@@ -265,6 +275,9 @@ fn last_token(text: &str) -> Option<(usize, usize)> {
 /// 3. Если расширение всё-таки захватило соседнее слева слово, переписывается только ПОСЛЕДНЕЕ
 ///    слово, остальное возвращается в точности как скопировано. Пробел слева означает, что человек
 ///    набрал предыдущее слово раньше и сам решит, нужно ли его править.
+/// 4. Пробелы на конце строки при этом игнорируются, но вставляются обратно: тап по слову с
+///    хвостовым пробелом — это ещё не граница слова слева (см. [`has_word_gap`]), а сам хвост
+///    человек набрал намеренно (см. [`head_of`]).
 ///
 /// Выделение самого человека расширять нельзя — человек выделил ровно то, что просил, и лишние
 /// тапы переписали бы соседние слова. Перекодировать его тоже надо по-старому, целиком и одним
@@ -345,11 +358,16 @@ pub fn recode_selection(
         // только последнее слово, всё слева остаётся байт в байт. Иначе двухсловную латиницу
         // («dsvsvs sdfsf») `recode_smart` считал бы однородной и пускал в обычный `recode` —
         // слились бы оба слова.
-        (true, true) => match last_token(&copied) {
+        (true, true) => match last_token(head_of(&copied)) {
             Some((start, end)) => {
-                let mut out = String::from(&copied[..start]);
-                out.push_str(&recode_smart(&copied[start..end]));
-                out.push_str(&copied[end..]);
+                // Смещение считано от head, поэтому хвостовые пробелы добавляем в конце отдельной
+                // строкой: они не участвуют ни в поиске слова, ни в перекодировке.
+                let head = head_of(&copied);
+                let mut out = String::with_capacity(copied.len());
+                out.push_str(&head[..start]);
+                out.push_str(&recode_smart(&head[start..end]));
+                out.push_str(&head[end..]);
+                out.push_str(&copied[head.len()..]);
                 out
             }
             None => copied.clone(),
@@ -379,7 +397,10 @@ pub fn recode_selection(
 
 #[cfg(test)]
 mod tests {
-    use super::{Backup, BufferKind, Clipboard, Hotkeys, Outcome, Peek, last_token, recode_selection};
+    use super::{
+        Backup, BufferKind, Clipboard, Hotkeys, Outcome, Peek, has_word_gap, head_of, last_token,
+        recode_selection,
+    };
     use crate::input::BackendError;
     use std::time::Duration;
 
@@ -1037,6 +1058,67 @@ mod tests {
             },
             "{out:?}"
         );
+    }
+
+    /// Живой случай пользователя: после слова стоит пробел. Первый тап приносит «jdm » — пробел на
+    /// конце не граница слова слева, поэтому тапаем дальше, а хвост возвращается байт в байт.
+    #[test]
+    fn smart_mode_ignores_the_trailing_space_and_gives_it_back() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = None;
+        cb.words = vec![
+            Some("jdm ".into()),
+            Some("k.,jdm ".into()),
+            Some(" моя k.,jdm ".into()),
+            None,
+        ];
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, true).unwrap();
+        assert_eq!(
+            out,
+            Outcome::Done {
+                from: " моя k.,jdm ".into(),
+                to: " моя любовь ".into()
+            },
+            "{out:?}"
+        );
+    }
+
+    /// Первый тап выделил только хвостовой пробел: перекодировать в нём нечего, и молчать нельзя —
+    /// расширение продолжается, пока не доберём слово.
+    #[test]
+    fn smart_mode_expands_past_a_whitespace_only_selection() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = None;
+        cb.words = vec![
+            Some(" ".into()),
+            Some("k.,jdm ".into()),
+            Some("  k.,jdm ".into()),
+            None,
+        ];
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, true).unwrap();
+        assert_eq!(
+            out,
+            Outcome::Done {
+                from: "  k.,jdm ".into(),
+                to: "  любовь ".into()
+            },
+            "{out:?}"
+        );
+    }
+
+    /// Хвостовые пробелы: не граница слова и не участник перекодировки, но и не потеря.
+    #[test]
+    fn trailing_space_is_not_a_word_gap() {
+        assert!(!has_word_gap("jdm "));
+        assert!(!has_word_gap("   "));
+        assert!(has_word_gap("k.,jdm моя"));
+        assert_eq!(head_of("моя k.,jdm  "), "моя k.,jdm");
+        assert_eq!(head_of("   "), "");
+        assert_eq!(head_of(""), "");
     }
 
     /// Выделение самого человека — объём работы, который он выбрал сам: здесь перекодировка идёт

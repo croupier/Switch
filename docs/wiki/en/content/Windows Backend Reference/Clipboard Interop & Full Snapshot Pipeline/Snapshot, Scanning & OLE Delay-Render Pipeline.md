@@ -67,8 +67,8 @@ Key contracts that drive engine decisions:
 
 **Section sources**
 - [clipboard.rs:1-200](file://crates/core/src/clipboard.rs#L1-L200)
-- [clipboard.rs:201-260](file://crates/core/src/clipboard.rs#L201-L260)
-- [clipboard.rs:261-450](file://crates/core/src/clipboard.rs#L261-L450)
+- [clipboard.rs:201-270](file://crates/core/src/clipboard.rs#L201-L270)
+- [clipboard.rs:271-471](file://crates/core/src/clipboard.rs#L271-L471)
 
 ## Architecture Overview
 The pipeline is a sequence of well-defined phases. Each phase has a clear entry point, invariants, and an exit condition.
@@ -278,7 +278,7 @@ The core's `recode_selection` pipeline performs these steps after the platform l
 This means `Backup::lost_content` is the single most important field for correctness: non-empty it halts the entire conversion path defensively.
 
 **Section sources**
-- [clipboard.rs:261-450](file://crates/core/src/clipboard.rs#L261-L450)
+- [clipboard.rs:271-471](file://crates/core/src/clipboard.rs#L271-L471)
 
 ## Dependency Analysis
 

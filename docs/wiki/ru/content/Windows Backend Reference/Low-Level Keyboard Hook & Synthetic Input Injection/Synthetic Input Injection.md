@@ -321,7 +321,7 @@ graph LR
 **Источники диаграмм**
 - [inject.rs:1-15](file://crates/win/src/inject.rs#L1-L15)
 - [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
-- [clipboard.rs (recode_selection):270-374](file://crates/core/src/clipboard.rs#L270-L374)
+- [clipboard.rs (recode_selection):283-392](file://crates/core/src/clipboard.rs#L283-L392)
 
 **Источники раздела**
 - [inject.rs:1-15](file://crates/win/src/inject.rs#L1-L15)

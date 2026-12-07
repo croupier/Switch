@@ -190,7 +190,7 @@ The `skipped()` helper exists for documentation and testing rather than as a run
 
 1. `clipboard::recode_selection(clipboard, keys, settle, word_fallback, smart)` performs the full cycle: peek buffer → snapshot → trigger copy → wait for change → (optionally expand the selection word by word) → call `recode`/`recode_smart` on the copied text → if nothing changed return `NothingToRecode` → write transformed text → paste → settle → restore snapshot.
 2. Direction is chosen once per call. With `smart` off, the pipeline imports `crate::recode::recode` and calls it on whatever was copied. With `smart` on, the text the pipeline grew itself goes through `recode_smart`, which detects a mixed-script selection and repairs only the Latin runs — plain `recode` would turn an already-correct "моя" into "bdf" and make the text worse. A selection the person made by hand still goes through plain `recode`: the checkbox changes the no-selection case only, and someone who highlighted "ффф aaa" expects "aaa ффф", not "ффф ффф".
-3. With `smart` on there is also an expansion loop: if the first copy came back without whitespace, `keys.select_word()` (the right-hand `RCtrl+RShift+Left` chord) is tapped and the clipboard is polled again, up to `MAX_EXPAND` = 10 times. The loop stops on the first space, on a copy that did not grow (the caret is at the start of the line), or on a copy containing a newline — the last case returns `Outcome::CrossedLine` and pastes nothing, because inserting would push a line break where the person had none. When a tap brings no new copy at all, the text collected from the previous tap is still used, so the word that was captured first gets recoded instead of losing the whole trigger.
+3. With `smart` on there is also an expansion loop: if the first copy came back without whitespace left of its last word, `keys.select_word()` (the right-hand `RCtrl+RShift+Left` chord) is tapped and the clipboard is polled again, up to `MAX_EXPAND` = 10 times. The loop stops on the first space to the LEFT of the last word, on a copy that did not grow (the caret is at the start of the line), or on a copy containing a newline — the last case returns `Outcome::CrossedLine` and pastes nothing, because inserting would push a line break where the person had none. When a tap brings no new copy at all, the text collected from the previous tap is still used, so the word that was captured first gets recoded instead of losing the whole trigger. A space typed after the word is not that boundary: the first tap of an editor brings "jdm ", and if its trailing space counted as the boundary, only "jdm" would be recoded and the field would keep "k.," in front of it. `head_of` strips the tail before the check ([clipboard.rs:209-223](file://crates/core/src/clipboard.rs#L209-L223)), the tail itself never enters the mapping and returns to the field byte for byte ([clipboard.rs:356-374](file://crates/core/src/clipboard.rs#L356-L374)).
 4. When the recoded text differs, the pipeline replaces the clipboard content with it, simulates `Ctrl+V`, waits the configured settle duration, and restores the snapshot taken at step 1. The selection itself is not re-created after the paste: the next hotkey press re-expands what the person has typed with the same chord.
 
 The module never writes to, locks, or owns clipboard memory — that remains the responsibility of the platform-layer `Clipboard` implementation. This keeps the mapping logic testable with a fake implementation that records calls.
@@ -230,19 +230,19 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [clipboard.rs:207-336](file://crates/core/src/clipboard.rs#L207-L336)
+- [clipboard.rs:207-349](file://crates/core/src/clipboard.rs#L207-L349)
 - [recode.rs:113-145](file://crates/core/src/recode.rs#L113-L145)
 
 **Section sources**
 - [clipboard.rs:1-18](file://crates/core/src/clipboard.rs#L1-L18)
-- [clipboard.rs:207-336](file://crates/core/src/clipboard.rs#L207-L336)
+- [clipboard.rs:207-349](file://crates/core/src/clipboard.rs#L207-L349)
 
 ### Single-shot translate-and-paste action path
 Within this repository snapshot the translate-and-paste sequence is centralized in `clipboard::recode_selection`, which performs the complete single-shot flow of copying, transforming via `recode`, pasting, and restoring. Other action machinery in `action.rs` handles program spawning and environment forwarding for generic actions, but there is no distinct `translate_and_paste` action handler in the analyzed files; the mapping layer itself remains agnostic and offers only `recode` and `skipped`. Any future single-shot translate-and-paste entry point should follow the same discipline: call `recode`, compare results, write transformed text, simulate paste, and never touch clipboard internals directly from `recode.rs`.
 
 **Section sources**
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
-- [clipboard.rs:207-336](file://crates/core/src/clipboard.rs#L207-L336)
+- [clipboard.rs:207-349](file://crates/core/src/clipboard.rs#L207-L349)
 
 ### Worked examples
 The module’s own tests cover representative behavior and serve as the authoritative reference for outcomes. The following summarize them conceptually.
@@ -261,7 +261,7 @@ The module’s own tests cover representative behavior and serve as the authorit
 Tests further verify that uppercase survives, mixed text converts every reachable character, digits between letters pass through, ambiguous punctuation falls through to pass-through, and applying `recode` twice is idempotent.
 
 **Section sources**
-- [recode.rs:147-240](file://crates/core/src/recode.rs#L147-L240)
+- [recode.rs:147-243](file://crates/core/src/recode.rs#L147-L243)
 
 ### Known limitations and maintenance notes
 - **Rows keyed by numeric `vk` codes.** The tables are ordered by Windows virtual-key literals. They must stay synchronized with the shared `vk` constants in `crates/win/src/vk.rs` (for example `0x41..=0x5A` for letters and `0x30..=0x39` for digits). If `vk.rs` gains new constants or ranges, the corresponding table rows must be added manually — there is no compile-time derivation from the constant table.
@@ -273,7 +273,7 @@ Tests further verify that uppercase survives, mixed text converts every reachabl
 **Section sources**
 - [recode.rs:22-145](file://crates/core/src/recode.rs#L22-L145)
 - [vk.rs:60-75](file://crates/win/src/vk.rs#L60-L75)
-- [recode.rs:147-240](file://crates/core/src/recode.rs#L147-L240)
+- [recode.rs:147-243](file://crates/core/src/recode.rs#L147-L243)
 
 ## Dependency Analysis
 `recode.rs` depends only on the Rust standard library. It is re-exported through `lib.rs`, imported by `clipboard.rs`, and conceptually aligned with `vk.rs` through matching `vk` literal ranges — though `recode.rs` does not import `vk.rs`.
@@ -325,7 +325,7 @@ Resolution checklist:
 
 **Section sources**
 - [recode.rs:100-145](file://crates/core/src/recode.rs#L100-L145)
-- [recode.rs:147-240](file://crates/core/src/recode.rs#L147-L240)
+- [recode.rs:147-243](file://crates/core/src/recode.rs#L147-L243)
 
 ## Conclusion
 The remapping tables subsystem implements a compact, data-driven solution: three statically defined tables keyed by physical `vk` codes, a one-time bidirectional character map, and a single-thread-safe lookup function. By matching physical keys and filtering only cross-language pairs, it achieves layout-invariant swapping for letters while explicitly and testably excluding ambiguous punctuation from translation. The module contributes transformation capability without owning clipboard resources, letting the surrounding clipboard pipeline orchestrate capture, replacement, paste, restoration, and journaling around `recode`. Maintenance hinges on keeping the tuple literals consistent with `vk.rs` constants and accounting for every new glyph pair in both the mapping and the `skipped` assertions.

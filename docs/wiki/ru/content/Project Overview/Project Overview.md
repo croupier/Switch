@@ -322,7 +322,7 @@ flowchart TD
 Поведение проще всего понять по тестам в реализации: латинские буквы, набранные на русских позициях, меняются на кириллицу, кириллица — обратно; в тексте со смешанным регистром регистр сохраняется; пунктуация с однозначными буквенными отображениями меняется правильно; цифры и пробелы остаются как есть, если не попадают в разрешённые буквенные позиции; неоднозначные символы не трогаются.
 
 **Источники раздела**
-- [crates/core/src/recode.rs:1-240](file://crates/core/src/recode.rs#L1-L240)
+- [crates/core/src/recode.rs:1-243](file://crates/core/src/recode.rs#L1-L243)
 
 ### Бэкенд Windows
 
@@ -472,7 +472,7 @@ graph TB
 - [switch.bat:1-118](file://switch.bat#L1-L118)
 - [crates/win/src/lib.rs:33-51](file://crates/win/src/lib.rs#L33-L51)
 - [crates/core/src/journal.rs:17-54](file://crates/core/src/journal.rs#L17-L54)
-- [crates/core/src/recode.rs:160-240](file://crates/core/src/recode.rs#L160-L240)
+- [crates/core/src/recode.rs:160-243](file://crates/core/src/recode.rs#L160-L243)
 - [crates/core/src/engine.rs:90-140](file://crates/core/src/engine.rs#L90-L140)
 - [crates/core/src/action.rs:20-60](file://crates/core/src/action.rs#L20-L60)
 

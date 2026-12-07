@@ -294,7 +294,7 @@ classDiagram
 
 **Источники раздела**
 - [engine.rs:42-248](file://crates/core/src/engine.rs#L42-L248)
-- [recode.rs:275-310](file://crates/core/src/recode.rs#L275-L310)
+- [recode.rs:278-313](file://crates/core/src/recode.rs#L278-L313)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 
 ## Анализ зависимостей
