@@ -23,6 +23,13 @@
 //! `CGEventSourceKeyState` нашу собственную синтетику, и сколько стоит аккорд. Клавиши выбраны так,
 //! чтобы прогон по SSH ничего не скопировал и не вставил: одиночный правый Shift и `Cmd+Shift+F13`.
 //!
+//! Режим `switch-mac-probe shifts` — пара «левый Shift + правый Shift»: два кейдауна и два кейапа.
+//! Нужен для шага 6.1. На Windows WebView2 терял кейап правой клавиши (след 2026-12-06 19:44), и по
+//! строкам `key:` в журнале окна видно, повторяется ли то же в WKWebView или там приходят все четыре.
+//!
+//! Режим `switch-mac-probe letter` — контрольный прогон той же формы, но с буквой вместо второй
+//! клавиши модификатора: он отделяет потерю кейапа от раннего финала по сверке группы.
+//!
 //! Проверяемое различие двух «глухих» состояний: невыданное право (тап не создаётся) и активный
 //! безопасный ввод (тап создаётся, но обычных клавиш не видит). Первая строка отвечает на первый
 //! вопрос, вторая — на второй.
@@ -52,6 +59,12 @@ fn main() {
     }
     if first.as_deref() == Some("inject") {
         return probe_inject();
+    }
+    if first.as_deref() == Some("shifts") {
+        return probe_shifts();
+    }
+    if first.as_deref() == Some("letter") {
+        return probe_shift_letter();
     }
     let seconds = first
         .and_then(|arg| arg.parse::<u64>().ok())
@@ -302,6 +315,74 @@ fn probe_focus() {
             ),
         }
     }
+}
+
+/// Пара «два Shift»: ровно тот набор, на котором WebView2 потерял кейап правой клавиши.
+///
+/// Живой след Windows (2026-12-06 19:44) дал `keydown ShiftRight` с `repeat=да` и ни одного
+/// `keyup ShiftRight`, поэтому страница сверяется с `getModifierState` по всей группе. Для WKWebView
+/// вопрос открытый: модификаторы она приносит иначе, и проверять это надо одним и тем же набором
+/// событий. Окно настройки пишет каждый приход в `switch-ui.log` командой `key_trace` — по числу
+/// строк и видно, дошёл ли кейап правой клавиши.
+///
+/// Порядок — как у человека: левая вниз, правая вниз, правая вверх, левая вверх. Одиночные Shift
+/// выбраны нарочно: они не входят ни в системное сочетание, ни в чужую горячую клавишу.
+fn probe_shifts() {
+    let left = [PhysicalKey::new(KeyId::Shift, Side::Left)];
+    let right = [PhysicalKey::new(KeyId::Shift, Side::Right)];
+    run_plan(
+        "два Shift",
+        &[
+            ("keydown LShift", &left, true, 0u64),
+            ("keydown RShift", &right, true, 40),
+            ("keyup   RShift", &right, false, 120),
+            ("keyup   LShift", &left, false, 40),
+        ],
+    );
+}
+
+/// Контрольный прогон: «левый Shift + буква A». Нужен, чтобы различить две причины молчания
+/// страницы после третьего события: WKWebView потерял последний кейап, либо набор закрылся раньше
+/// по сверке группы (на синтетике `getModifierState` не показывает удержанный Shift, и страница
+/// снимает со счёта всю группу). У буквы группы нет — если приходят все четыре строки, кейапы
+/// WKWebView отдаёт, а ранний финал в `shifts` объясняется эвристикой, а не потерей события.
+fn probe_shift_letter() {
+    let left = [PhysicalKey::new(KeyId::Shift, Side::Left)];
+    let letter = [PhysicalKey::new(KeyId::Char('A'), Side::Any)];
+    run_plan(
+        "LShift + A",
+        &[
+            ("keydown LShift", &left, true, 0u64),
+            ("keydown A", &letter, true, 40),
+            ("keyup   A", &letter, false, 120),
+            ("keyup   LShift", &left, false, 40),
+        ],
+    );
+}
+
+/// Отправить набор клавиш с выдержками и напечатать цену каждого шага.
+fn run_plan(name: &str, plan: &[(&str, &[PhysicalKey], bool, u64)]) {
+    println!("право «Расширенные возможности»: {}", permissions::trusted());
+    println!("{}", secure::journal_line());
+    println!("прогон «{name}»");
+
+    let start = Instant::now();
+    for (label, keys, down, pause) in plan {
+        std::thread::sleep(Duration::from_millis(*pause));
+        let call = Instant::now();
+        let note = match inject::send_keys(keys, *down) {
+            Ok(()) => "ок".to_string(),
+            Err(err) => format!("ОТКАЗ — {err}"),
+        };
+        println!(
+            "{label}: {note} ({} мс, выдержка перед этим {pause} мс)",
+            call.elapsed().as_millis()
+        );
+    }
+    println!(
+        "набор отправлен за {} мс; сверяйте строки `key:` в switch-ui.log",
+        start.elapsed().as_millis()
+    );
 }
 
 /// Впрыск: различаются ли стороны клавиши в кодах, видит ли `CGEventSourceKeyState` нашу
