@@ -261,7 +261,9 @@ fn path_id(path: &Path) -> Option<(u64, u64)> {
     }
     // SAFETY: stat вернул 0, значит структура заполнена.
     let stat = unsafe { stat.assume_init() };
-    Some((stat.st_dev as u64, stat.st_ino as u64))
+    // `st_dev` на macOS — `u32`, его расширяем; `st_ino` уже `u64`, и каст там только создаёт
+    // видимость разницы типов.
+    Some((stat.st_dev as u64, stat.st_ino))
 }
 
 /// Снять сокетный файл, только если по этому пути всё ещё лежит НАШ сокет.

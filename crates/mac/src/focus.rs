@@ -79,13 +79,12 @@ pub fn blocked_reason(focus: &Focus) -> Option<String> {
     {
         return Some(format!("бандл {bundle}"));
     }
-    if focus.bundle.is_none() {
-        if let Some(name) = TERMINAL_PROCESSES
+    if focus.bundle.is_none()
+        && let Some(name) = TERMINAL_PROCESSES
             .iter()
             .find(|p| p.eq_ignore_ascii_case(&focus.process))
-        {
-            return Some(format!("процесс {name}"));
-        }
+    {
+        return Some(format!("процесс {name}"));
     }
     None
 }
