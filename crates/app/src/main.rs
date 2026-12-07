@@ -1154,7 +1154,11 @@ fn deliver_caps(journal: &Journal, fire: Fire) {
     ));
     #[cfg(windows)]
     let note = switch_win::layout::switch_by_caps_tap();
-    #[cfg(not(windows))]
+    // На macOS тот же шаг — выбор источника ввода через TIS, а не нажатие комбинации: см. модуль
+    // `switch_mac::layout`.
+    #[cfg(target_os = "macos")]
+    let note = platform::layout::switch_by_caps_tap();
+    #[cfg(not(any(windows, target_os = "macos")))]
     let note = String::from("на этой платформе переключение по Caps ещё не подключено");
     journal.line(&format!("caps: {note}"));
     println!("раскладка по Caps: {note}");
@@ -1168,18 +1172,25 @@ fn deliver_caps(journal: &Journal, fire: Fire) {
 fn deliver_latch(journal: &Journal) {
     #[cfg(windows)]
     let note = switch_win::layout::latch_caps();
-    #[cfg(not(windows))]
+    // На macOS регистр включается прямым вызовом HID, а не тапом: тапом система считает это
+    // переключением раскладки (см. `switch_mac::layout::latch_caps`).
+    #[cfg(target_os = "macos")]
+    let note = platform::layout::latch_caps();
+    #[cfg(not(any(windows, target_os = "macos")))]
     let note = String::from("на этой платформе включение Caps Lock ещё не подключено");
     journal.line(&format!("caps: {note}"));
     println!("Caps Lock: {note}");
 }
 
-/// Сменить раскладку после удачной перекодировки — тем же переключателем, который настроен в
-/// Windows, а не прямой активацией языка: см. модуль `switch_win::layout`.
+/// Сменить раскладку после удачной перекодировки: на Windows — тем переключателем, который настроен
+/// в системе (см. модуль `switch_win::layout`), на macOS — выбором следующего источника ввода (см.
+/// `switch_mac::layout`).
 fn switch_recode_layout(journal: &Journal) {
     #[cfg(windows)]
     let note = switch_win::layout::switch_layout();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let note = platform::layout::switch_layout();
+    #[cfg(not(any(windows, target_os = "macos")))]
     let note = String::from("на этой платформе переключение раскладки ещё не подключено");
     journal.line(&format!("layout: {note}"));
 }

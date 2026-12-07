@@ -7,6 +7,10 @@
 //! Запуск: `switch-mac-probe [секунд]`, по умолчанию 10. Останов — по истечении времени либо по
 //! `Control::Stop` от самого тапа.
 //!
+//! Отдельный режим `switch-mac-probe layout` — только раскладка: список источников, текущий,
+//! состояние Caps Lock и один настоящий переход. Он нужен потому, что переключение проверяется без
+//! клавиатуры и без разблокированного экрана (замер 2026-12-07), а перехват — нет.
+//!
 //! Проверяемое различие двух «глухих» состояний: невыданное право (тап не создаётся) и активный
 //! безопасный ввод (тап создаётся, но обычных клавиш не видит). Первая строка отвечает на первый
 //! вопрос, вторая — на второй.
@@ -17,11 +21,14 @@ use std::time::Duration;
 
 use switch_core::hotkey::{KeyId, PhysicalKey, Side};
 use switch_core::input::{Control, EventHandler, KeyEvent};
-use switch_mac::{inject, keycode, permissions, secure, tap};
+use switch_mac::{inject, keycode, layout, permissions, secure, tap};
 
 fn main() {
-    let seconds = std::env::args()
-        .nth(1)
+    let first = std::env::args().nth(1);
+    if first.as_deref() == Some("layout") {
+        return probe_layout();
+    }
+    let seconds = first
         .and_then(|arg| arg.parse::<u64>().ok())
         .unwrap_or(10);
 
@@ -88,6 +95,27 @@ fn main() {
     println!("всего событий: {}", count(&counter));
 }
 
-fn count(counter: &Arc<Mutex<u64>>) -> u64 {
-    *counter.lock().expect("счётчик отравлен")
+/// Раскладка: что система показывает, и что делает настоящий переход.
+///
+/// Порядок вывода выбран так, чтобы живой прогон читался сверху вниз: список → переключение →
+/// состояние после. Второй вызов `switch_layout` возвращает обратно, поэтому режим не оставляет
+/// мини в другом языке.
+fn probe_layout() {
+    println!("текущий источник: {:?}", layout::current_id());
+    for source in layout::keyboard_sources() {
+        println!(
+            "  {} {}",
+            if source.current { "*" } else { " " },
+            source.label(),
+        );
+    }
+    println!("переключение: {}", layout::switch_layout());
+    println!("после: {:?}", layout::current_id());
+    println!("caps lock: {:?}", layout::caps_state());
+    println!("включение регистра: {}", layout::latch_caps());
+    println!("caps lock после: {:?}", layout::caps_state());
+    println!("обратно: {}", layout::switch_layout());
+}
+
+fn count(counter: &Arc<Mutex<u64>>) -> u64 {    *counter.lock().expect("счётчик отравлен")
 }
