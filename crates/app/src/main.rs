@@ -67,6 +67,13 @@ static RESTART: AtomicBool = AtomicBool::new(false);
 #[cfg(any(windows, target_os = "macos"))]
 static MUTED_PID: AtomicU32 = AtomicU32::new(0);
 
+/// Имя бинарника окна настройки в той же папке, что и слушатель. На Windows это `switch-ui.exe`
+/// рядом с `switch.exe`, на macOS — файл `Contents/MacOS/switch-ui` внутри бандла.
+#[cfg(windows)]
+const UI_EXE: &str = "switch-ui.exe";
+#[cfg(not(windows))]
+const UI_EXE: &str = "switch-ui";
+
 /// Значение [`MUTED_PID`] для паузы из `--signal pause`: следить не за кем, такую паузу снимает
 /// только `--signal resume` или перезапуск. Реального процесса с таким pid в системе нет.
 #[cfg(any(windows, target_os = "macos"))]
@@ -121,6 +128,9 @@ struct Options {
     print_config: bool, // напечатать путь к конфигу и выйти
     print_log: bool,    // напечатать путь к журналу и выйти
     init: bool,         // создать конфиг по умолчанию и напечатать путь к нему
+    /// Поднять окно настройки и выйти. На macOS это единственный штатный способ его открыть,
+    /// пока нет иконки в строке состояния (Этап 6.2).
+    settings: bool,
 }
 
 impl Default for Options {
@@ -144,6 +154,7 @@ impl Default for Options {
             print_config: false,
             print_log: false,
             init: false,
+            settings: false,
         }
     }
 }
@@ -226,6 +237,11 @@ pub fn main() -> ExitCode {
         }
         println!("{}", loaded.path.display());
         return ExitCode::SUCCESS;
+    }
+    // --settings: поднять окно настройки и выйти. Нужно прежде всего для macOS: иконки в строке
+    // состояния там ещё нет, и другого штатного способа открыть окно нет.
+    if opts.settings {
+        return open_settings(&opts);
     }
     let loaded = match config::load(opts.config.as_deref()) {
         Ok(loaded) => loaded,
@@ -695,6 +711,49 @@ fn send_signal(name: &str) -> Result<String, String> {
 fn send_signal(name: &str) -> Result<String, String> {
     let _ = name;
     Err("сигналы работающему слушателю пока умеют отправлять только Windows и macOS".into())
+}
+
+/// Поднять окно настройки и выйти, не начиная слушать.
+///
+/// Аргументы те же, что передаёт трей на Windows: путь конфига, чтобы окно правило ровно тот файл,
+/// который читает этот слушатель, а не соседний по умолчанию. Само окно бережёт замок `SETTINGS`,
+/// поэтому повторный `--settings` не создаёт второе окно. Слушатель не обязал быть запущен: после
+/// сохранения окно пошлёт сигнал, а если слушателя нет — честно об этом скажет.
+fn open_settings(opts: &Options) -> ExitCode {
+    let path = config::locate(opts.config.as_deref());
+    let own = match std::env::current_exe() {
+        Ok(own) => own,
+        Err(err) => {
+            eprintln!("switch: свой путь не определить: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let Some(dir) = own.parent() else {
+        eprintln!("switch: у своего пути нет папки: {}", own.display());
+        return ExitCode::FAILURE;
+    };
+    let ui = dir.join(UI_EXE);
+    if !ui.exists() {
+        eprintln!(
+            "switch: окно настройки не найдено: {} — его кладут в ту же папку, что и слушателя",
+            ui.display()
+        );
+        return ExitCode::FAILURE;
+    }
+    match std::process::Command::new(&ui).arg("--config").arg(&path).spawn() {
+        Ok(child) => {
+            println!(
+                "окно настройки поднято (pid {}), конфиг {}",
+                child.id(),
+                path.display()
+            );
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("switch: окно не поднялось: {err}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Сказать работающему слушателю, что конфиг перезаписан, и вернуть человеку, что из этого вышло.
@@ -2011,6 +2070,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
             "printconfig" => opts.print_config = true,
             "printlog" => opts.print_log = true,
             "init" => opts.init = true,
+            "settings" => opts.settings = true,
             "help" | "h" => opts.help = true,
             "sethotkey" => opts.record = Some(RuleKind::Hotkey),
             "setdoublehotkey" => opts.record = Some(RuleKind::DoubleHotkey),
@@ -2033,6 +2093,20 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
     // --init только готовит файл, остальное он молча отменил бы — просим выбрать что-то одно.
     if opts.init && (opts.send.is_some() || opts.selftest.is_some() || opts.record.is_some()) {
         return Err("--init не совмещается с --send, --selftest и записью хоткея".into());
+    }
+    // --settings только поднимает окно и выходит: остальное оно молча отменило бы, а человеку
+    // показалось бы, что команды сработали.
+    if opts.settings
+        && (opts.init
+            || opts.signal.is_some()
+            || opts.send.is_some()
+            || opts.selftest.is_some()
+            || opts.record.is_some()
+            || opts.spy)
+    {
+        return Err("--settings не совмещается с --init, --signal, --send, --selftest, записью \
+                    хоткея и --spy-keys"
+            .into());
     }
     // Наблюдатель слушает клавиатуру сам и всегда пропускает нажатия, поэтому ни отправлять,
     // ни записывать, ни применять --consume в этом режиме нечего.
@@ -2102,6 +2176,7 @@ qexSwitcher — переключатель раскладки по горячи�
   switch --print-config                      показать путь к конфигу
   switch --print-log                         показать путь к журналу
   switch --init                              создать конфиг по умолчанию и показать путь к нему
+  switch --settings                          поднять окно настройки и выйти (там же, где лежит switch-ui)
 
 Регистр и вид ключа не важны: --set-hotkey, --SetHotKey и --set_hotkey — один ключ.
 
@@ -2206,6 +2281,9 @@ mod tests {
         assert!(flags(&["--init"]).init);
         assert!(flags(&["--INIT"]).init);
         assert!(flags(&["--print_config"]).print_config);
+        assert!(flags(&["--settings"]).settings);
+        assert!(flags(&["--SETTINGS"]).settings);
+        assert!(!flags(&[]).settings);
         assert!(!flags(&[]).init);
         assert!(flags(&[]).record.is_none());
         let path = flags(&["--config", "a.json"])
@@ -2270,5 +2348,32 @@ mod tests {
                 .unwrap_or_else(|| panic!("{args:?} должны отклоняться"));
             assert!(err.contains("--init"), "сообщение про {args:?}: {err}");
         }
+    }
+
+    #[test]
+    fn settings_excludes_modes_that_would_be_silently_dropped() {
+        // --settings только поднимает окно и выходит: слушать, записывать и отправлять в этом
+        // запуске нечего, а молча отменённое действие выглядело бы выполненным.
+        for extra in [
+            ["--init"].as_slice(),
+            ["--signal", "reload"].as_slice(),
+            ["--send", "ctrl+shift"].as_slice(),
+            ["--selftest", "rctrl"].as_slice(),
+            ["--set-hotkey"].as_slice(),
+            ["--spy-keys"].as_slice(),
+        ] {
+            let mut args = vec!["--settings"];
+            args.extend_from_slice(extra);
+            let err = parse_args(args.iter().map(|s| s.to_string()))
+                .err()
+                .unwrap_or_else(|| panic!("{args:?} должны отклоняться"));
+            assert!(err.contains("--settings"), "сообщение про {args:?}: {err}");
+        }
+        // А вот со своим конфигом и путём к нему ключ дружит: окно должно открыть именно тот файл,
+        // который человек указал слушателю, иначе правка ушла бы в другую копию настроек.
+        let path = flags(&["--settings", "--config", "a.json"])
+            .config
+            .expect("--settings сохраняет --config");
+        assert!(path.ends_with("a.json"));
     }
 }
