@@ -652,7 +652,7 @@ Design constraints enforced by the generator:
 - Preview images use NEAREST so visual inspection matches the actual embedded bytes.
 
 **Section sources**
-- [make-tray-icons.py:1-97](file://tools/make-tray-icons.py#L1-L97)
+- [make-tray-icons.py:1-166](file://tools/make-tray-icons.py#L1-L166)
 
 ## Dependency Analysis
 
@@ -733,7 +733,7 @@ Common root causes are missing arguments, incompatible flag combinations, stale 
 - [main.rs:339-831](file://crates/app/src/main.rs#L339-L831)
 - [tray.rs:101-261](file://crates/app/src/tray.rs#L101-L261)
 - [switch.bat:1-118](file://switch.bat#L1-L118)
-- [make-tray-icons.py:1-97](file://tools/make-tray-icons.py#L1-L97)
+- [make-tray-icons.py:1-166](file://tools/make-tray-icons.py#L1-L166)
 
 ## Conclusion
 

@@ -39,7 +39,7 @@ At its heart, `spawn(journal, engine, config)` creates a dedicated thread that o
 
 Every visible outcome of tray interaction — successful toggle, a failed settings-window spawn, and a poisoned engine mutex — now fires a balloon confirmation targeting the existing icon; an already-open settings window is raised instead of explained. The implementation captures the icon's `(hWnd, uID)` pair in static atomics (`TRAY_HWND`, `TRAY_UID`) so Win32 `Shell_NotifyIconW(NIM_MODIFY, NIF_INFO)` can target the existing icon without a public API from `tray-icon` 0.28.
 
-A companion asset pipeline lives in `tools/make-tray-icons.py`. It draws two 32×32 states (green arrow "encoding works", yellow slash-over arrow "paused") using Pillow at 4× supersampling then downscaling with LANCZOS, writes exactly `32*32*4` bytes RGBA to `crates/app/assets/tray-on.rgba` and `crates/app/assets/tray-off.rgba` (consumed by `include_bytes!`), and emits `.sandbox/tray-*.png` previews.
+A companion asset pipeline lives in `tools/make-tray-icons.py`. It draws two 32×32 states (green arrow "encoding works", yellow slash-over arrow "paused") using Pillow at 4× supersampling then downscaling with LANCZOS, writes exactly `32*32*4` bytes RGBA to `crates/app/assets/tray-on.rgba` and `crates/app/assets/tray-off.rgba` (consumed by `include_bytes!`), and emits `.sandbox/tray-*.png` previews. Since 2026-12-08 the same generator also emits a second pair, `tray-mac-on.rgba` and `tray-mac-off.rgba`: a transparent background with a black silhouette, because a macOS status-bar icon is a template image and AppKit reads only its alpha mask; the two states differ by shape (the slash) rather than colour, and the plate would render as a filled square spanning the whole menu-bar height.
 
 **Section sources**
 - [tray.rs:1-87](file://crates/app/src/tray.rs#L1-L87)
@@ -338,9 +338,10 @@ The generator produces exactly two files consumed at compile time. Its design de
 | Output paths | `crates/app/assets/tray-on.rgba`, `crates/app/assets/tray-off.rgba` |
 | Preview path | `.sandbox/tray-on.png`, `.sandbox/tray-off.png` (nearest-neighbor scaled ×4) |
 | Rebuild command | `python tools/make-tray-icons.py` followed by a rebuild of `switch-app` |
+| macOS files | `crates/app/assets/tray-mac-on.rgba`, `tray-mac-off.rgba` — silhouette without a plate; previews `.sandbox/tray-mac-*-light.png` and `-dark.png` imitate the light and dark menu bar |
 
 **Section sources**
-- [make-tray-icons.py:1-97](file://tools/make-tray-icons.py#L1-L97)
+- [make-tray-icons.py:1-166](file://tools/make-tray-icons.py#L1-L166)
 
 #### Color Constants and Drawing Helpers
 
@@ -363,15 +364,15 @@ Helper functions:
 | `build(off)` | Assembles a state: `key` → `arrow` (off-arrow if `off`, else on-arrow) → optional `slash` → resize with LANCZOS → force alpha 255 |
 
 **Section sources**
-- [make-tray-icons.py:38-97](file://tools/make-tray-icons.py#L38-L97)
+- [make-tray-icons.py:47-166](file://tools/make-tray-icons.py#L47-L166)
 
 #### Why Fully Opaque Background
 
-The critical detail is documented in the script header and enforced in `build()`: Windows reads the `HICON` AND-mask as **one byte per pixel**, not one bit. Consequently it consumes only the first 128 mask bytes, taking the "transparent/non-transparent" decision for entire rows from the alpha of the first few rows. With semi-transparent pixels this tears chunks out of the image. With `alpha = 255` everywhere the AND-mask is zero and the icon renders exactly as drawn. This is why `small.putalpha(255)` is mandatory.
+The critical detail is documented in the script header and enforced in `build()`: Windows reads the `HICON` AND-mask as **one byte per pixel**, not one bit. Consequently it consumes only the first 128 mask bytes, taking the "transparent/non-transparent" decision for entire rows from the alpha of the first few rows. With semi-transparent pixels this tears chunks out of the image. With `alpha = 255` everywhere the AND-mask is zero and the icon renders exactly as drawn. This is why `small.putalpha(255)` is mandatory. This holds for the Windows path only: `mac_glyph()` keeps its alpha, because a macOS status-bar template image is defined by its alpha mask, and a plate with `alpha = 255` would render as a solid square.
 
 **Section sources**
-- [make-tray-icons.py:1-35](file://tools/make-tray-icons.py#L1-L35)
-- [make-tray-icons.py:73-90](file://tools/make-tray-icons.py#L73-L90)
+- [make-tray-icons.py:1-42](file://tools/make-tray-icons.py#L1-L42)
+- [make-tray-icons.py:130-146](file://tools/make-tray-icons.py#L130-L146)
 
 ### Component: Restart Flow
 
@@ -507,7 +508,7 @@ graph LR
 **Diagram sources**
 - [Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 - [tray.rs:66-76](file://crates/app/src/tray.rs#L66-L76)
-- [make-tray-icons.py:1-20](file://tools/make-tray-icons.py#L1-L20)
+- [make-tray-icons.py:1-26](file://tools/make-tray-icons.py#L1-L26)
 
 The root `Cargo.toml` declares the `windows` crate with the `Win32_UI_Shell` feature explicitly, because the tray's balloon path needs `Shell_NotifyIconW`, `NOTIFYICONDATAW`, `NIM_MODIFY`, `NIF_INFO`, `NIIF_INFO`, and `NIIF_WARNING` from that API surface — features that were unnecessary before the balloon layer was added.
 
@@ -562,7 +563,7 @@ The root `Cargo.toml` declares the `windows` crate with the `Win32_UI_Shell` fea
 - [tray.rs:578-754](file://crates/app/src/tray.rs#L578-L754)
 - [tray.rs:651-733](file://crates/app/src/tray.rs#L651-L733)
 - [tray.rs:854-923](file://crates/app/src/tray.rs#L854-L923)
-- [make-tray-icons.py:1-35](file://tools/make-tray-icons.py#L1-L35)
+- [make-tray-icons.py:1-42](file://tools/make-tray-icons.py#L1-L42)
 
 ## Conclusion
 

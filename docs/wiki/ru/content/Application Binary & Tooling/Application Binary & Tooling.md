@@ -652,7 +652,7 @@ flowchart TD
 - Превью используют NEAREST, чтобы визуальная проверка совпадала с реально встроенными байтами.
 
 **Источники раздела**
-- [make-tray-icons.py:1-97](file://tools/make-tray-icons.py#L1-L97)
+- [make-tray-icons.py:1-166](file://tools/make-tray-icons.py#L1-L166)
 
 ## Анализ зависимостей
 
@@ -733,7 +733,7 @@ graph TB
 - [main.rs:339-831](file://crates/app/src/main.rs#L339-L831)
 - [tray.rs:101-261](file://crates/app/src/tray.rs#L101-L261)
 - [switch.bat:1-118](file://switch.bat#L1-L118)
-- [make-tray-icons.py:1-97](file://tools/make-tray-icons.py#L1-L97)
+- [make-tray-icons.py:1-166](file://tools/make-tray-icons.py#L1-L166)
 
 ## Заключение
 

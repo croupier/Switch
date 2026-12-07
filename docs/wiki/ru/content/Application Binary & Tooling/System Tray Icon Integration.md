@@ -39,7 +39,7 @@
 
 Теперь любой видимый итог взаимодействия с треем — успешное переключение, неудачный запуск окна настройки и отравленный мьютекс движка — вызывает balloon-подтверждение, нацеленное на существующую иконку; уже открытое окно настройки вместо подсказки просто поднимается на передний план. Реализация сохраняет пару `(hWnd, uID)` иконки в статических атомиках (`TRAY_HWND`, `TRAY_UID`), чтобы win32-вызов `Shell_NotifyIconW(NIM_MODIFY, NIF_INFO)` мог обратиться к существующей иконке, хотя в `tray-icon` 0.28 публичного API для этого нет.
 
-Сопутствующий конвейер ресурсов лежит в `tools/make-tray-icons.py`. Он рисует два состояния 32×32 (зелёная стрелка — «кодирование работает», жёлтая перечёркнутая стрелка — «пауза») средствами Pillow: 4-кратное суперсэмплирование, затем уменьшение LANCZOS; пишет ровно `32*32*4` байт RGBA в `crates/app/assets/tray-on.rgba` и `crates/app/assets/tray-off.rgba` (их забирает `include_bytes!`) и выдаёт превью в `.sandbox/tray-*.png`.
+Сопутствующий конвейер ресурсов лежит в `tools/make-tray-icons.py`. Он рисует два состояния 32×32 (зелёная стрелка — «кодирование работает», жёлтая перечёркнутая стрелка — «пауза») средствами Pillow: 4-кратное суперсэмплирование, затем уменьшение LANCZOS; пишет ровно `32*32*4` байт RGBA в `crates/app/assets/tray-on.rgba` и `crates/app/assets/tray-off.rgba` (их забирает `include_bytes!`) и выдаёт превью в `.sandbox/tray-*.png`. Тот же генератор с 2026-12-08 выпускает и вторую пару — `tray-mac-on.rgba` и `tray-mac-off.rgba`: прозрачный фон и чёрный силуэт, потому что на macOS иконка строки состояния является template image и AppKit берёт из неё только альфу-маску; состояния там различаются формой (перечёркивающий штрих), а не цветом, и плашка выглядела бы залитым квадратом на всю высоту меню.
 
 **Источники раздела**
 - [tray.rs:1-87](file://crates/app/src/tray.rs#L1-L87)
@@ -338,9 +338,10 @@ flowchart TD
 | Пути вывода | `crates/app/assets/tray-on.rgba`, `crates/app/assets/tray-off.rgba` |
 | Превью | `.sandbox/tray-on.png`, `.sandbox/tray-off.png` (растяжение ×4 методом ближайшего соседа) |
 | Команда пересборки | `python tools/make-tray-icons.py`, затем пересборка `switch-app` |
+| Файлы для macOS | `crates/app/assets/tray-mac-on.rgba`, `tray-mac-off.rgba` — силуэт без плашки; превью `.sandbox/tray-mac-*-light.png` и `-dark.png` имитируют светлую и тёмную панель |
 
 **Источники раздела**
-- [make-tray-icons.py:1-97](file://tools/make-tray-icons.py#L1-L97)
+- [make-tray-icons.py:1-166](file://tools/make-tray-icons.py#L1-L166)
 
 #### Константы цветов и хелперы отрисовки
 
@@ -363,15 +364,15 @@ flowchart TD
 | `build(off)` | Сборка состояния: `key` → `arrow` (off-arrow если `off`, иначе on-arrow) → опциональный `slash` → уменьшение LANCZOS → принудительная альфа 255 |
 
 **Источники раздела**
-- [make-tray-icons.py:38-97](file://tools/make-tray-icons.py#L38-L97)
+- [make-tray-icons.py:47-166](file://tools/make-tray-icons.py#L47-L166)
 
 #### Почему фон полностью непрозрачен
 
-Критичная деталь описана в шапке скрипта и обеспечена в `build()`: Windows читает AND-маску `HICON` как **по байту на пиксель**, а не по биту. Поэтому используются только первые 128 байт маски, а решение «прозрачно/непрозрачно» для целых строк берётся из альфы первых строк. На полупрозрачных пикселях это вырывает куски изображения. При `alpha = 255` везде AND-маска нулевая, и иконка рисуется ровно как задумано. Отсюда обязательность `small.putalpha(255)`.
+Критичная деталь описана в шапке скрипта и обеспечена в `build()`: Windows читает AND-маску `HICON` как **по байту на пиксель**, а не по биту. Поэтому используются только первые 128 байт маски, а решение «прозрачно/непрозрачно» для целых строк берётся из альфы первых строк. На полупрозрачных пикселях это вырывает куски изображения. При `alpha = 255` везде AND-маска нулевая, и иконка рисуется ровно как задумано. Отсюда обязательность `small.putalpha(255)`. Относится это только к Windows-пути: `mac_glyph()` альфу не глушит, потому что template image в строке состояния macOS как раз читает альфа-маску, а плашка с `alpha = 255` дала бы чёрный квадрат.
 
 **Источники раздела**
-- [make-tray-icons.py:1-35](file://tools/make-tray-icons.py#L1-L35)
-- [make-tray-icons.py:73-90](file://tools/make-tray-icons.py#L73-L90)
+- [make-tray-icons.py:1-42](file://tools/make-tray-icons.py#L1-L42)
+- [make-tray-icons.py:130-146](file://tools/make-tray-icons.py#L130-L146)
 
 ### Компонент: поток перезапуска
 
@@ -507,7 +508,7 @@ graph LR
 **Источники диаграммы**
 - [Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 - [tray.rs:66-76](file://crates/app/src/tray.rs#L66-L76)
-- [make-tray-icons.py:1-20](file://tools/make-tray-icons.py#L1-L20)
+- [make-tray-icons.py:1-26](file://tools/make-tray-icons.py#L1-L26)
 
 Корневой `Cargo.toml` явно объявляет у крейта `windows` фичу `Win32_UI_Shell`, потому что balloon-путь трея нуждается в `Shell_NotifyIconW`, `NOTIFYICONDATAW`, `NIM_MODIFY`, `NIF_INFO`, `NIIF_INFO` и `NIIF_WARNING` с этого API-среза — фичи, которые были не нужны до появления balloon-слоя.
 
@@ -562,7 +563,7 @@ graph LR
 - [tray.rs:578-754](file://crates/app/src/tray.rs#L578-L754)
 - [tray.rs:651-733](file://crates/app/src/tray.rs#L651-L733)
 - [tray.rs:854-923](file://crates/app/src/tray.rs#L854-L923)
-- [make-tray-icons.py:1-35](file://tools/make-tray-icons.py#L1-L35)
+- [make-tray-icons.py:1-42](file://tools/make-tray-icons.py#L1-L42)
 
 ## Заключение
 
