@@ -58,6 +58,10 @@ const ICON_OFF: &[u8] = include_bytes!("../assets/tray-off.rgba");
 /// отвергнет буфер (размер байт = сторона² · 4).
 const ICON_SIZE: u32 = 32;
 
+/// Номер билда для бейджа на иконке: его подставляет `build.rs`. `0` — бейджа нет (релиз или
+/// сборка без `.git`), `NN+` — сборка с незакоммиченными правками, знак на иконке не рисуем.
+const BUILD: &str = env!("QEX_BUILD");
+
 /// Идентификаторы пунктов меню: по ним узнаём событие. `MenuEvent::set_event_handler` в
 /// библиотеке один на процесс, поэтому все пункты разбираем здесь же.
 const QUIT: &str = "switch.quit";
@@ -306,7 +310,79 @@ fn icon(off: bool) -> Result<Icon, String> {
     } else {
         (ICON_ON, "tray-on.rgba")
     };
-    Icon::from_rgba(bytes.to_vec(), ICON_SIZE, ICON_SIZE).map_err(|e| format!("{name}: {e}"))
+    let mut pixels = bytes.to_vec();
+    draw_build(&mut pixels, BUILD);
+    Icon::from_rgba(pixels, ICON_SIZE, ICON_SIZE).map_err(|e| format!("{name}: {e}"))
+}
+
+/// Светлая плашка под цифры: фон иконки — графит, тёмные цифры на нём не прочитать, а белое пятно
+/// видно и в зелёном, и в перечёркнутом состоянии.
+const BADGE_PLATE: [u8; 4] = [236, 240, 244, 255];
+const BADGE_INK: [u8; 4] = [16, 23, 32, 255];
+
+/// Цифры 3×5: по байту на ряд, старший из трёх битов — левый столбец. Масштаб 2 даёт 6×10 пикселя:
+/// меньше — в 16-пиксельном лотке нечитаемо, больше — закроет стрелку.
+const BADGE_FONT: [[u8; 5]; 10] = [
+    [0b111, 0b101, 0b101, 0b101, 0b111],
+    [0b010, 0b110, 0b010, 0b010, 0b111],
+    [0b111, 0b001, 0b111, 0b100, 0b111],
+    [0b111, 0b001, 0b111, 0b001, 0b111],
+    [0b101, 0b101, 0b111, 0b001, 0b001],
+    [0b111, 0b100, 0b111, 0b001, 0b111],
+    [0b111, 0b100, 0b111, 0b101, 0b111],
+    [0b111, 0b001, 0b010, 0b010, 0b010],
+    [0b111, 0b101, 0b111, 0b101, 0b111],
+    [0b111, 0b101, 0b111, 0b001, 0b111],
+];
+
+/// Пиксельная сетка буфера: ровно то, что лежит в `.rgba` — сторона в пикселях, RGBA по строкам.
+const ICON_PX: usize = ICON_SIZE as usize;
+
+/// Нарисовать номер билда в правом нижнем углу буфера RGBA.
+///
+/// Рисуем на лету, а не в `tools/make-tray-icons.py`: номер меняется на каждой сборке, и держать
+/// ради него второй комплект `.rgba` нечем. Показываем две последние цифры — трёхзначный номер
+/// коммита в 32 пикселя не влезает, полный виден в журнале.
+fn draw_build(buf: &mut [u8], build: &str) {
+    let n: u32 = match build.trim_end_matches('+').parse() {
+        Ok(0) | Err(_) => return,
+        Ok(v) => v % 100,
+    };
+    let text = n.to_string();
+    let w = 2 + text.len() * 6 + (text.len() - 1);
+    let h = 2 + 10;
+    let (x0, y0) = (ICON_PX - w, ICON_PX - h);
+    fill(buf, x0, y0, x0 + w - 1, y0 + h - 1, BADGE_PLATE);
+    for (i, digit) in text.bytes().enumerate() {
+        let glyph = &BADGE_FONT[(digit - b'0') as usize];
+        for (row, bits) in glyph.iter().enumerate() {
+            for col in 0..3 {
+                if bits & (1 << (2 - col)) != 0 {
+                    for dy in 0..2 {
+                        for dx in 0..2 {
+                            put(buf, x0 + 1 + i * 7 + col * 2 + dx, y0 + 1 + row * 2 + dy, BADGE_INK);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn put(buf: &mut [u8], x: usize, y: usize, color: [u8; 4]) {
+    if x >= ICON_PX || y >= ICON_PX {
+        return;
+    }
+    let i = (y * ICON_PX + x) * 4;
+    buf[i..i + 4].copy_from_slice(&color);
+}
+
+fn fill(buf: &mut [u8], x0: usize, y0: usize, x1: usize, y1: usize, color: [u8; 4]) {
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            put(buf, x, y, color);
+        }
+    }
 }
 
 /// Запустить поток трея и запомнить его для [`quit`]. Ошибок не возвращаем принципиально:
@@ -694,9 +770,16 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
             }
         })));
     }
+    // Номер билда в журнале нужен живым проверкам: по нему видно, какая именно сборка поднялась
+    // после правки. При `QEX_BADGE=0` (релиз) приставки нет — лог остаётся как у установочной версии.
+    let build = if BUILD == "0" {
+        String::new()
+    } else {
+        format!(" · билд {BUILD}")
+    };
     journal.line(&format!(
         "tray: иконка в трее (левый клик — вкл/выкл, правый — меню: одиночный хоткей, двойной \
-         хоткей, галочки раскладки и умная замена; конфиг {})",
+         хоткей, галочки раскладки и умная замена; конфиг {}{build})",
         config.display()
     ));
     THREAD_ID.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
@@ -896,4 +979,49 @@ fn toggle(journal: &Journal, engine: &Arc<Mutex<Engine>>, suppress: &AtomicBool)
         false,
         journal,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blank() -> Vec<u8> {
+        vec![7; ICON_PX * ICON_PX * 4]
+    }
+
+    fn pixel(buf: &[u8], x: usize, y: usize) -> [u8; 4] {
+        let i = (y * ICON_PX + x) * 4;
+        buf[i..i + 4].try_into().expect("пиксель внутри буфера")
+    }
+
+    #[test]
+    fn build_zero_leaves_the_icon_alone() {
+        // Релизная сборка (`QEX_BADGE=0`) обязана не трогать картинку состояния вовсе.
+        let base = blank();
+        let mut painted = base.clone();
+        draw_build(&mut painted, "0");
+        assert_eq!(base, painted, "нулевой номер нарисовал бейдж");
+    }
+
+    #[test]
+    fn badge_sits_in_the_bottom_right_corner() {
+        let mut buf = blank();
+        draw_build(&mut buf, "214");
+        assert_eq!(pixel(&buf, 31, 31), BADGE_PLATE, "в углу нет плашки");
+        assert_eq!(pixel(&buf, 0, 0), [7, 7, 7, 7], "бейдж залез на стрелку");
+        let ink = buf
+            .chunks_exact(4)
+            .filter(|p| *p == BADGE_INK)
+            .count();
+        assert!(ink > 0, "цифр не видно");
+    }
+
+    #[test]
+    fn dirty_marker_does_not_change_the_picture() {
+        let mut plain = blank();
+        let mut dirty = blank();
+        draw_build(&mut plain, "214");
+        draw_build(&mut dirty, "214+");
+        assert_eq!(plain, dirty, "плюс незакоммиченного должен остаться в журнале");
+    }
 }
