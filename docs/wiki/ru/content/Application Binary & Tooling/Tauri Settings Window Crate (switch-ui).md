@@ -93,7 +93,7 @@ graph TB
 | Поле | Значение | Эффект |
 |---|---|---|
 | `productName` | `qexSwitcher` | Отображаемое имя в генерируемых артефактах; `switch-ui.exe` оно не меняет |
-| `version` | `0.2.0` | Версия, сообщаемая Tauri при генерации контекста |
+| `version` | `0.3.0` | Версия, сообщаемая Tauri при генерации контекста |
 | `identifier` | `su.qex.switcher.ui` | Идентификатор приложения, используемый группировкой в стиле Windows AppUserModelID |
 | `build.frontendDist` | `web` | Каталог, считаемый встроенным SPA |
 | `app.withGlobalTauri` | `true` | Делает `window.__TAURI__` доступным для `app.js`, чтобы команды вызывались без кастомного моста |

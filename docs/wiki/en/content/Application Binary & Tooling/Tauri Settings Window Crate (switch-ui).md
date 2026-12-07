@@ -93,7 +93,7 @@ The configuration is intentionally narrow: there is exactly one window, no bundl
 | Field | Value | Effect |
 |---|---|---|
 | `productName` | `qexSwitcher` | Display name shown in generated artifacts; does not change `switch-ui.exe` |
-| `version` | `0.2.0` | Version reported to Tauri during context generation |
+| `version` | `0.3.0` | Version reported to Tauri during context generation |
 | `identifier` | `su.qex.switcher.ui` | Application identifier used by Windows AppUserModelID-style grouping |
 | `build.frontendDist` | `web` | Directory treated as the embedded SPA |
 | `app.withGlobalTauri` | `true` | Makes `window.__TAURI__` available to `app.js` so commands can be invoked without a custom bridge |
