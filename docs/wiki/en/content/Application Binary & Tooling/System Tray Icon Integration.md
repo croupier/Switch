@@ -43,7 +43,7 @@ A companion asset pipeline lives in `tools/make-tray-icons.py`. It draws two 32�
 
 **Section sources**
 - [tray.rs:1-87](file://crates/app/src/tray.rs#L1-L87)
-- [main.rs:1-74](file://crates/app/src/main.rs#L1-L74)
+- [main.rs:1-79](file://crates/app/src/main.rs#L1-L79)
 - [Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 
 ## Project Structure
@@ -90,13 +90,13 @@ graph TB
 
 **Diagram sources**
 - [tray.rs:1-64](file://crates/app/src/tray.rs#L1-L64)
-- [main.rs:1-74](file://crates/app/src/main.rs#L1-L74)
+- [main.rs:1-79](file://crates/app/src/main.rs#L1-L79)
 - [engine.rs:1-60](file://crates/core/src/engine.rs#L1-L60)
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 **Section sources**
 - [tray.rs:1-64](file://crates/app/src/tray.rs#L1-L64)
-- [main.rs:1-74](file://crates/app/src/main.rs#L1-L74)
+- [main.rs:1-79](file://crates/app/src/main.rs#L1-L79)
 - [Cargo.toml:1-25](file://Cargo.toml#L1-L25)
 
 ## Core Components
@@ -112,7 +112,7 @@ Errors during spawn are intentionally dropped — an absent tray icon should nev
 
 **Section sources**
 - [tray.rs:334-339](file://crates/app/src/tray.rs#L334-L339)
-- [main.rs:971-975](file://crates/app/src/main.rs#L971-L975)
+- [main.rs:1001-1005](file://crates/app/src/main.rs#L1001-L1005)
 
 ### Message-Only Window Pump
 
@@ -146,7 +146,7 @@ The IPC handler in `main.rs` also invokes `switch_win::stop_listen()` from withi
 
 **Section sources**
 - [tray.rs:345-356](file://crates/app/src/tray.rs#L345-L356)
-- [main.rs:304-353](file://crates/app/src/main.rs#L304-L353)
+- [main.rs:309-358](file://crates/app/src/main.rs#L309-L358)
 - [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ### Exit Confirmation ("Да/Нет")
@@ -252,7 +252,7 @@ sequenceDiagram
 
 **Diagram sources**
 - [tray.rs:578-754](file://crates/app/src/tray.rs#L578-L754)
-- [main.rs:458-570](file://crates/app/src/main.rs#L458-L570)
+- [main.rs:463-595](file://crates/app/src/main.rs#L463-L595)
 - [engine.rs:228-249](file://crates/core/src/engine.rs#L228-L249)
 
 ## Detailed Component Analysis
@@ -408,7 +408,7 @@ Key ordering guarantees from the source comments:
 - `DETACHED_PROCESS` = `0x0000_0008` (corrected from `0x0000_0010`, which was `CREATE_NEW_CONSOLE`); combined with `CREATE_NEW_PROCESS_GROUP = 0x0000_0200`.
 
 **Section sources**
-- [main.rs:304-353](file://crates/app/src/main.rs#L304-L353)
+- [main.rs:309-358](file://crates/app/src/main.rs#L309-L358)
 - [tray.rs:345-356](file://crates/app/src/tray.rs#L345-L356)
 
 ## Balloon Confirmation UX

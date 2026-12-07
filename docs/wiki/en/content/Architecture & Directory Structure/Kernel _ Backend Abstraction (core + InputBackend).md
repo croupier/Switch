@@ -361,7 +361,7 @@ The hook callback returns `LRESULT(1)` for suppressed events so applications do 
 `deliver` is executed in the worker thread so journaling, console printing, clipboard access, child spawning, and synthetic key delays do not starve the hook callback.
 
 **Section sources**
-- [main.rs:667-834](file://crates/app/src/main.rs#L667-L834)
+- [main.rs:697-864](file://crates/app/src/main.rs#L697-L864)
 
 ### Full Event Pipeline: Press to Environment Variables
 
@@ -399,7 +399,7 @@ sequenceDiagram
 **Diagram sources**
 - [hook.rs:97-121](file://crates/win/src/hook.rs#L97-L121)
 - [engine.rs:92-216](file://crates/core/src/engine.rs#L92-L216)
-- [main.rs:667-976](file://crates/app/src/main.rs#L667-L976)
+- [main.rs:697-1006](file://crates/app/src/main.rs#L697-L1006)
 - [action.rs:15-99](file://crates/core/src/action.rs#L15-L99)
 
 `Action::describe` converts a `Fire` into the `QEX_*` environment variable map:
@@ -417,7 +417,7 @@ Clipboard recoding runs before the external action. It waits for physical modifi
 
 **Section sources**
 - [action.rs:15-99](file://crates/core/src/action.rs#L15-L99)
-- [main.rs:835-1007](file://crates/app/src/main.rs#L835-L1007)
+- [main.rs:865-1037](file://crates/app/src/main.rs#L865-L1037)
 
 ### Stale-Gap Expiry Policy (`STALE_GAP_MS = 3_000`)
 
@@ -567,8 +567,8 @@ Potential optimization targets for very large rule sets include indexing rules b
 **Section sources**
 - [engine.rs:111-190](file://crates/core/src/engine.rs#L111-L190)
 - [hook.rs:86-95](file://crates/win/src/hook.rs#L86-L95)
-- [main.rs:688-834](file://crates/app/src/main.rs#L688-L834)
-- [main.rs:835-951](file://crates/app/src/main.rs#L835-L951)
+- [main.rs:718-864](file://crates/app/src/main.rs#L718-L864)
+- [main.rs:865-981](file://crates/app/src/main.rs#L865-L981)
 
 ## Troubleshooting Guide
 
@@ -588,7 +588,7 @@ The journal records listen start, fired rules, recode results, recode errors, an
 **Section sources**
 - [engine.rs:92-118](file://crates/core/src/engine.rs#L92-L118)
 - [engine.rs:143-163](file://crates/core/src/engine.rs#L143-L163)
-- [main.rs:690-976](file://crates/app/src/main.rs#L690-L976)
+- [main.rs:720-1006](file://crates/app/src/main.rs#L720-L1006)
 
 ## Conclusion
 

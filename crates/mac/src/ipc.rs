@@ -57,6 +57,13 @@ pub enum Signal {
     Pause,
     /// Окно настройки закрылось — снять [`Signal::Pause`].
     Resume,
+    /// Притупить перекодировку по команде человека: в отличие от [`Signal::Pause`] смерть
+    /// приславшего процесса паузу не снимает — только [`Signal::Resume`] или перезапуск.
+    ///
+    /// `switch --signal pause` из терминала жил ровно до следующего шага сторожа: просителя уже
+    /// нет, и пауза снималась сама. Замер 2026-12-07 на мини — `Pause` в 12:30:52.908, «мертво» в
+    /// 12:30:53.914. Для человека ключ выглядел сломанным.
+    Mute,
 }
 
 impl Signal {
@@ -68,6 +75,7 @@ impl Signal {
             Signal::Takeover => 2,
             Signal::Pause => 3,
             Signal::Resume => 4,
+            Signal::Mute => 5,
         }
     }
 
@@ -77,6 +85,7 @@ impl Signal {
             2 => Some(Signal::Takeover),
             3 => Some(Signal::Pause),
             4 => Some(Signal::Resume),
+            5 => Some(Signal::Mute),
             _ => None,
         }
     }
@@ -571,6 +580,7 @@ mod tests {
             Signal::Takeover,
             Signal::Pause,
             Signal::Resume,
+            Signal::Mute,
         ] {
             assert_eq!(Signal::from_code(signal.code()), Some(signal));
         }

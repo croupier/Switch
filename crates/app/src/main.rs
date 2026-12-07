@@ -67,6 +67,11 @@ static RESTART: AtomicBool = AtomicBool::new(false);
 #[cfg(any(windows, target_os = "macos"))]
 static MUTED_PID: AtomicU32 = AtomicU32::new(0);
 
+/// Значение [`MUTED_PID`] для паузы из `--signal pause`: следить не за кем, такую паузу снимает
+/// только `--signal resume` или перезапуск. Реального процесса с таким pid в системе нет.
+#[cfg(any(windows, target_os = "macos"))]
+const MUTE_FOREVER: u32 = u32::MAX;
+
 /// Нить-сторож паузы — ровно одна на процесс (см. [`spawn_watchdog`]).
 #[cfg(any(windows, target_os = "macos"))]
 static WATCHDOG: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> =
@@ -503,9 +508,11 @@ const WATCHDOG_STEP_MS: u64 = 1000;
 /// фокуса. Пока мы притуплены, движок ведёт себя как на паузе из трея — клавиши идут приложениям,
 /// действие не запускается, — и в окно записи не прилетают наши же Ctrl+C/Ctrl+V/стрелки.
 ///
-/// `pid` — отправитель сигнала (окно настройки). При `on = false` не важен.
+/// `pid` — отправитель сигнала: окно настройки либо [`MUTE_FOREVER`], если паузу попросил
+/// `--signal pause` и больше следить не за кем. При `on = false` не важен.
 #[cfg(any(windows, target_os = "macos"))]
 fn set_muted(engine: &Arc<std::sync::Mutex<Engine>>, journal: &Arc<Journal>, on: bool, pid: u32) {
+    let sticky = pid == MUTE_FOREVER;
     let mut guard = match engine.lock() {
         Ok(guard) => guard,
         Err(_) => return,
@@ -519,7 +526,9 @@ fn set_muted(engine: &Arc<std::sync::Mutex<Engine>>, journal: &Arc<Journal>, on:
             // снимет паузу под живым окном записи. Дальше наши Ctrl+C/Ctrl+V прилетают в окно, и
             // человек видит «запись не работает».
             MUTED_PID.store(pid, Ordering::SeqCst);
-            spawn_watchdog(engine, journal);
+            if !sticky {
+                spawn_watchdog(engine, journal);
+            }
         }
         return;
     }
@@ -527,17 +536,25 @@ fn set_muted(engine: &Arc<std::sync::Mutex<Engine>>, journal: &Arc<Journal>, on:
     drop(guard);
     MUTED_PID.store(if on { pid } else { 0 }, Ordering::SeqCst);
     if on {
+        if sticky {
+            journal.line(
+                "ipc: пауза по команде — перекодировка спит, пока не придёт resume или перезапуск",
+            );
+            // Сторож не нужен: проситель из CLI умирает сразу, и слежение за ним сняло бы паузу за
+            // WATCHDOG_STEP_MS — ровно то, что делал `--signal pause` до сигнала `Mute`.
+            return;
+        }
         journal.line(&format!(
-            "ipc: окно настройки (pid {pid}) просит паузу — перекодировка замирает, клавиши идут \
+            "ipc: pid {pid} просит паузу — перекодировка замирает, клавиши идут \
              приложениям"
         ));
         spawn_watchdog(engine, journal);
     } else {
-        journal.line("ipc: окно настройки отпустило паузу — перекодировка снова работает");
+        journal.line("ipc: проситель паузы снял её сам — перекодировка снова работает");
     }
 }
 
-/// Следить, жив ли процесс окна, и снять паузу самим, если окно убили.
+/// Следить, жив ли процесс, который просил паузу, и снять паузу самим, если его убили.
 ///
 /// Без этой страховки `taskkill` окна настройки (или его вылет) оставил бы человека с программой,
 /// которая «ничего не делает», — а по журналу это выглядит как сломанный хоткей. Нить одна на
@@ -566,11 +583,19 @@ fn spawn_watchdog(engine: &Arc<std::sync::Mutex<Engine>>, journal: &Arc<Journal>
                 if watched == 0 {
                     break;
                 }
+                if watched == MUTE_FOREVER {
+                    // Пауза из `--signal pause`: просителя нет по замыслу, и будить перекодировку
+                    // «потому что pid мёртв» — значит снимать её тайком. Нить держим: за это время
+                    // может открыться окно записи, и его pid придёт сюда же через `MUTED_PID`.
+                    // Если бы тут был `break`, окно, пришедшее в тот же шаг опроса, застало бы
+                    // уже уснувшего сторожа — и убитое окно оставило бы программу на паузе.
+                    continue;
+                }
                 if platform::process::alive(watched) {
                     continue;
                 }
                 journal_watch.line(&format!(
-                    "ipc: окно настройки (pid {watched}) мертво — снимаю паузу сам, Resume не \
+                    "ipc: проситель паузы (pid {watched}) мёртв — снимаю паузу сам, Resume не \
                      придёт"
                 ));
                 set_muted(&engine_watch, &journal_watch, false, 0);
@@ -633,6 +658,9 @@ fn spawn_signals(journal: &Arc<Journal>, engine: &Arc<std::sync::Mutex<Engine>>)
                         set_muted(&engine_ipc, &journal, true, from);
                     }
                 }
+                // Команда человека: притупиться без привязки к жизни просителя. Pid здесь не нужен
+                // — следить не за кем, паузу снимает только `resume` или перезапуск.
+                platform::ipc::Signal::Mute => set_muted(&engine_ipc, &journal, true, MUTE_FOREVER),
                 platform::ipc::Signal::Resume => set_muted(&engine_ipc, &journal, false, 0),
             }
         },
@@ -649,11 +677,13 @@ fn send_signal(name: &str) -> Result<String, String> {
     let signal = match name.to_ascii_lowercase().as_str() {
         "reload" => platform::ipc::Signal::Reload,
         "takeover" => platform::ipc::Signal::Takeover,
-        "pause" => platform::ipc::Signal::Pause,
+        // Человек говорит «pause», а окно настройки говорит `Pause` и ждёт, что за его жизнью
+        // проследят. Поэтому CLI-пауза — это `Mute`: у команды проситель умирает сразу.
+        "pause" | "mute" => platform::ipc::Signal::Mute,
         "resume" => platform::ipc::Signal::Resume,
         other => {
             return Err(format!(
-                "--signal: ждали reload, takeover, pause или resume, получено {other:?}"
+                "--signal: ждали reload, takeover, pause (mute) или resume, получено {other:?}"
             ));
         }
     };
@@ -950,11 +980,11 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     // которую человек набирает в окне.
     #[cfg(any(windows, target_os = "macos"))]
     if let Some(pid) = opts.pause {
-        if platform::process::alive(pid) {
+        if pid == MUTE_FOREVER || platform::process::alive(pid) {
             set_muted(&engine, journal, true, pid);
         } else {
             journal.line(&format!(
-                "start: окно настройки (pid {pid}) уже мертво — паузу не наследую"
+                "start: проситель паузы (pid {pid}) уже мёртв — паузу не наследую"
             ));
         }
     }
@@ -2055,9 +2085,10 @@ qexSwitcher — переключатель раскладки по горячи�
                                            делает запуск новой копии программы — прежний экземпляр
                                            уходит сам, а после двух секунд ожидания снимается
                                            принудительно
-  switch --signal pause                    притупить перекодировку (это делает окно настройки, когда
-                                           оно в фокусе: наши Ctrl+C/Ctrl+V не должны лететь в окно)
-  switch --signal resume                   разбудить перекодировку после окна
+  switch --signal pause                    притупить перекодировку до --signal resume или
+                                           перезапуска; окно настройки просит мягче — его пауза
+                                           держится, пока окно живо, и снимается сама
+  switch --signal resume                   разбудить перекодировку после паузы
   switch --send \"ctrl+shift\" [--count 2]     отправить комбинацию в систему (проверка)
   switch --selftest \"rctrl\" --count 2        слушать и сразу отправить самому себе
   switch --selftest \"\"                       то же, но с комбинацией из конфига

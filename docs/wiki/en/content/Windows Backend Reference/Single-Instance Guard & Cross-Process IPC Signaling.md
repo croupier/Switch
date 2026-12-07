@@ -85,7 +85,7 @@ graph TB
 - [lib.rs:1-10](file://crates/win/src/lib.rs#L1-L10)
 - [instance.rs:1-30](file://crates/win/src/instance.rs#L1-L30)
 - [ipc.rs:1-35](file://crates/win/src/ipc.rs#L1-L35)
-- [main.rs:351-492](file://crates/app/src/main.rs#L351-L492)
+- [main.rs:356-497](file://crates/app/src/main.rs#L356-L497)
 
 The `switch-win` crate declares three dependencies: `switch-core`, `thiserror`, and the `windows` bindings that expose `CreateMutexW`, `RegisterWindowMessageW`, `CreateWindowExW`, `FindWindowExW`, `PostThreadMessageW`, and related messaging APIs. `instance.rs` uses the threading foundation subset; `ipc.rs` uses the Windows-and-messaging subset plus `GetModuleHandleW` from the library loader.
 
@@ -103,7 +103,7 @@ Two public surfaces are consumed beyond the crate:
 | `SETTINGS` constant | `instance.rs` | Per-window mutex `Local\QEX.Switch.settings` guarding the recording dialog | UI/window module |
 | `Guard(HANDLE)` | `instance.rs` | RAII guard whose `Drop` calls `CloseHandle`, freeing the mutex immediately | `instance::acquire` return value; `hook` module holds one while listening |
 | `acquire(name)` | `instance.rs` | Claims a named mutex; returns `Err(String)` when it fails | `hook` module at startup, `acquire_listener` |
-| `Signal { Reload, Takeover, Pause, Resume }` | `ipc.rs` | Message type with a `name()` string and ids resolved via `RegisterWindowMessageW` | `main.rs` `send_signal`, `notify_reload`; IPC message dispatch |
+| `Signal { Reload, Takeover, Pause, Resume, Mute }` | `ipc.rs` | Message type with a `name()` string and ids resolved via `RegisterWindowMessageW` | `main.rs` `send_signal`, `notify_reload`; IPC message dispatch |
 | `spawn(on_signal, journal)` | `ipc.rs` | Creates the handler closure, registers the message ids, starts the message-loop thread | `main.rs` `run` |
 | `shutdown()` | `ipc.rs` | Posts `WM_QUIT` to the worker thread id, joins the thread, clears the handler | `main.rs` before restart / exit |
 | `post(signal)` | `ipc.rs` | Finds the listener window by class, posts the signal, returns the receiver's pid | `main.rs` `acquire_listener`, `send_signal` |
@@ -111,8 +111,8 @@ Two public surfaces are consumed beyond the crate:
 
 **Section sources**
 - [instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
-- [ipc.rs:1-375](file://crates/win/src/ipc.rs#L1-L375)
-- [main.rs:351-547](file://crates/app/src/main.rs#L351-L547)
+- [ipc.rs:1-385](file://crates/win/src/ipc.rs#L1-L385)
+- [main.rs:356-564](file://crates/app/src/main.rs#L356-L564)
 
 ## Architecture Overview
 
@@ -153,10 +153,10 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [ipc.rs:1-200](file://crates/win/src/ipc.rs#L1-L200)
-- [ipc.rs:201-375](file://crates/win/src/ipc.rs#L201-L375)
-- [main.rs:351-492](file://crates/app/src/main.rs#L351-L492)
-- [main.rs:648-677](file://crates/app/src/main.rs#L648-L677)
+- [ipc.rs:1-210](file://crates/win/src/ipc.rs#L1-L210)
+- [ipc.rs:211-385](file://crates/win/src/ipc.rs#L211-L385)
+- [main.rs:356-497](file://crates/app/src/main.rs#L356-L497)
+- [main.rs:676-707](file://crates/app/src/main.rs#L676-L707)
 
 The critical invariant is ordering: the `Guard` is dropped *after* `shutdown()` runs, and `shutdown()` blocks until the message loop thread exits. Only then can a freshly launched second process claim the name without colliding with the dying window still findable by `FindWindowExW`.
 
@@ -242,7 +242,7 @@ Messages are identified via `RegisterWindowMessageW` rather than a hand-picked `
 
 #### `Signal` Enum and Message Ids
 
-`pub enum Signal { Reload, Takeover, Pause, Resume }` derives `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` because it is passed across closures and stored in the static `IDS` table.
+`pub enum Signal { Reload, Takeover, Pause, Resume, Mute }` derives `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` because it is passed across closures and stored in the static `IDS` table.
 
 | Variant | Meaning | `name()` string |
 | --- | --- | --- |
@@ -250,10 +250,13 @@ Messages are identified via `RegisterWindowMessageW` rather than a hand-picked `
 | `Takeover` | A newer copy is launching and the old one must exit normally so it releases the listener name | `QEX.Switch.takeover` |
 | `Pause` | Settings window opened — mute recoding while the recording window is alive | `QEX.Switch.pause` |
 | `Resume` | Settings window closed — restore recoding | `QEX.Switch.resume` |
+| `Mute` | A person asked for the pause from the command line (`switch --signal pause`) — mute recoding until `Resume`, with no requester to watch | `QEX.Switch.mute` |
 
 The `Pause` / `Resume` pair is wired by the Tauri settings window: while the window is open, anything that would inject keystrokes into the active foreground window (Ctrl+C, Ctrl+V, arrow keys) would land back into the recording dialog itself, corrupting the hotkey being recorded. The window posts `Pause` on open/focus and `Resume` on close/unfocus, and the listener tracks the requesting window's pid so the watchdog can detect whether that window has died unexpectedly.
 
-`ALL` is a const array listing the four variants in registration order, and `IDS` stores exactly four `(u32, Signal)` tuples — one per variant. This is documented as essential: the tuple index must match the variant order, otherwise "Pause arrives as Takeover" becomes possible.
+`Mute` exists because that pid watch is exactly what a CLI pause must not inherit: the `--signal` process exits right after posting, so a `Pause` from it would be cancelled by the watchdog one polling step later (measured 2026-12-07: `Pause` at 12:32:04.722, «мертво» at 12:32:05.723). `Mute` carries no meaningful pid and is released only by `Resume` or a restart.
+
+`ALL` is a const array listing the five variants in registration order, and `IDS` stores exactly five `(u32, Signal)` tuples — one per variant. This is documented as essential: the tuple index must match the variant order, otherwise "Pause arrives as Takeover" becomes possible.
 
 `name(self)` returns `'static str` carrying a `QEX.` prefix to avoid collisions with unrelated registered messages. `message_id(self)` encodes that name to UTF-16 with a null terminator and calls `RegisterWindowMessageW`; the result is cached internally since the function is idempotent with a given string, so repeated calls (from both sender and receiver) return the same id.
 
@@ -302,7 +305,7 @@ The ordering (post `WM_QUIT`, then join, then clear) guarantees the window actua
 
 `run` executes entirely on the `switch-ipc` thread and follows a strict sequence:
 
-1. Resolve both message ids via `Signal::Reload.message_id()` and `Signal::Takeover.message_id()` (and the same for `Pause` / `Resume`) and store the four tuples under `IDS`.
+1. Resolve each message id through `Signal::message_id()` — `Reload`, `Takeover`, `Pause`, `Resume`, `Mute` — and store the five tuples under `IDS`.
 2. Look up the module handle with `GetModuleHandleW(None)`. If this fails, call `clear_ids()` and return — nothing useful could have been registered.
 3. Build a `WNDCLASSW` struct with `lpfnWndProc` pointing at `wnd_proc`, `hInstance` from the module handle, and `lpszClassName` from the encoded class name.
 4. Call `RegisterClassW(&class)`. A return value of `0` combined with `GetLastError() == ERROR_CLASS_ALREADY_EXISTS` means the class was already registered by an earlier `spawn` in this same process — which is expected during repeated starts. In that case the function continues, because the window still needs to be created. Any other error causes `clear_ids()` and an early return.
@@ -372,8 +375,8 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [ipc.rs:300-375](file://crates/win/src/ipc.rs#L300-L375)
-- [main.rs:351-492](file://crates/app/src/main.rs#L351-L492)
+- [ipc.rs:310-385](file://crates/win/src/ipc.rs#L310-L385)
+- [main.rs:356-497](file://crates/app/src/main.rs#L356-L497)
 
 #### How the Caller Uses the Pid
 
@@ -385,16 +388,16 @@ Both consumers in `main.rs` treat the returned pid as a display/debugging value:
 When `shutdown` finally runs, `notify_reload` reports `"config: выключил приемник, слушаю сам (pid {self_pid})"` to make the handover explicit.
 
 **Section sources**
-- [ipc.rs:1-375](file://crates/win/src/ipc.rs#L1-L375)
-- [main.rs:648-740](file://crates/app/src/main.rs#L648-L740)
+- [ipc.rs:1-385](file://crates/win/src/ipc.rs#L1-L385)
+- [main.rs:676-770](file://crates/app/src/main.rs#L676-L770)
 
 #### Class Name Change Requirement
 
 The `CLASS` constant is `const CLASS: &str = "QEX.Switch.listener"`, and the comment beside it states plainly: it is the *only* thing by which another process finds us, so changing it can only happen together with rebuilding all assemblies. This constraint matters because `FindWindowExW` compares the class name as a whole string, and a mismatch between a compiled sender and a running receiver produces the "listener not found" error rather than a crash.
 
 **Section sources**
-- [ipc.rs:1-375](file://crates/win/src/ipc.rs#L1-L375)
-- [main.rs:648-740](file://crates/app/src/main.rs#L648-L740)
+- [ipc.rs:1-385](file://crates/win/src/ipc.rs#L1-L385)
+- [main.rs:676-770](file://crates/app/src/main.rs#L676-L770)
 
 ### The Takeover Flow from `main.rs`
 
@@ -437,9 +440,9 @@ stateDiagram-v2
 ```
 
 **Diagram sources**
-- [ipc.rs:130-258](file://crates/win/src/ipc.rs#L130-L258)
-- [ipc.rs:300-375](file://crates/win/src/ipc.rs#L300-L375)
-- [main.rs:351-492](file://crates/app/src/main.rs#L351-L492)
+- [ipc.rs:140-268](file://crates/win/src/ipc.rs#L140-L268)
+- [ipc.rs:310-385](file://crates/win/src/ipc.rs#L310-L385)
+- [main.rs:356-497](file://crates/app/src/main.rs#L356-L497)
 
 ## Dependency Analysis
 
@@ -526,9 +529,9 @@ The following table maps symptoms to likely causes and resolutions.
 
 **Section sources**
 - [instance.rs:31-84](file://crates/win/src/instance.rs#L31-L84)
-- [ipc.rs:130-375](file://crates/win/src/ipc.rs#L130-L375)
-- [main.rs:351-547](file://crates/app/src/main.rs#L351-L547)
-- [main.rs:648-740](file://crates/app/src/main.rs#L648-L740)
+- [ipc.rs:140-385](file://crates/win/src/ipc.rs#L140-L385)
+- [main.rs:356-564](file://crates/app/src/main.rs#L356-L564)
+- [main.rs:676-770](file://crates/app/src/main.rs#L676-L770)
 
 ## Conclusion
 
@@ -540,6 +543,6 @@ The following table maps symptoms to likely causes and resolutions.
 - `ipc::post` now returns `Result<u32, String>` where success carries the **listener's** pid obtained via `GetWindowThreadProcessId`, so callers surface the exact address they reached rather than their own pid — a distinction the doc comment calls out because mixing the two costs lost time when diagnosing which listener handled a reload. The duplicate `FindWindowExF` (in `owner()` and again inside `post`) makes the race between the two windows explicit rather than a silent crash.
 - The expanded `Signal` enum now covers `Reload`, `Takeover`, `Pause` and `Resume`, all registered through the same `RegisterWindowMessageW` mechanism and mapped through the fixed-order `ALL`/`IDS` table. `Pause`/`Resume` are used by the Tauri settings window to mute recoding while hotkey recording is happening.
 - The takeover path in `main.rs` layers policy on top of these primitives: polite `Signal::Takeover` + polling, an `owner()` check that refuses to kill a different process's listener (protecting the actual winner in a race), and `process::terminate` as the bounded fallback.
-- The class name `QEX.Switch.listener` and the four message names `QEX.Switch.reload`, `QEX.Switch.takeover`, `QEX.Switch.pause`, `QEX.Switch.resume` are the inter-process protocol surface; the comment on `CLASS` correctly marks a name change as a coordinated rebuild of every assembly.
+- The class name `QEX.Switch.listener` and the five message names `QEX.Switch.reload`, `QEX.Switch.takeover`, `QEX.Switch.pause`, `QEX.Switch.resume`, `QEX.Switch.mute` are the inter-process protocol surface; the comment on `CLASS` correctly marks a name change as a coordinated rebuild of every assembly.
 
 The resulting behavior is what users expect: editing the config applies without opening a tray icon, a second launch yields the first back instead of hiding its keys, and the settings window can record hotkeys without its own synthetic keystrokes breaking the recording.

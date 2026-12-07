@@ -465,7 +465,7 @@ Tray integration is compiled only for Windows and declared in the Windows featur
 1. Confirm the binary was built for Windows and includes Windows-specific components.
 2. Ensure the tray code path is enabled by the Windows feature gate rather than being silently excluded.
 3. Verify that an instance actually started normally. Tray callbacks are owned by the running listener; a crash during listener setup will leave no icon.
-4. Check that the earlier IPC signal branch did not intercept the command unintentionally. Commands ending in `--signal reload`, `--signal takeover`, `--signal pause`, or `--signal resume` are designed to contact an existing window and exit without owning the tray lifecycle themselves.
+4. Check that the earlier IPC signal branch did not intercept the command unintentionally. Commands ending in `--signal reload`, `--signal takeover`, `--signal pause` (or its alias `mute`), or `--signal resume` are designed to contact an existing window and exit without owning the tray lifecycle themselves.
 5. Review the journal for a startup error printed before tray registration.
 6. Remember that the normal exit path calls both `shutdown()` on the IPC guard and `tray::quit()`, so an icon can survive only if the process terminates unexpectedly without reaching that cleanup.
 

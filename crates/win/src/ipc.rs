@@ -61,14 +61,23 @@ pub enum Signal {
     Pause,
     /// Окно настройки закрылось — снять [`Signal::Pause`].
     Resume,
+    /// Притупить перекодировку по команде человека: в отличие от [`Signal::Pause`] смерть
+    /// приславшего процесса паузу не снимает — только [`Signal::Resume`] или перезапуск.
+    ///
+    /// `Pause` придуман для окна записи, которое живёт всё время паузы и за которое слушатель
+    /// следит. У `switch --signal pause` процесса-просителя к тому моменту уже нет, и сторож
+    /// снимал паузу через шаг опроса: замер 2026-12-07 — `Pause` в 12:32:04.722, «мертво» в
+    /// 12:32:05.723. Для человека это выглядело как сломанный ключ.
+    Mute,
 }
 
 /// Все сигналы, которые умеет принимать слушатель. Порядок = порядок id в [`IDS`].
-const ALL: [Signal; 4] = [
+const ALL: [Signal; 5] = [
     Signal::Reload,
     Signal::Takeover,
     Signal::Pause,
     Signal::Resume,
+    Signal::Mute,
 ];
 
 impl Signal {
@@ -80,6 +89,7 @@ impl Signal {
             Signal::Takeover => "QEX.Switch.takeover",
             Signal::Pause => "QEX.Switch.pause",
             Signal::Resume => "QEX.Switch.resume",
+            Signal::Mute => "QEX.Switch.mute",
         }
     }
 
@@ -106,8 +116,8 @@ type Handler = Arc<dyn Fn(Signal, u32) + Send + Sync + 'static>;
 static HANDLER: Mutex<Option<Handler>> = Mutex::new(None);
 
 /// Держим id, чтобы в процедуре не звать `RegisterWindowMessageW` на каждое сообщение.
-/// Пары «id → сигнал» ровно те, что перечислены в [`ALL`]: четыре зарегистрированных имени — это
-/// четыре разных числа, и угадывать по старым двум было бы «сигнал Pause долетит как Takeover».
+/// Пары «id → сигнал» ровно те, что перечислены в [`ALL`]: каждое зарегистрированное имя — своё
+/// число, и угадывать по прежним двум было бы «сигнал Pause долетит как Takeover».
 static IDS: Mutex<Option<[(u32, Signal); ALL.len()]>> = Mutex::new(None);
 
 /// Нить приёмника: по ней [`shutdown`] стучится в цикл сообщений, когда процесс решает выйти.

@@ -399,7 +399,7 @@ flowchart TD
 **Diagram sources**
 - [build.ps1:48-120](file://installer/build.ps1#L48-L120)
 - [config.rs:173-251](file://crates/core/src/config.rs#L173-L251)
-- [main.rs:199-214](file://crates/app/src/main.rs#L199-L214)
+- [main.rs:204-219](file://crates/app/src/main.rs#L204-L219)
 
 #### Configuration Defaults Are Programmed Behavior, Not Documentation Only
 
@@ -419,7 +419,7 @@ These guarantees matter for the installer because packaging a different default 
 - [build.ps1:1-120](file://installer/build.ps1#L1-L120)
 - [Cargo.toml:6-19](file://Cargo.toml#L6-L19)
 - [config.rs:41-771](file://crates/core/src/config.rs#L41-L771)
-- [main.rs:88-214](file://crates/app/src/main.rs#L88-L214)
+- [main.rs:93-219](file://crates/app/src/main.rs#L93-L219)
 
 ## Dependency Analysis
 
