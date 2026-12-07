@@ -56,13 +56,13 @@
         Установка: <span class="text-mint">MSI</span> или архив без установщика
       </h1>
       <p class="text-balance mt-6 text-lg leading-relaxed text-cream/80">
-        С 0.2.0 есть <span class="font-mono text-mint">qexSwitcher-…-win-x64.msi</span> (2 719 744 Б):
+        С 0.2.0 есть <span class="font-mono text-mint">qexSwitcher-…-win-x64.msi</span> (в 0.3.0 —  2 727 936 Б):
         per-user, без запроса прав администратора, файлы в
         <span class="font-mono text-mint">%LOCALAPPDATA%\qexSwitcher</span>, ярлык в меню «Пуск» и
         запись в «Установке и удалении программ». Тот же комплект лежит вторым файлом релиза —
-        <span class="font-mono text-mint">qexSwitcher-…-win-x64.zip</span>: слушатель
-        <span class="font-mono text-mint">switch.exe</span> (1 103 872 Б), окно настройки
-        <span class="font-mono text-mint">switch-ui.exe</span> (8 659 456 Б), заглушка и конфиг.
+        <span class="font-mono text-mint">qexSwitcher-…-win-x64.zip</span> ( 3 214 460 Б): слушатель
+        <span class="font-mono text-mint">switch.exe</span> (1 129 472 Б), окно настройки
+        <span class="font-mono text-mint">switch-ui.exe</span> (8 659 456 Б), заглушка и конфиг.
         Служб и автообновления нет в обоих случаях: конфиг и журнал живут рядом с exe.
       </p>
       <div class="mt-9 flex flex-wrap items-center gap-3">
@@ -85,7 +85,7 @@
       </div>
       <div class="card reveal p-7">
         <h2 class="font-display text-lg font-bold">Что ещё в архиве</h2>
-        <p class="mt-3 text-sm leading-relaxed text-muted"><span class="font-mono">switch-ui.exe</span> (8 659 456 Б) — окно настройки, его по пункту меню поднимает трей; без него назначить хоткей можно только командой <span class="font-mono">--set-hotkey</span>. <span class="font-mono">stub.exe</span> (205 312 Б) лежит там же и нужен только для проверки: он запускается как «действие по срабатыванию» и оставляет след в журнале. <span class="font-mono">config.json</span> в архиве — со значениями по умолчанию, его правят вместо создания руками. Слушатель, окно и заглушка едут одним комплектом нарочно: трей ищет <span class="font-mono">switch-ui.exe</span> рядом с собой, а конфиг и журнал привязаны к папке exe.</p>
+        <p class="mt-3 text-sm leading-relaxed text-muted"><span class="font-mono">switch-ui.exe</span> (8 659 456 Б) — окно настройки, его по пункту меню поднимает трей; без него назначить хоткей можно только командой <span class="font-mono">--set-hotkey</span>. <span class="font-mono">stub.exe</span> (206 336 Б) лежит там же и нужен только для проверки: он запускается как «действие по срабатыванию» и оставляет след в журнале. <span class="font-mono">config.json</span> в архиве — со значениями по умолчанию, его правят вместо создания руками. Слушатель, окно и заглушка едут одним комплектом нарочно: трей ищет <span class="font-mono">switch-ui.exe</span> рядом с собой, а конфиг и журнал привязаны к папке exe.</p>
       </div>
     </div>
   </section>
@@ -102,7 +102,7 @@
           <div>
             <h3 class="font-display text-lg font-bold">Установить MSI или распаковать архив</h3>
             <p class="mt-2.5 leading-relaxed text-muted">Путь первый — <span class="font-mono">qexSwitcher-…-win-x64.msi</span>: двойной клик, папка не спрашивается (ставится в <span class="font-mono">%LOCALAPPDATA%\qexSwitcher</span> для вашего пользователя), прав администратора установщик не просит. Дальше — пункт «qexSwitcher» в меню «Пуск» или запуск <span class="font-mono">switch.exe</span> из этой папки. Снимается штатно через «Установку и удаление программ»; после удаления рядом с exe может остаться только журнал.</p>
-            <p class="mt-2.5 leading-relaxed text-muted">Путь второй — <span class="font-mono">qexSwitcher-…-win-x64.zip</span>: распакуйте весь архив в одну постоянную папку, куда у вас есть права на запись. Путь к конфигу и журналу привязан к месту, где лежит exe, а трей ищет окно настройки рядом со собой, поэтому перенос файлов — это перенос всего комплекта. Запускать изнутри архива нельзя: из архива Windows даёт процессу временную папку, и конфиг через минуту станет не нужен. Два пути можно смешать, но работать будет один слушатель: экземпляры держат общий мьютекс, второй выходит сразу.</p>
+            <p class="mt-2.5 leading-relaxed text-muted">Путь второй — <span class="font-mono">qexSwitcher-…-win-x64.zip</span>: распакуйте весь архив в одну постоянную папку, куда у вас есть права на запись. Путь к конфигу и журналу привязан к месту, где лежит exe, а трей ищет окно настройки рядом со собой, поэтому перенос файлов — это перенос всего комплекта. Запускать изнутри архива нельзя: из архива Windows даёт процессу временную папку, и конфиг через минуту станет не нужен. Два пути можно смешать, но работать будет один слушатель: экземпляры держат общий мьютекс, и новый запуск вытесняет тот, что уже слушает.</p>
           </div>
         </li>
 
@@ -176,7 +176,7 @@
     <div class="site-container max-w-[56rem]">
       <p class="font-display text-xs tracking-[0.2em] uppercase text-mint-deep">Автозапуск</p>
       <h2 class="text-balance mt-3 font-display text-3xl leading-tight font-bold md:text-[2.1rem]">Своего автозапуска пока нет — ярлык справляется</h2>
-      <p class="mt-5 leading-relaxed text-muted">Честная граница версии 0.2.0: MSI кладёт ярлык в меню «Пуск», но в автозагрузку не пишет — запись в <span class="font-mono">HKCU\...\Run</span> это отдельный этап, он следующий. До него держите ярлык в папке автозагрузки вашей учётной записи.</p>
+      <p class="mt-5 leading-relaxed text-muted">Честная граница версии 0.3.0: MSI кладёт ярлык в меню «Пуск», но в автозагрузку не пишет — запись в <span class="font-mono">HKCU\...\Run</span> это отдельный этап, он следующий. До него держите ярлык в папке автозагрузки вашей учётной записи.</p>
 
       <ol class="mt-9 space-y-4 text-muted">
         <li class="card p-6"><span class="font-display text-sm text-mint-deep">1.</span> Нажмите <span class="font-mono">Win+R</span>, введите <span class="font-mono">shell:startup</span>, Enter — откроется папка автозагрузки.</li>
@@ -199,7 +199,7 @@
 switch --set-double-hotkey               то же для двойного нажатия
 switch --signal reload                   сказать слушателю перечитать конфиг
 switch --signal pause / resume           замолчать / снова слушать (это делает окно настройки)
-switch --signal takeover                 задел: вытеснить экземпляр — пока только строка в журнале
+switch --signal takeover                 вытеснить работающий экземпляр: вежливый выход до 2 с, иначе снятие
 switch --print-config                    показать путь к конфигу
 switch --print-log                       показать путь к журналу
 switch --init                            создать конфиг по умолчанию и показать путь
@@ -309,7 +309,7 @@ switch --send "ctrl+shift" [--count 2]   отправить комбинацию
     </nav>
   </div>
   <div class="site-container mt-10 flex flex-wrap items-center gap-4 border-t border-graphite-line pt-6 text-xs text-cream/45">
-    <span>© 2026 QEX · qexSwitcher 0.2.0 для Windows 10–11 · <a class="hover:text-mint" href="https://github.com/croupier/Switch/blob/master/LICENSE">MIT</a></span>
+    <span>© 2026 QEX · qexSwitcher 0.3.0 для Windows 10–11 · <a class="hover:text-mint" href="https://github.com/croupier/Switch/blob/master/LICENSE">MIT</a></span>
     <a class="ml-auto hover:text-mint" href="https://qex.su/">qex.su</a>
   </div>
 </footer>
