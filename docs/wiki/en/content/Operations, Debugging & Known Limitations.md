@@ -77,7 +77,7 @@ The binary resolves its config and log paths from `--print-config` and `--print-
 
 The operations-relevant core surface lives mostly in `switch-core`, exposed through `lib.rs`. The most important pieces for diagnostics are:
 
-- `Engine`: maps a stream of `KeyEvent` objects into `Fire` notifications and `consume` decisions. Time flows in via `KeyEvent.at_ms`, which means testing does not require real hardware or OS event loops.
+- `Engine`: maps a stream of `KeyEvent` objects into `Fire` notifications, `consume` decisions, and the `caps` verdict of a Caps Lock release. Time flows in via `KeyEvent.at_ms`, which means testing does not require real hardware or OS event loops.
 - `Journal`: opens an append-only file and writes lines prefixed with a local timestamp; optionally mirrors lines to stderr.
 - `Config`: reads `config.json`, locates it in application-relative directories, and provides defaults (`hotkey`, `double_hotkey`, `consume_hotkey`, `ignore_injected`, `log_file`).
 - `recode`: the keyboard-to-text substitution table and the `skipped()` function that enumerates ambiguous symbol pairs that must never be swapped.
@@ -113,7 +113,7 @@ sequenceDiagram
     Main->>Backend: listen(on_event)
     Backend-->>Main: KeyEvent stream
     Main->>Engine: on_key(KeyEvent)
-    Engine-->>Main: Outcome(fires, consume)
+    Engine-->>Main: Outcome(fires, consume, caps)
     alt fires present
         Main->>Action: execute resolved action
         Action-->>Main: Result
@@ -122,7 +122,7 @@ sequenceDiagram
 
 **Diagram sources**
 - [main.rs:120-200](file://crates/app/src/main.rs#L120-L200)
-- [engine.rs:90-120](file://crates/core/src/engine.rs#L90-L120)
+- [engine.rs:91-103](file://crates/core/src/engine.rs#L91-L103)
 - [journal.rs:30-54](file://crates/core/src/journal.rs#L30-L54)
 
 ## Detailed Component Analysis
@@ -176,7 +176,7 @@ Expected log lines include spy observations (`spy: ...`), total event counts obs
 
 ### Stale Gap and Timing Correlation
 
-`STALE_GAP_MS = 3_000` is a deliberate constant: if the elapsed time since the last processed event exceeds 3 seconds, the engine assumes its internal state is stale — typically because a UAC prompt or another protected dialog blocked the hook, so subsequent events are not trustworthy. In that case `on_key` resets the armed rules and held-key tracking before continuing.
+`STALE_GAP_MS = 3_000` is a deliberate constant: if the elapsed time since the last processed event exceeds 3 seconds, the engine assumes its internal state is stale — typically because a UAC prompt or another protected dialog blocked the hook, so subsequent events are not trustworthy. In that case `on_key` calls `reset()`, which drops the armed rules, the held keys, every single-shot episode and any open Caps press before continuing.
 
 For operations, this means:
 
@@ -189,16 +189,16 @@ flowchart TD
     Start(["on_key(event)"]) --> CheckInjected{"ignore_injected<br/>and injected?"}
     CheckInjected -->|Yes| ReturnEmpty["Return empty Outcome"]
     CheckInjected -->|No| CheckStale{"Last event gap<br/>> STALE_GAP_MS?"}
-    CheckStale -->|Yes| Reset["Reset armed + held"]
+    CheckStale -->|Yes| Reset["Reset armed + held + episodes"]
     CheckStale -->|No| KeepState["Keep current state"]
     Reset --> SetLast["Set last_event_ms = event.at_ms"]
     KeepState --> SetLast
-    SetLast --> Enabled{"enabled?"}
+    SetLast --> Enabled{"enabled && !muted?"}
     Enabled -->|No| ClearAndReturn["reset() + empty Outcome"]
-    Enabled -->|Up event| HandleUp["Handle release<br/>consume if hidden"]
+    Enabled -->|Up event| HandleUp["Handle release<br/>consume if hidden;<br/>single rules fire once<br/>no non-toggle key is held"]
     Enabled -->|Down event| PushHeld["Push held key"]
-    PushHeld --> EvaluateRules["Evaluate rules / double press"]
-    EvaluateRules --> DecideConsume{"rule.consume?"}
+    PushHeld --> EvaluateRules["Update single-rule episodes<br/>Evaluate double rules"]
+    EvaluateRules --> DecideConsume{"rule.consume?<br/>(double rule only)"}
     DecideConsume -->|Yes| MarkHidden["Mark held key hidden"]
     DecideConsume -->|No| FireOnly["Push fire only"]
     MarkHidden --> FireOnly
@@ -206,10 +206,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [engine.rs:90-190](file://crates/core/src/engine.rs#L90-L190)
+- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
 
 **Section sources**
-- [engine.rs:90-190](file://crates/core/src/engine.rs#L90-L190)
+- [engine.rs:105-108](file://crates/core/src/engine.rs#L105-L108)
 - [journal.rs:1-20](file://crates/core/src/journal.rs#L1-L20)
 
 ### Clipboard Swaps During Recode
@@ -230,7 +230,7 @@ If you observe corrupted clipboard content during heavy use, reduce contention f
 
 Two components are specifically designed to be deterministic and free of OS dependencies:
 
-- `Engine`: receives `KeyEvent` structs populated with monotonic timestamps. Because there is no live hook or thread involved, tests can construct arbitrary sequences — including double presses that arrive late enough to trigger `STALE_GAP_MS` — and assert on the resulting `Outcome.fires` and `consume` flag. The struct also exposes `rules()`, `is_enabled()`, `set_enabled()`, and `on_key()`, giving complete control over activation state and rule exposure.
+- `Engine`: receives `KeyEvent` structs populated with monotonic timestamps. Because there is no live hook or thread involved, tests can construct arbitrary sequences — including double presses that arrive late enough to trigger `STALE_GAP_MS` — and assert on the resulting `Outcome.fires`, `consume` flag and `caps` verdict. The struct also exposes `rules()`, `is_enabled()`, `set_enabled()`, `is_muted()`, `set_muted()`, and `on_key()`, giving complete control over activation state and rule exposure.
 - `recode::skipped()`: returns the explicit list of `(vk, en_char, ru_char)` triples that are deliberately excluded from swapping. It has dedicated tests asserting that each ambiguous pair remains unchanged under `recode()`. Together, these two cover the highest-risk surfaces: accidental triggering and accidental loss of punctuation keys.
 
 Future work documented in the source is a virtual-input driver behind `InputBackend::inject` so that self-test scenarios become fully deterministic without relying on real system input delivery. Until then, `--selftest` exercises the real injection path and therefore depends on hook availability and `ignore_injected` being disabled for the test instance.
@@ -240,10 +240,14 @@ classDiagram
     class Engine {
         -Vec~Rule~ rules
         -Vec~Option~armed~ armed
+        -Vec~Episode~ episode
         -Vec~Held~ held
         -bool ignore_injected
         -Option~u64~ last_event_ms
         -bool enabled
+        -bool muted
+        -Option~u64~ caps_hold_ms
+        -Option~CapsPressState~ caps_press
         +new(rules, ignore_injected) Engine
         +rules() &[Rule]
         +is_enabled() bool
@@ -260,6 +264,7 @@ classDiagram
     class Outcome {
         +Vec~Fire~ fires
         +bool consume
+        +Option~CapsPress~ caps
     }
     class Fire {
         +RuleKind kind
@@ -280,11 +285,11 @@ classDiagram
 ```
 
 **Diagram sources**
-- [engine.rs:20-100](file://crates/core/src/engine.rs#L20-L100)
+- [engine.rs:41-190](file://crates/core/src/engine.rs#L41-L190)
 - [input.rs:8-26](file://crates/core/src/input.rs#L8-L26)
 
 **Section sources**
-- [engine.rs:1-100](file://crates/core/src/engine.rs#L1-L100)
+- [engine.rs:41-190](file://crates/core/src/engine.rs#L41-L190)
 - [recode.rs:200-240](file://crates/core/src/recode.rs#L200-L240)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 
@@ -326,7 +331,7 @@ Several design choices directly affect operation stability:
 
 ### Hook Installation Blocked by Security Restrictions
 
-Low-level hooks cannot be installed inside protected dialogs such as UAC prompts. When this happens, the hook is effectively dead while those screens are visible. The engine detects this indirectly through `STALE_GAP_MS`: if the gap between events grows beyond 3 seconds, accumulated armed/double-press state is discarded.
+Low-level hooks cannot be installed inside protected dialogs such as UAC prompts. When this happens, the hook is effectively dead while those screens are visible. The engine detects this indirectly through `STALE_GAP_MS`: if the gap between events grows beyond 3 seconds, accumulated armed, held and episode state is discarded.
 
 Diagnostic steps:
 
@@ -389,19 +394,21 @@ Diagnosis:
 
 **Section sources**
 - [main.rs:422-433](file://crates/app/src/main.rs#L422-L433)
-- [engine.rs:90-110](file://crates/core/src/engine.rs#L90-L110)
+- [engine.rs:269-271](file://crates/core/src/engine.rs#L269-L271)
 - [config.rs:40-65](file://crates/core/src/config.rs#L40-L65)
 
-### `consume_hotkey` Hiding Both Down and Up Events
+### `consume_hotkey` Hiding Both Down and Up Events (Double Rule Only)
 
-When a rule matches and `rule.consume` is true, the engine marks the corresponding held key as hidden and sets `consume` on the `Outcome`. That flag propagates upward so both the original press and its matching release are suppressed. The documentation notes that hiding the release without hiding the press would leave applications believing a modifier is still depressed, producing inconsistent state.
+When a double rule matches on a press and `rule.consume` is true, the engine marks the corresponding held key as hidden and sets `consume` on the `Outcome`. That flag propagates upward so both the original press and its matching release are suppressed. The documentation notes that hiding the release without hiding the press would leave applications believing a modifier is still depressed, producing inconsistent state.
 
-Operational consequence: enabling `consume_hotkey` makes the hotkey completely transparent to target applications, including Punto. Disabling it reveals the physical keystrokes to applications, which is useful only for debugging interception behavior.
+A single-shot rule never hides presses at all: its decision arrives on release, when the keys have already reached applications and cannot be retroactively hidden. The listener and the journal honestly print `consume=нет (решение на отпускании)` for it.
+
+Operational consequence: enabling `consume_hotkey` makes the double rule's keystrokes transparent to target applications, including Punto. A single hotkey's keystrokes always reach applications, which is also handy for debugging interception behavior.
 
 **Section sources**
-- [engine.rs:150-190](file://crates/core/src/engine.rs#L150-L190)
+- [engine.rs:447-464](file://crates/core/src/engine.rs#L447-L464)
 - [config.rs:40-65](file://crates/core/src/config.rs#L40-L65)
-- [main.rs:59-66](file://crates/app/src/main.rs#L59-L66)
+- [main.rs:639-656](file://crates/app/src/main.rs#L639-L656)
 
 ## Conclusion
 

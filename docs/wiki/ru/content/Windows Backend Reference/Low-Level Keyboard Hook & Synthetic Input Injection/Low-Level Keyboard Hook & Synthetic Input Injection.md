@@ -8,7 +8,7 @@
 - [vk.rs](file://crates/win/src/vk.rs)
 - [Cargo.toml](file://crates/win/Cargo.toml)
 - [input.rs](file://crates/core/src/input.rs)
-- [record.rs](file://crates/app/src/record.rs)
+- [record.rs](file://crates/core/src/record.rs)
 </cite>
 
 ## Содержание
@@ -37,7 +37,7 @@
 - `crates/win/src/vk.rs` — отображает платформенно-независимые значения `PhysicalKey` в virtual-key коды Windows и обратно.
 - `crates/core/src/input.rs` — задаёт платформенно-независимый формат события, решение управления, тип ошибки и трейт бэкенда.
 - `crates/win/src/lib.rs` — подключает `KeyboardHook` к `WindowsBackend` и предоставляет `stop_listen`.
-- `crates/app/src/record.rs` — показывает, как рабочий процесс записи останавливает поток-слушатель, отправляя сообщение `WM_QUIT` из другого потока.
+- `crates/core/src/record.rs` — показывает, как рабочий процесс записи останавливает поток-слушатель, отправляя сообщение `WM_QUIT` из другого потока.
 
 ```mermaid
 graph TB
@@ -66,7 +66,7 @@ graph TB
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [record.rs:1-200](file://crates/app/src/record.rs#L1-L200)
+- [record.rs:1-200](file://crates/core/src/record.rs#L1-L200)
 
 **Источники раздела**
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
@@ -327,7 +327,7 @@ stateDiagram-v2
 
 **Источники раздела**
 - [hook.rs:31-95](file://crates/win/src/hook.rs#L31-L95)
-- [record.rs:60-120](file://crates/app/src/record.rs#L60-L120)
+- [record.rs:60-120](file://crates/core/src/record.rs#L60-L120)
 
 ### send_keys и проверка SendInput
 `send_keys(keys, down)`:
@@ -518,7 +518,7 @@ graph LR
 
 **Источники раздела**
 - [hook.rs:31-95](file://crates/win/src/hook.rs#L31-L95)
-- [record.rs:60-120](file://crates/app/src/record.rs#L60-L120)
+- [record.rs:60-120](file://crates/core/src/record.rs#L60-L120)
 - [lib.rs:43-51](file://crates/win/src/lib.rs#L43-L51)
 
 ## Заключение

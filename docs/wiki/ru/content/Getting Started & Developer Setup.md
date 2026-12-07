@@ -5,7 +5,7 @@
 - [switch.bat](file://switch.bat)
 - [Cargo.toml](file://Cargo.toml)
 - [crates/app/src/main.rs](file://crates/app/src/main.rs)
-- [crates/app/src/record.rs](file://crates/app/src/record.rs)
+- [crates/core/src/record.rs](file://crates/core/src/record.rs)
 - [crates/core/src/config.rs](file://crates/core/src/config.rs)
 - [crates/stub/src/main.rs](file://crates/stub/src/main.rs)
 - [crates/app/Cargo.toml](file://crates/app/Cargo.toml)
@@ -293,7 +293,7 @@ sequenceDiagram
 Полезный диагностический приём: после переключения `consume_hotkey` между `true` и `false` слушателя перезапускают (пункты 1 или 7), чтобы движок заново загрузил состояние правил. Приложение поддерживает сигнал `Reload` по IPC: текущий слушатель гаснет и запускается заново с обновлённой конфигурацией.
 
 **Источники раздела**
-- [crates/app/src/record.rs:1-120](file://crates/app/src/record.rs#L1-L120)
+- [crates/core/src/record.rs:1-120](file://crates/core/src/record.rs#L1-L120)
 - [crates/core/src/config.rs:60-100](file://crates/core/src/config.rs#L60-L100)
 - [crates/app/src/main.rs:400-470](file://crates/app/src/main.rs#L400-L470)
 
@@ -387,7 +387,7 @@ graph TB
 
 **Источники схемы **
 - [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
-- [crates/app/src/record.rs:1-30](file://crates/app/src/record.rs#L1-L30)
+- [crates/core/src/record.rs:1-30](file://crates/core/src/record.rs#L1-L30)
 - [crates/core/src/config.rs:1-30](file://crates/core/src/config.rs#L1-L30)
 - [crates/stub/src/main.rs:1-20](file://crates/stub/src/main.rs#L1-L20)
 
@@ -400,7 +400,7 @@ graph TB
 **Источники раздела**
 - [crates/app/src/main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
 - [crates/app/src/main.rs:300-400](file://crates/app/src/main.rs#L300-L400)
-- [crates/app/src/record.rs:1-60](file://crates/app/src/record.rs#L1-L60)
+- [crates/core/src/record.rs:1-60](file://crates/core/src/record.rs#L1-L60)
 
 ## Заключение
 Теперь есть всё для установки, сборки и работы QEX Switch: инструментарий Rust 2024, `cargo build --release` (плюс `-p switch-ui` для окна настройки) и `switch.bat`. Bat-обёртка находит бинарник сначала в `app\`, затем в `target\release`, потом в `target\debug`; спрашивает у программы пути конфигурации и журнала через `--print-config` и `--print-log`; и подключает все семь режимов — слушание, запись хоткея, запись двойного хоткея, самотест, открытие конфигурации, открытие журнала и слушание с подавлением. С минимальным `config.json`, где `action.program` указывает на `stub.exe`, можно записать хоткей, запустить его на выделенном тексте, убедиться, что действие выполнилось, и прогнать сценарий двойного нажатия. Когда что-то идёт не так, смотреть таблицу устранения неполадок выше: привилегии, разрешения и зависшие слушатели.

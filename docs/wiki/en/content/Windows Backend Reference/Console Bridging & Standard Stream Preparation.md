@@ -3,7 +3,7 @@
 <cite>
 **Referenced Files in This Document**
 - [crates/win/src/console.rs](file://crates/win/src/console.rs)
-- [crates/win/src/console_window.rs](file://crates/win/src/console_window.rs)
+- [crates/win/src/window.rs](file://crates/win/src/window.rs)
 - [crates/app/src/main.rs](file://crates/app/src/main.rs)
 - [crates/win/src/instance.rs](file://crates/win/src/instance.rs)
 - [crates/win/src/lib.rs](file://crates/win/src/lib.rs)
@@ -69,7 +69,7 @@ graph TB
 
 **Diagram sources**
 - [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/app/src/main.rs:335-352](file://crates/app/src/main.rs#L335-L352)
+- [crates/app/src/main.rs:128-140](file://crates/app/src/main.rs#L128-L140)
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
@@ -82,7 +82,7 @@ graph TB
 | Symbol | Kind | Visibility | Purpose |
 | --- | --- | --- | --- |
 | `prepare_stdio()` | Function | `pub` | Inspect the runtime environment, optionally attach to the parent console, and replace `stdin`/`stdout`/`stderr` with safe devices while honoring existing redirections. Idempotent. |
-| `flush_input()` | Function | `pub` | Clear any buffered keyboard input on the current console input handle. Used after the record console window closes, so the blocking `pause` read at the end of the recorder command does not return immediately. |
+| `flush_input()` | Function | `pub` | Clear any buffered keyboard input on the current console input handle. Used once recording ends, so the blocking `pause` read at the end of the `switch.bat` recorder command does not return immediately. |
 | `probe()` | Function | `pub` | Emit a single diagnostic line describing what the process actually sees for the console window and each standard stream. Used by the `--stdio-probe` flag. |
 | `PREPARED` | `static` | inner scope only | A `OnceLock<(bool, u8)>` memo recording whether the parent console was attached and how many handles were replaced. |
 
@@ -137,7 +137,7 @@ flowchart TD
 
 **Diagram sources**
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
-- [crates/app/src/main.rs:335-352](file://crates/app/src/main.rs#L335-L352)
+- [crates/app/src/main.rs:128-140](file://crates/app/src/main.rs#L128-L140)
 
 ## Detailed Component Analysis
 
@@ -196,7 +196,7 @@ sequenceDiagram
 
 ### `flush_input()` — clearing the console input buffer
 
-`flush_input()` solves a specific interaction between the interactive hotkey recorder and the console subsystem. When the record command runs, a console window opens on top of the current application and takes focus. While that window is in focus, every physical key pressed by the user enters **both** the low-level keyboard hook (which captures the combination) **and** the stdin buffer of the console that launched the process. Once the recorder finishes and the window closes, the blocking `pause` read at the end of the recorder command drains the already-buffered keys instantly, returning before the user can see the final result line (`применено` / `отменено, файл не изменён`).
+`flush_input()` solves a specific interaction between the interactive hotkey recorder and the console subsystem. The recording runs inside the console that launched `switch.exe` — the `switch.bat` menu window, or whatever terminal the person started the flag from — and that window holds the focus while keys are being captured. While it is focused, every physical key pressed by the user enters **both** the low-level keyboard hook (which captures the combination) **and** the stdin buffer of that console. Once the recorder finishes, the blocking `pause` read at the end of the command would drain the already-buffered keys instantly, returning before the user can see the final result line (`применено` / `отменено, файл не изменён`).
 
 The fix is straightforward: immediately before returning from the record branch, `flush_input()` discards any keystrokes sitting in the console input buffer so that `pause` truly blocks waiting for a fresh keypress from the user.
 
@@ -224,11 +224,11 @@ flowchart TD
 
 **Diagram sources**
 - [crates/win/src/console.rs:179-199](file://crates/win/src/console.rs#L179-L199)
-- [crates/app/src/main.rs:343-350](file://crates/app/src/main.rs#L343-L350)
+- [crates/app/src/main.rs:583-592](file://crates/app/src/main.rs#L583-L592)
 
 **Section sources**
 - [crates/win/src/console.rs:179-199](file://crates/win/src/console.rs#L179-L199)
-- [crates/app/src/main.rs:343-350](file://crates/app/src/main.rs#L343-L350)
+- [crates/app/src/main.rs:583-592](file://crates/app/src/main.rs#L583-L592)
 
 ### `open_device(name, write)` — opening `CONIN$`, `CONOUT$`, `NUL`
 
@@ -380,14 +380,14 @@ The same discipline is applied inside [`flush_input()`](#flush_input--clearing-t
 
 `console.rs` answers a single question: does this process have usable standard handles? It derives the answer from `GetConsoleWindow()` and `AttachConsole`, and for a console reached through ConPTY those calls describe the *console object*, not the window a person sees on screen. Measurements on the development machine (2026-12-06, `.sandbox/restart-stand.log`) show `GetConsoleWindow()` returning the invisible helper window `PseudoConsoleWindow` owned by `cmd.exe`, while the top-level window belongs to the terminal host — `windowsterminal.exe` with class `CASCADIA_HOSTING_WINDOW_CLASS`, or legacy `conhost.exe` with `ConsoleWindowClass`.
 
-That gap is why a sibling module exists. `spawn_record()` launches the recorder with `CREATE_NEW_CONSOLE`, so `console=true` holds long before anybody can read the output, and the recorder cannot name the visible window either: the host owns one window per open tab, and none of them is reachable from our pid. `crates/win/src/console_window.rs` bridges from the inside — `set_title()` stamps `#QEXSW<token>#` into the console title, `top_window(token)` enumerates top-level windows through `EnumWindows` searching for that marker (matched by "contains", because Windows Terminal appends the profile name), and only if no marker turns up does the module fall back to `GetAncestor(GetConsoleWindow(), GA_ROOT)` and then to the pseudoconsole itself.
+That gap is why the shipped code never claims to know the visible window. The tray works around it instead: `open_settings` launches the settings process and immediately grants it the foreground right through `allow_foreground(pid)` (`window.rs:151-161`), because Windows lets only a process that holds that right put its window on top — otherwise the person sees a click and nothing else. On a repeated menu item the already-running window is raised by its exact title: `raise_by_title(SETTINGS_TITLE)` (`window.rs:126-149`) goes through `FindWindowW`, then `SW_RESTORE` and `SetForegroundWindow`. The same owner/pid mismatch shows up inside the settings window itself, where the webview content lives in a child window owned by `msedgewebview2.exe`; `foreground_within(hwnd)` (`window.rs:163-185`) resolves the foreground window up to its top level so activation there still counts as "our window is in front".
 
-`set_title()` shows how little the console APIs guarantee. A GUI process started with `CREATE_NEW_CONSOLE` answers `NULL` to `GetConsoleWindow()` and still gets a success code from `SetConsoleTitleW`, so the function consults `hwnd()` first and returns `false` when there is no console to write into; the success code itself only means the call ran, which is why `top_window()` re-reads titles from the windows it enumerates. `describe(token)` prints the resolved window as one journal line — `hwnd=`, host process and pid, window class, `visible=`, `iconic=`, `foreground=` — or `консоли нет (GetConsoleWindow = NULL)` when `hwnd()` yields `None`, i.e. the same "no console" state that `probe()` reports as `console=false`.
+A title-marker bridge (`#QEXSW<token>#` stamped into the console title and matched with `EnumWindows`) was written for the console recorder, but it lives on the `feat/hotkey-recording-polish` branch only — no such module exists in this tree, and the settings window does not need it.
 
 **Section sources**
-- [crates/win/src/console_window.rs:1-469](file://crates/win/src/console_window.rs#L1-L469)
+- [crates/win/src/window.rs:126-185](file://crates/win/src/window.rs#L126-L185)
 - [crates/win/src/console.rs:90-155](file://crates/win/src/console.rs#L90-L155)
-- [crates/app/src/tray.rs:221-357](file://crates/app/src/tray.rs#L221-L357)
+- [crates/app/src/tray.rs:352-376](file://crates/app/src/tray.rs#L352-L376)
 
 ## Dependency Analysis
 
@@ -426,7 +426,7 @@ Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")
 **Section sources**
 - [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
 - [crates/app/src/main.rs:95-120](file://crates/app/src/main.rs#L95-L120)
-- [crates/app/src/main.rs:343-350](file://crates/app/src/main.rs#L343-L350)
+- [crates/app/src/main.rs:583-592](file://crates/app/src/main.rs#L583-L592)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 ## Performance Considerations
@@ -488,13 +488,13 @@ Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")
 
 **Cause.** The interactive recorder opens its console window on top of the running process and grabs focus. Every key pressed while the window is focused is written to the low-level hook **and** to the console stdin buffer. After the recorder returns, the blocking `pause` at the end of the command line consumes those buffered keys instantly, so the final status line appears and vanishes before anyone can read it.
 
-**Diagnosis.** Observe the recorder sequence: the confirmation prompt flashes, then the window closes, and the terminal returns without ever displaying the `применено` or `отменено, файл не изменённый` message. Running the same command outside of `switch.bat` (e.g. `cargo run -- --record hotkey`) exhibits the same symptom because the input buffer comes from the same underlying console.
+**Diagnosis.** Observe the recorder sequence: the confirmation prompt flashes, then the window closes, and the terminal returns without ever displaying the `применено` or `отменено, файл не изменённый` message. Running the same command outside of `switch.bat` (e.g. `cargo run -- --set-hotkey`) exhibits the same symptom because the input buffer comes from the same underlying console.
 
 **Resolution.** The fix is [`flush_input()`](#flush_input--clearing-the-console-input-buffer), inserted immediately before the record branch returns in `main`. It fetches the stdin handle with `GetStdHandle(STD_INPUT_HANDLE)`, rejects invalid/null handles and any non-`FILE_TYPE_CHAR` target (notably the `NUL` surrogate created when no real console exists), and calls `FlushConsoleInputBuffer`. With the buffer cleared, `pause` genuinely blocks for the user's next keypress and the result line stays visible long enough to read. If it still fails, check that the handler path is reached (it is guarded by `#[cfg(windows)]`) and that the input handle type is indeed `FILE_TYPE_CHAR` — a non-console handle causes an early return by design, which is acceptable because in that case the messages have already been printed.
 
 **Section sources**
 - [crates/win/src/console.rs:179-199](file://crates/win/src/console.rs#L179-L199)
-- [crates/app/src/main.rs:343-350](file://crates/app/src/main.rs#L343-L350)
+- [crates/app/src/main.rs:583-592](file://crates/app/src/main.rs#L583-L592)
 
 ## Conclusion
 

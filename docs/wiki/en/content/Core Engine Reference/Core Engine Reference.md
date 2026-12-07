@@ -105,7 +105,7 @@ Configuration resolution flows through `locate` / `load`, which feed `Config::ru
 | `hotkey` | `String` | `"ctrl+shift"` | Primary combo; single-press rule |
 | `double_hotkey` | `String` | `"shift"` | Double-press rule; empty string disables it |
 | `double_press_window_ms` | `u64` | `350` | Window between two presses for double rules |
-| `consume_hotkey` | `bool` | `true` | Hide matching press + release from applications |
+| `consume_hotkey` | `bool` | `true` | Hide matching press + release from applications. Applies to the double rule only: a single rule decides on release, and the keys cannot be retroactively hidden |
 | `ignore_injected` | `bool` | `true` | Ignore synthetic input so our own `SendInput` does not re-trigger rules |
 | `log_file` | `String` | `"switch.log"` | Journal filename |
 | `action` | `Action` | `stub.exe --log stub.log` | Target program for primary rules |
@@ -124,10 +124,10 @@ Configuration resolution flows through `locate` / `load`, which feed `Config::ru
 
 ### `Rule`, `RuleKind`, `Fire`, `Outcome`
 
-`RuleKind` distinguishes a plain hotkey from a double hotkey, with `as_str()` returning the JSON-style tag used for config mutation. `Rule` bundles its kind, a compiled `Spec`, a `press_count` (1 or 2), the double-window, and whether to consume. `Fire` is the immutable record handed to the caller and serialized into environment variables: `kind`, `spec`, `keys` (held physical keys in order), and `at_ms`. `Outcome` is the per-event result: a list of `Fire` objects plus a `consume` flag.
+`RuleKind` distinguishes a plain hotkey from a double hotkey and from the synthetic `CapsLayout` rule `Config::rules()` appends when the Caps checkbox is on, with `as_str()` returning the JSON-style tag used for config mutation. `Rule` bundles its kind, a compiled `Spec`, a `press_count` (1 or 2), the double-window, and whether to consume. `Fire` is the immutable record handed to the caller and serialized into environment variables: `kind`, `spec`, `keys` (the physical keys that closed the combination — for a single rule all of them are already released when it fires), and `at_ms`. `Outcome` is the per-event result: a list of `Fire` objects, a `consume` flag, and the `caps` verdict of a Caps Lock release.
 
 **Section sources**
-- [engine.rs:1-75](file://crates/core/src/engine.rs#L1-L75)
+- [engine.rs:1-103](file://crates/core/src/engine.rs#L1-L103)
 
 ### `InputBackend`, `KeyEvent`, `Control`, `EventHandler`, `BackendError`
 
@@ -152,8 +152,9 @@ sequenceDiagram
     Backend->>Engine: on_key(KeyEvent)
     Engine->>Engine: stale-gap reset / enabled check
     Engine->>Engine: held tracking & armed slots
-    Engine->>Engine: spec.completes(...) for every Rule
-    Engine-->>Backend: Outcome { fires, consume }
+    Engine->>Engine: spec.completes(...) for double rules
+    Engine->>Engine: single rules fire once nothing is held
+    Engine-->>Backend: Outcome { fires, consume, caps }
     alt outcome.consume
         Backend->>Backend: swallow key event
     else fires present
@@ -165,7 +166,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [engine.rs:110-210](file://crates/core/src/engine.rs#L110-L210)
+- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
 - [action.rs:55-99](file://crates/core/src/action.rs#L55-L99)
 - [input.rs:25-59](file://crates/core/src/input.rs#L25-L59)
 
@@ -207,23 +208,22 @@ flowchart TD
 
 ### `engine` — The Rule-Matching State Machine
 
-`engine.rs` implements the core matching loop. Its central constant is `STALE_GAP_MS = 3_000`: if two consecutive events are farther apart than this, the engine resets all held and armed state, modeling situations like a stuck modifier after a UAC prompt that the hook cannot see through.
+`engine.rs` implements the core matching loop. Its central constant is `STALE_GAP_MS = 3_000`: if two consecutive events are farther apart than this, the engine resets all held, armed and episode state, modeling situations like a stuck modifier after a UAC prompt that the hook cannot see through.
 
-Per-rule state lives in parallel `armed: Vec<Option<Armed>>` slots and a `held: Vec<Held>` list. Each `Armed` records the timestamp and pressed-key set of the first press of a double tap; each `Held` tracks a physically held key plus whether its press was already decided hidden.
+Per-rule state lives in parallel `armed: Vec<Option<Armed>>` and `episode: Vec<Episode>` slots and a `held: Vec<Held>` list. Each `Armed` records the timestamp and pressed-key set of the first press of a double tap; each `Episode` tracks the current key episode of a single-shot rule (whether the group gathered, which keys gathered it, whether a key outside the group appeared, and whether Caps Lock was held); each `Held` tracks a physically held key, whether its press was already decided hidden, and whether it is a toggle key. `caps_press` additionally remembers the one open Caps Lock press the engine hid by itself.
 
 `on_key(KeyEvent) -> Outcome` performs the following steps in order:
 
 1. Drop injected events early when `ignore_injected` is set.
 2. Check the stale gap since `last_event_ms`; exceed it ⇒ `reset()`.
-3. Update `last_event_ms` and, if disabled (paused from tray), clear state and return `Outcome::default()`.
-4. Handle key-up: find whether the corresponding press was hidden, remove it from `held`, and return `consume = hidden` with no fires.
-5. If the key is already in `held`, treat it as auto-repeat: preserve the existing `consume` flag but emit no fires.
-6. Push the key into `held` with `hidden = false`.
-7. Invalidate any armed double-rule slot whose rule does not accept the stray key.
-8. Collect the current pressed set and, for every rule whose `Spec` completes with this key, decide whether to fire:
-   - `press_count == 1` ⇒ immediate `Fire`.
-   - `press_count == 2` ⇒ try to take the armed slot; if it exists and elapsed ≤ `window_ms` and the held keys match, fire; otherwise store a new armed slot and emit nothing.
-9. If the rule asks for `consume`, flip the matching key's `hidden` flag in `held` and set `Outcome.consume`.
+3. Update `last_event_ms` and, if disabled (paused from tray) or muted (settings window open), clear state and return `Outcome::default()`.
+4. Handle key-up: find whether the corresponding press was hidden and remove it from `held`; resolve an open Caps press into `caps` (a short tap also pushes a `CapsLayout` fire); if no non-toggle key is left, single-shot rules whose episode is complete and unspoiled fire, and all episodes reset. Return that `consume` with the collected fires.
+5. If the key is already in `held`, treat it as auto-repeat: preserve the existing `consume` flag but emit no fires. A held Caps press short-circuits the same way just before it.
+6. Push the key into `held` with `hidden = false` and `toggle = key == CAPS_KEY`.
+7. Update each single-shot rule's episode: a key outside the group sets `foreign` (disqualification is irreversible until the episode ends), and a fully gathered clean group sets `complete`. A single-shot rule never fires on a press.
+8. Invalidate any armed double-rule slot whose rule does not accept the stray key.
+9. Collect the current pressed set and, for every double rule whose `Spec` completes with this key, try to take the armed slot; if it exists and elapsed ≤ `window_ms` and the held keys match, fire; otherwise store a new armed slot and emit nothing.
+10. If the double rule asks for `consume`, flip the matching key's `hidden` flag in `held` and set `Outcome.consume`; then let `caps_press_at_down` hide a Caps press that was alone in the hand.
 
 ```mermaid
 flowchart TD
@@ -231,43 +231,51 @@ flowchart TD
     Injected -->|Yes| RetDefault(["return Outcome::default()"])
     Injected -->|No| Stale{"elapsed > STALE_GAP_MS?"}
     Stale -->|Yes| Reset(["reset()"])
-    Stale -->|No| Enabled{"enabled?"}
+    Stale -->|No| Enabled{"enabled && !muted?"}
     Reset --> SetLast["last_event_ms = Some(at_ms)"]
     SetLast --> Enabled
     Enabled -->|No| Reset2["reset() + return default"]
     Enabled -->|Yes| Up{"event.down == false?"}
     Up -->|Yes| HoldHidden{"held has hidden==this key?"}
     HoldHidden --> ClearHold["retain key from held"]
-    ClearHold --> RetUp(["return { consume: hidden, fires: [] }"])
+    ClearHold --> CapsUp["caps_press_at_up ⇒ Outcome.caps"]
+    CapsUp --> HandsEmpty{"any non-toggle key held?"}
+    HandsEmpty -->|Yes| RetUp(["return { consume: hidden, fires: [] }"])
+    HandsEmpty -->|No| EpFire["for each single rule:<br/>complete && !foreign ⇒ Fire<br/>episodes reset"]
+    EpFire --> RetUpF(["return { consume: hidden, fires }"])
     Up -->|No| Repeat{"already in held?"}
     Repeat -->|Yes| RetRepeat(["return { consume: held.hidden, fires: [] }"])
-    Repeat -->|No| PushHeld["push Held{key, hidden:false}"]
-    PushHeld --> Invalidate["invalidate armed slots where !rule.spec.accepts(key)"]
-    Invalidate --> LoopRules["for each rule"]
+    Repeat -->|No| PushHeld["push Held{key, hidden:false, toggle}"]
+    PushHeld --> EpisodeUpdate["update single-rule episodes:<br/>outside group ⇒ foreign=true<br/>group gathered ⇒ complete"]
+    EpisodeUpdate --> Invalidate["invalidate armed slots where !rule.spec.accepts(key)"]
+    Invalidate --> LoopRules["for each double rule"]
     LoopRules --> Completes{"rule.spec.completes(pressed, key)?"}
     Completes -->|No| NextRule["next rule"]
-    Completes -->|Yes| PressCount{"rule.press_count"}
-    PressCount -->|1| EmitSingle["emit Fire"]
-    PressCount -->|2| Slot{"armed slot ok?<br/>within window && same keys?"}
+    Completes -->|Yes| Slot{"armed slot ok?<br/>within window && same keys?"}
     Slot -->|Yes| EmitDouble["emit Fire"]
     Slot -->|No| Arm["armed[i] = Some(Armed)"]
-    EmitSingle --> Consume{"rule.consume?"}
-    EmitDouble --> Consume
+    EmitDouble --> Consume{"rule.consume?"}
     Consume -->|Yes| Hide["mark held key hidden + set consume"]
     Consume -->|No| Done(["collect fires"])
     Hide --> Done
-    Done --> NextRule
-    NextRule --> LoopRules
+    Arm --> More{"more double rules?"}
+    Done --> More
+    NextRule --> More
+    More -->|Yes| LoopRules
+    More -->|No| CapsDown["caps_press_at_down<br/>hide a lone Caps press"]
+    CapsDown --> End2(["Outcome"])
+    RetUp --> End2
+    RetUpF --> End2
 ```
 
 **Diagram sources**
-- [engine.rs:110-210](file://crates/core/src/engine.rs#L110-L210)
+- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
 - [engine.rs:1-30](file://crates/core/src/engine.rs#L1-L30)
 
 **Section sources**
-- [engine.rs:1-30](file://crates/core/src/engine.rs#L1-L30)
-- [engine.rs:30-110](file://crates/core/src/engine.rs#L30-L110)
-- [engine.rs:110-220](file://crates/core/src/engine.rs#L110-L220)
+- [engine.rs:7-52](file://crates/core/src/engine.rs#L7-L52)
+- [engine.rs:91-190](file://crates/core/src/engine.rs#L91-L190)
+- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
 
 ### `recode` — Physical-Key Character Tables
 
@@ -351,7 +359,7 @@ graph LR
 
 ## Performance Considerations
 
-- `Engine::on_key` is `O(r)` per event, where `r` is the number of rules, plus bounded work over `held` (typically very small). `Spec::completes` iterates the tokens of the matched rule.
+- `Engine::on_key` is `O(r)` per event, where `r` is the number of rules, plus bounded work over `held` (typically very small). The single-shot pass checks the gathered group against `held`; `Spec::completes` iterates the tokens of the matched double rule.
 - `STALE_GAP_MS` caps how long a partially-held modifier can remain in effect, preventing stale state from accumulating indefinitely.
 - `recode` builds its `HashMap` once via `OnceLock`, so every subsequent `recode` call is pure hash lookup per character — negligible overhead.
 - `Journal` uses a `Mutex<Option<File>>`, serializing writes and flushing after each line; `mirror` is off by default to avoid interleaved console output cost.
@@ -383,7 +391,7 @@ Common failure modes surfaced by explicit errors:
 
 ## Conclusion
 
-`switch-core` encapsulates the complete hotkey-recode kernel of QEX Switch in a dependency-minimal, platform-agnostic Rust crate. Its design separates concerns cleanly: `hotkey` owns key identity and spec syntax, `config` owns persisted settings and validation, `engine` owns the deterministic `KeyEvent → Outcome` state machine, `action` owns cross-process activation, `recode` owns the physical-layout ↔ character mapping, and `input` provides the minimal trait boundary toward operating-system code. The constant `STALE_GAP_MS`, the parallel `armed` slots, and the `Held` hidden-flag together guarantee correct handling of double taps, auto-repeats, injected events, pauses, and stuck modifiers — all verified by an extensive suite of unit tests against synthetic timelines rather than real devices.
+`switch-core` encapsulates the complete hotkey-recode kernel of QEX Switch in a dependency-minimal, platform-agnostic Rust crate. Its design separates concerns cleanly: `hotkey` owns key identity and spec syntax, `config` owns persisted settings and validation, `engine` owns the deterministic `KeyEvent → Outcome` state machine, `action` owns cross-process activation, `recode` owns the physical-layout ↔ character mapping, and `input` provides the minimal trait boundary toward operating-system code. The constant `STALE_GAP_MS`, the parallel `armed` and `episode` slots, the `Held` hidden-flag and the separate `caps` verdict together guarantee correct handling of double taps, release-time single hotkeys, auto-repeats, injected events, pauses, and stuck modifiers — all verified by an extensive suite of unit tests against synthetic timelines rather than real devices.
 
 ## Appendices
 
@@ -441,11 +449,11 @@ The engine never holds the application callback directly. Instead, `InputBackend
 2. Return `Control::Stop` when the session should end (for example, on a quit command).
 3. Otherwise forward or drop the key according to `outcome.consume`, and launch the action whenever `outcome.fires` is non-empty.
 
-The `Engine` is constructed with `Engine::new(rules, ignore_injected)`, where `ignore_injected` comes from the config field of the same name. The resulting `Outcome.fires` supplies the `Fire` object consumed by `action::describe` and `action::run`.
+The `Engine` is constructed with `Engine::new(rules, ignore_injected)`; the listener instead calls `Engine::with_caps(rules, ignore_injected, Config::caps_switch())`, because `new` leaves the Caps Lock handling off. The resulting `Outcome.fires` supplies the `Fire` object consumed by `action::describe` and `action::run`.
 
 **Section sources**
 - [input.rs:25-59](file://crates/core/src/input.rs#L25-L59)
-- [engine.rs:30-110](file://crates/core/src/engine.rs#L30-L110)
+- [engine.rs:192-216](file://crates/core/src/engine.rs#L192-L216)
 - [action.rs:55-99](file://crates/core/src/action.rs#L55-L99)
 
 ### Relationship Between Modules
@@ -465,5 +473,5 @@ graph TB
 
 **Diagram sources**
 - [config.rs:230-330](file://crates/core/src/config.rs#L230-L330)
-- [engine.rs:110-210](file://crates/core/src/engine.rs#L110-L210)
+- [engine.rs:91-190](file://crates/core/src/engine.rs#L91-L190)
 - [action.rs:55-99](file://crates/core/src/action.rs#L55-L99)

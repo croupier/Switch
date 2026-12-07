@@ -3,7 +3,7 @@
 <cite>
 **Файлы, на которые ссылается этот документ**   
 - [main.rs](file://crates/app/src/main.rs)
-- [record.rs](file://crates/app/src/record.rs)
+- [record.rs](file://crates/core/src/record.rs)
 - [tray.rs](file://crates/app/src/tray.rs)
 - [switch.bat](file://switch.bat)
 - [stub main.rs](file://crates/stub/src/main.rs)
@@ -92,7 +92,7 @@ graph LR
 
     subgraph "Бинарник приложения"
         APP_MAIN["crates/app/src/main.rs"]
-        APP_RECORD["crates/app/src/record.rs"]
+        APP_RECORD["crates/core/src/record.rs"]
         APP_TRAY["crates/app/src/tray.rs"]
     end
 
@@ -137,7 +137,7 @@ graph LR
 
 **Источники диаграмм**
 - [main.rs:1-200](file://crates/app/src/main.rs#L1-L200)
-- [record.rs:1-80](file://crates/app/src/record.rs#L1-L80)
+- [record.rs:1-80](file://crates/core/src/record.rs#L1-L80)
 - [tray.rs:1-100](file://crates/app/src/tray.rs#L1-L100)
 - [stub main.rs:1-30](file://crates/stub/src/main.rs#L1-L30)
 
@@ -296,7 +296,7 @@ graph TB
 
 **Источники диаграмм**
 - [main.rs:200-550](file://crates/app/src/main.rs#L200-L550)
-- [record.rs:60-150](file://crates/app/src/record.rs#L60-L150)
+- [record.rs:60-150](file://crates/core/src/record.rs#L60-L150)
 - [tray.rs:100-260](file://crates/app/src/tray.rs#L100-L260)
 - [switch.bat:1-118](file://switch.bat#L1-L118)
 
@@ -498,9 +498,9 @@ flowchart TD
 - Отображаемый вывод сохраняет различие левой и правой клавиш, если только вышележащие слои не преобразуют его намеренно позже.
 
 **Источники раздела**
-- [record.rs:1-120](file://crates/app/src/record.rs#L1-L120)
-- [record.rs:120-260](file://crates/app/src/record.rs#L120-L260)
-- [record.rs:260-360](file://crates/app/src/record.rs#L260-L360)
+- [record.rs:1-120](file://crates/core/src/record.rs#L1-L120)
+- [record.rs:120-260](file://crates/core/src/record.rs#L120-L260)
+- [record.rs:260-360](file://crates/core/src/record.rs#L260-L360)
 
 ### Реализация системного трея
 

@@ -393,7 +393,7 @@ flowchart TD
 - [window.rs:59-115](file://crates/win/src/window.rs#L59-L115)
 
 **Section sources**
-- [window.rs:1-115](file://crutes/win/src/window.rs#L1-L115)
+- [window.rs:1-115](file://crates/win/src/window.rs#L1-L115)
 
 ### Delay-rendered formats, COM initialization, and why the clipboard must stay closed
 

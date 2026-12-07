@@ -27,7 +27,7 @@
 - [crates/win/src/window.rs](file://crates/win/src/window.rs)
 - [crates/win/src/ipc.rs](file://crates/win/src/ipc.rs)
 - [crates/app/src/main.rs](file://crates/app/src/main.rs)
-- [crates/app/src/record.rs](file://crates/app/src/record.rs)
+- [crates/core/src/record.rs](file://crates/core/src/record.rs)
 - [crates/stub/src/main.rs](file://crates/stub/src/main.rs)
 </cite>
 

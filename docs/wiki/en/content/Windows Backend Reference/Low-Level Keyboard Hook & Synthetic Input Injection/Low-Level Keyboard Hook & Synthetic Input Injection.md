@@ -8,7 +8,7 @@
 - [vk.rs](file://crates/win/src/vk.rs)
 - [Cargo.toml](file://crates/win/Cargo.toml)
 - [input.rs](file://crates/core/src/input.rs)
-- [record.rs](file://crates/app/src/record.rs)
+- [record.rs](file://crates/core/src/record.rs)
 </cite>
 
 ## Table of Contents
@@ -37,7 +37,7 @@ At package level, this documentation focuses on three cooperating source files a
 - `crates/win/src/vk.rs` — maps platform-independent `PhysicalKey` values to Windows virtual-key codes and back.
 - `crates/core/src/input.rs` — defines the platform-agnostic event shape, control decision, error type, and backend trait.
 - `crates/win/src/lib.rs` — wires `KeyboardHook` into `WindowsBackend` and exposes `stop_listen`.
-- `crates/app/src/record.rs` — shows how the recording workflow stops the listening thread by sending a `WM_QUIT` message from another thread.
+- `crates/core/src/record.rs` — shows how the recording workflow stops the listening thread by sending a `WM_QUIT` message from another thread.
 
 ```mermaid
 graph TB
@@ -66,7 +66,7 @@ graph TB
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [record.rs:1-200](file://crates/app/src/record.rs#L1-L200)
+- [record.rs:1-200](file://crates/core/src/record.rs#L1-L200)
 
 **Section sources**
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
@@ -327,7 +327,7 @@ stateDiagram-v2
 
 **Section sources**
 - [hook.rs:31-95](file://crates/win/src/hook.rs#L31-L95)
-- [record.rs:60-120](file://crates/app/src/record.rs#L60-L120)
+- [record.rs:60-120](file://crates/core/src/record.rs#L60-L120)
 
 ### send_keys and SendInput Validation
 `send_keys(keys, down)`:
@@ -518,7 +518,7 @@ Checks:
 
 **Section sources**
 - [hook.rs:31-95](file://crates/win/src/hook.rs#L31-L95)
-- [record.rs:60-120](file://crates/app/src/record.rs#L60-L120)
+- [record.rs:60-120](file://crates/core/src/record.rs#L60-L120)
 - [lib.rs:43-51](file://crates/win/src/lib.rs#L43-L51)
 
 ## Conclusion

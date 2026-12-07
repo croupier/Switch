@@ -1,7 +1,7 @@
 # Эксплуатация, отладка и известные ограничения
 
 <cite>
-**Файлы, на которые ссылается этот документ**
+**Файлы, на которые ссылается этот документ**   
 - [main.rs](file://crates/app/src/main.rs)
 - [switch.bat](file://switch.bat)
 - [engine.rs](file://crates/core/src/engine.rs)
@@ -77,7 +77,7 @@ graph TB
 
 Важная для эксплуатации поверхность живёт преимущественно в `switch-core` и наружу отдаётся через `lib.rs`. Для диагностики значимее всего:
 
-- `Engine`: превращает поток объектов `KeyEvent` в уведомления `Fire` и решения `consume`. Время приходит через `KeyEvent.at_ms`, поэтому тестам не нужны ни реальное железо, ни цикл событий ОС.
+- `Engine`: превращает поток объектов `KeyEvent` в уведомления `Fire`, решения `consume` и вердикт `caps` по отпусканию Caps Lock. Время приходит через `KeyEvent.at_ms`, поэтому тестам не нужны ни реальное железо, ни цикл событий ОС.
 - `Journal`: открывает файл на дозапись и пишет строки с локальной отметкой времени в начале; опционально дублирует строки в stderr.
 - `Config`: читает `config.json`, находит его в папках относительно приложения и даёт значения по умолчанию (`hotkey`, `double_hotkey`, `consume_hotkey`, `ignore_injected`, `log_file`).
 - `recode`: таблица замены «клавиша → символ» и функция `skipped()`, перечисляющая неоднозначные пары символов, которые нельзя менять местами.
@@ -113,7 +113,7 @@ sequenceDiagram
     Main->>Backend: listen(on_event)
     Backend-->>Main: KeyEvent stream
     Main->>Engine: on_key(KeyEvent)
-    Engine-->>Main: Outcome(fires, consume)
+    Engine-->>Main: Outcome(fires, consume, caps)
     alt fires present
         Main->>Action: execute resolved action
         Action-->>Main: Result
@@ -122,7 +122,7 @@ sequenceDiagram
 
 **Источники схемы**
 - [main.rs:120-200](file://crates/app/src/main.rs#L120-L200)
-- [engine.rs:90-120](file://crates/core/src/engine.rs#L90-L120)
+- [engine.rs:91-103](file://crates/core/src/engine.rs#L91-L103)
 - [journal.rs:30-54](file://crates/core/src/journal.rs#L30-L54)
 
 ## Подробный анализ компонентов
@@ -176,7 +176,7 @@ sequenceDiagram
 
 ### Устаревший промежуток и сопоставление таймингов
 
-`STALE_GAP_MS = 3_000` — константа не случайно: если с момента последнего обработанного события прошло больше 3 секунд, движок считает своё внутреннее состояние устаревшим. Обычно так происходит, потому что запрос UAC или другой защищённый диалог заблокировал хук, и последующим событиям доверять нельзя. В этом случае `on_key` сбрасывает взведённые правила и учёт удерживаемых клавиш, прежде чем продолжить.
+`STALE_GAP_MS = 3_000` — константа не случайно: если с момента последнего обработанного события прошло больше 3 секунд, движок считает своё внутреннее состояние устаревшим. Обычно так происходит, потому что запрос UAC или другой защищённый диалог заблокировал хук, и последующим событиям доверять нельзя. В этом случае `on_key` зовёт `reset()`, который сбрасывает взведённые правила, учёт удерживаемых клавиш, каждую серию одиночного правила и открытое нажатие Caps, прежде чем продолжить.
 
 Для эксплуатации это значит:
 
@@ -189,13 +189,13 @@ flowchart TD
     Start(["on_key(event)"]) --> CheckInjected{"ignore_injected<br/>и injected?"}
     CheckInjected -->|Yes| ReturnEmpty["Вернуть пустой Outcome"]
     CheckInjected -->|No| CheckStale{"Промежуток с прошлого события<br/>> STALE_GAP_MS?"}
-    CheckStale -->|Yes| Reset["Сбросить взведённое + удерживаемое"]
+    CheckStale -->|Yes| Reset["Сбросить взведённое, удерживаемое и серии"]
     CheckStale -->|No| KeepState["Сохранить текущее состояние"]
     Reset --> SetLast["Set last_event_ms = event.at_ms"]
     KeepState --> SetLast
-    SetLast --> Enabled{"enabled?"}
+    SetLast --> Enabled{"enabled && !muted?"}
     Enabled -->|No| ClearAndReturn["reset() + пустой Outcome"]
-    Enabled -->|Up event| HandleUp["Обработка отпускания<br/>consume, если скрыта;<br/>одиночные правила срабатывают,<br/>когда зажатых не осталось"]
+    Enabled -->|Up event| HandleUp["Обработка отпускания<br/>consume, если скрыта;<br/>одиночные правила срабатывают,<br/>когда клавиш не-переключателей не осталось"]
     Enabled -->|Down event| PushHeld["Добавить удерживаемую клавишу"]
     PushHeld --> EvaluateRules["Обновить серию одиночных правил<br/>Проверить двойные правила"]
     EvaluateRules --> DecideConsume{"rule.consume?<br/>(только двойное правило)"}
@@ -206,10 +206,10 @@ flowchart TD
 ```
 
 **Источники схемы**
-- [engine.rs:90-190](file://crates/core/src/engine.rs#L90-L190)
+- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
 
 **Источники раздела**
-- [engine.rs:90-190](file://crates/core/src/engine.rs#L90-L190)
+- [engine.rs:105-108](file://crates/core/src/engine.rs#L105-L108)
 - [journal.rs:1-20](file://crates/core/src/journal.rs#L1-L20)
 
 ### Замена содержимого буфера обмена при перекодировке
@@ -230,7 +230,7 @@ flowchart TD
 
 Два компонента специально сделаны детерминированными и свободными от зависимостей от ОС:
 
-- `Engine`: получает структуры `KeyEvent` с монотонными отметками времени. Живой хук и потоки не участвуют, поэтому тест может построить любую последовательность — включая поздние двойные нажатия, которые попадают под `STALE_GAP_MS`, — и проверить результат в `Outcome.fires` и флаге `consume`. Структура также отдаёт `rules()`, `is_enabled()`, `set_enabled()` и `on_key()`, то есть полный контроль над состоянием активации и видом правил.
+- `Engine`: получает структуры `KeyEvent` с монотонными отметками времени. Живой хук и потоки не участвуют, поэтому тест может построить любую последовательность — включая поздние двойные нажатия, которые попадают под `STALE_GAP_MS`, — и проверить результат в `Outcome.fires`, флаге `consume` и вердикте `caps`. Структура также отдаёт `rules()`, `is_enabled()`, `set_enabled()`, `is_muted()`, `set_muted()` и `on_key()`, то есть полный контроль над состоянием активации и видом правил.
 - `recode::skipped()`: возвращает явный список троек `(vk, en_char, ru_char)`, намеренно исключённых из замены. Для неё есть отдельные тесты, утверждающие, что каждая неоднозначная пара после `recode()` остаётся прежней. Вместе эти два куска закрывают самые рискованные поверхности: случайное срабатывание и случайную потерю клавиш пунктуации.
 
 В исходниках как будущая работа помечен виртуальный драйвер ввода за `InputBackend::inject`, чтобы сценарии самотеста стали полностью детерминированными и не зависели от реальной доставки системного ввода. До этого `--selftest` идёт по настоящей инъекции и потому зависит от доступности хука и от выключенного `ignore_injected` в тестовом экземпляре.
@@ -245,6 +245,9 @@ classDiagram
         -bool ignore_injected
         -Option~u64~ last_event_ms
         -bool enabled
+        -bool muted
+        -Option~u64~ caps_hold_ms
+        -Option~CapsPressState~ caps_press
         +new(rules, ignore_injected) Engine
         +rules() &[Rule]
         +is_enabled() bool
@@ -261,6 +264,7 @@ classDiagram
     class Outcome {
         +Vec~Fire~ fires
         +bool consume
+        +Option~CapsPress~ caps
     }
     class Fire {
         +RuleKind kind
@@ -281,11 +285,11 @@ classDiagram
 ```
 
 **Источники схемы**
-- [engine.rs:20-100](file://crates/core/src/engine.rs#L20-L100)
+- [engine.rs:41-190](file://crates/core/src/engine.rs#L41-L190)
 - [input.rs:8-26](file://crates/core/src/input.rs#L8-L26)
 
 **Источники раздела**
-- [engine.rs:1-100](file://crates/core/src/engine.rs#L1-L100)
+- [engine.rs:41-190](file://crates/core/src/engine.rs#L41-L190)
 - [recode.rs:200-240](file://crates/core/src/recode.rs#L200-L240)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 
@@ -327,7 +331,7 @@ graph LR
 
 ### Установка хука заблокирована ограничениями безопасности
 
-Низкоуровневые хуки нельзя поставить внутри защищённых диалогов вроде запросов UAC. Пока такие экраны видны, хук фактически мёртв. Косвенно движок замечает это через `STALE_GAP_MS`: если промежуток между событиями превышает 3 секунды, накопленное состояние взведённых и двойных нажатий отбрасывается.
+Низкоуровневые хуки нельзя поставить внутри защищённых диалогов вроде запросов UAC. Пока такие экраны видны, хук фактически мёртв. Косвенно движок замечает это через `STALE_GAP_MS`: если промежуток между событиями превышает 3 секунды, накопленные взведённые слоты, удерживаемые клавиши и серии отбрасываются.
 
 Шаги диагностики:
 
@@ -386,7 +390,7 @@ graph LR
 
 **Источники раздела**
 - [main.rs:422-433](file://crates/app/src/main.rs#L422-L433)
-- [engine.rs:90-110](file://crates/core/src/engine.rs#L90-L110)
+- [engine.rs:269-271](file://crates/core/src/engine.rs#L269-L271)
 - [config.rs:40-65](file://crates/core/src/config.rs#L40-L65)
 
 ### `consume_hotkey` скрывает и нажатие, и отпускание (только у двойного правила)
@@ -398,9 +402,9 @@ graph LR
 Последствие для эксплуатации: с включённым `consume_hotkey` нажатия двойного правила прозрачны для целевых приложений, включая Punto. Нажатия одиночного хоткея доходят до приложений всегда, что полезно и для отладки поведения перехвата.
 
 **Источники раздела**
-- [engine.rs:150-190](file://crates/core/src/engine.rs#L150-L190)
+- [engine.rs:447-464](file://crates/core/src/engine.rs#L447-L464)
 - [config.rs:40-65](file://crates/core/src/config.rs#L40-L65)
-- [main.rs:59-66](file://crates/app/src/main.rs#L59-L66)
+- [main.rs:639-656](file://crates/app/src/main.rs#L639-L656)
 
 ## Заключение
 

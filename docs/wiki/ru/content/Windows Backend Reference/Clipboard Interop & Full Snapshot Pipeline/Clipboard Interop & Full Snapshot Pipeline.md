@@ -393,7 +393,7 @@ flowchart TD
 - [window.rs:59-115](file://crates/win/src/window.rs#L59-L115)
 
 **Источники раздела**
-- [window.rs:1-115](file://crutes/win/src/window.rs#L1-L115)
+- [window.rs:1-115](file://crates/win/src/window.rs#L1-L115)
 
 ### Отложенные форматы, инициализация COM и почему буфер обязан оставаться закрытым
 

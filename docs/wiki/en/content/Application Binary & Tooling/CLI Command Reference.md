@@ -33,7 +33,7 @@ The CLI lives entirely in one source file plus a small interactive recording hel
 graph TB
     subgraph "switch-app crate"
         main_rs["crates/app/src/main.rs<br/>main(), Options, parse_args(), usage()"]
-        record_rs["crates/app/src/record.rs<br/>record(), Recorded, Recorder"]
+        record_rs["crates/core/src/record.rs<br/>record(), Recorded, Recorder"]
         cargo["crates/app/Cargo.toml<br/>[[bin]] name = switch"]
     end
     subgraph "core crate"

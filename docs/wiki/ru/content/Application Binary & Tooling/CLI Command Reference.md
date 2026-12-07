@@ -33,7 +33,7 @@ CLI целиком живёт в одном исходном файле плюс
 graph TB
     subgraph "Крейт switch-app"
         main_rs["crates/app/src/main.rs<br/>main(), Options, parse_args(), usage()"]
-        record_rs["crates/app/src/record.rs<br/>record(), Recorded, Recorder"]
+        record_rs["crates/core/src/record.rs<br/>record(), Recorded, Recorder"]
         cargo["crates/app/Cargo.toml<br/>[[bin]] name = switch"]
     end
     subgraph "Крейт core"

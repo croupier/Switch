@@ -60,7 +60,7 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [.github/workflows/pages.yml:1-66](file://.github/workflows/pages.yml#L1-L66)
+- [.github/workflows/pages.yml:1-66](file://.github/workflows/pages.yml#L1-L64)
 - [site/scripts/build.mjs:1-75](file://site/scripts/build.mjs#L1-L75)
 - [site/scripts/check.mjs:1-84](file://site/scripts/check.mjs#L1-L84)
 - [site/scripts/serve.mjs:1-48](file://site/scripts/serve.mjs#L1-L48)
@@ -143,7 +143,7 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [.github/workflows/pages.yml:1-66](file://.github/workflows/pages.yml#L1-L66)
+- [.github/workflows/pages.yml:1-66](file://.github/workflows/pages.yml#L1-L64)
 - [site/scripts/build.mjs:20-75](file://site/scripts/build.mjs#L20-L75)
 - [site/scripts/check.mjs:24-84](file://site/scripts/check.mjs#L24-L84)
 
@@ -209,10 +209,10 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [.github/workflows/pages.yml:1-66](file://.github/workflows/pages.yml#L1-L66)
+- [.github/workflows/pages.yml:1-66](file://.github/workflows/pages.yml#L1-L64)
 
 **Источники раздела**
-- [.github/workflows/pages.yml:1-66](file://.github/workflows/pages.yml#L1-L66)
+- [.github/workflows/pages.yml:1-66](file://.github/workflows/pages.yml#L1-L64)
 
 ### Скрипты и точки входа
 
@@ -424,7 +424,7 @@ CI зависит от двух вышележащих слоёв:
 
 **Источники раздела**
 - [site/package.json:1-19](file://site/package.json#L1-L19)
-- [.github/workflows/pages.yml:1-66](file://.github/workflows/pages.yml#L1-L66)
+- [.github/workflows/pages.yml:1-66](file://.github/workflows/pages.yml#L1-L64)
 
 ## Вопросы производительности
 
@@ -504,7 +504,7 @@ npm run build
 Это ожидаемо. Задача `deploy` несёт страж `if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/')`. Feature-ветки вроде `feat/site-landing` не удовлетворяют ни одному условию, поэтому задача пропускается ещё до ограничения окружения `github-pages`. Без стража шаг выглядел бы как падение с красным крестом вместо молчаливого пропуска. Задача `build` при этом выполняется полностью, так что артефакты и логи `site/dist` доступны для проверки; именно ограничение ветки развёртывания делает ранний пропуск необходимым.
 
 **Источники раздела**
-- [.github/workflows/pages.yml:36-66](file://.github/workflows/pages.yml#L36-L66)
+- [.github/workflows/pages.yml:36-66](file://.github/workflows/pages.yml#L36-L64)
 
 ### Сборка GitHub Pages падает, хотя локальные проверки проходят
 

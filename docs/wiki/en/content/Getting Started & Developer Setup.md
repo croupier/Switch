@@ -5,7 +5,7 @@
 - [switch.bat](file://switch.bat)
 - [Cargo.toml](file://Cargo.toml)
 - [crates/app/src/main.rs](file://crates/app/src/main.rs)
-- [crates/app/src/record.rs](file://crates/app/src/record.rs)
+- [crates/core/src/record.rs](file://crates/core/src/record.rs)
 - [crates/core/src/config.rs](file://crates/core/src/config.rs)
 - [crates/stub/src/main.rs](file://crates/stub/src/main.rs)
 - [crates/app/Cargo.toml](file://crates/app/Cargo.toml)
@@ -293,7 +293,7 @@ This sequence uses only the `switch.bat` menu. Do not edit `config.json` manuall
 A helpful diagnostic trick: after changing `consume_hotkey` between `true` and `false`, restart the listener (options 1 or 7) so the engine reloads the rule state. The app supports a `Reload` signal over IPC, which shuts down the current listener and re-launches it with the updated config.
 
 **Section sources**
-- [crates/app/src/record.rs:1-120](file://crates/app/src/record.rs#L1-L120)
+- [crates/core/src/record.rs:1-120](file://crates/core/src/record.rs#L1-L120)
 - [crates/core/src/config.rs:60-100](file://crates/core/src/config.rs#L60-L100)
 - [crates/app/src/main.rs:400-470](file://crates/app/src/main.rs#L400-L470)
 
@@ -387,7 +387,7 @@ graph TB
 
 **Diagram sources **
 - [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
-- [crates/app/src/record.rs:1-30](file://crates/app/src/record.rs#L1-L30)
+- [crates/core/src/record.rs:1-30](file://crates/core/src/record.rs#L1-L30)
 - [crates/core/src/config.rs:1-30](file://crates/core/src/config.rs#L1-L30)
 - [crates/stub/src/main.rs:1-20](file://crates/stub/src/main.rs#L1-L20)
 
@@ -400,7 +400,7 @@ A few important design details worth noting up front:
 **Section sources**
 - [crates/app/src/main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
 - [crates/app/src/main.rs:300-400](file://crates/app/src/main.rs#L300-L400)
-- [crates/app/src/record.rs:1-60](file://crates/app/src/record.rs#L1-L60)
+- [crates/core/src/record.rs:1-60](file://crates/core/src/record.rs#L1-L60)
 
 ## Conclusion
 You now have everything needed to install, build, and operate QEX Switch: a Rust 2024 toolchain, `cargo build --release` (plus `-p switch-ui` for the settings window), and `switch.bat`. The batch wrapper discovers the binary in `app\`, then `target\release`, then `target\debug`; it asks the program for config and log paths via `--print-config` and `--print-log`; and it wires all seven modes — listen, record hotkey, record double-hotkey, self-test, open config, open log, and consume-listen. With a minimal `config.json` pointing `action.program` at `stub.exe`, you can record a hotkey, trigger it over selected text, verify the action ran, and then exercise the double-tap flow. When things go sideways, consult the troubleshooting table above focusing on privilege, permissions, and stale listeners.
