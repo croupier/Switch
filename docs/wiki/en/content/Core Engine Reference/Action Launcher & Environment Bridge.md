@@ -124,7 +124,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [app main.rs:43-54](file://crates/app/src/main.rs#L43-L54)
+- [app main.rs:46-57](file://crates/app/src/main.rs#L46-L57)
 - [engine.rs:44-49](file://crates/core/src/engine.rs#L44-L49)
 - [action.rs:33-99](file://crates/core/src/action.rs#L33-L99)
 - [main.rs:24-59](file://crates/stub/src/main.rs#L24-L59)

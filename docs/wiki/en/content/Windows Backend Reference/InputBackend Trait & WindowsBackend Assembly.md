@@ -82,7 +82,7 @@ graph TB
 - [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [crates/win/src/vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
-- [crates/app/src/main.rs:1268-1404](file://crates/app/src/main.rs#L1268-L1404)
+- [crates/app/src/main.rs:1346-1482](file://crates/app/src/main.rs#L1346-L1482)
 
 The crate declares four dependencies in its manifest: `switch-core` for the platform-neutral API surface, `thiserror` for error formatting, `windows` for all Win32 bindings, and an implicit dependency on the process's own executable module handle, which every message-loop component uses.
 
@@ -105,7 +105,7 @@ The default `inject` makes unsupported platforms compile cleanly — the app lay
 
 **Section sources**
 - [crates/core/src/input.rs:28-53](file://crates/core/src/input.rs#L28-L53)
-- [crates/app/src/main.rs:1315-1339](file://crates/app/src/main.rs#L1315-L1339)
+- [crates/app/src/main.rs:1393-1417](file://crates/app/src/main.rs#L1393-L1417)
 
 ### `WindowsBackend`
 
@@ -135,7 +135,7 @@ That solves the exact problem described in the function’s documentation commen
 **Section sources**
 - [crates/win/src/lib.rs:47-51](file://crates/win/src/lib.rs#L47-L51)
 - [crates/win/src/hook.rs:25-53](file://crates/win/src/hook.rs#L25-L53)
-- [crates/app/src/main.rs:1288-1310](file://crates/app/src/main.rs#L1288-L1310)
+- [crates/app/src/main.rs:1366-1388](file://crates/app/src/main.rs#L1366-L1388)
 
 ## Architecture Overview
 
@@ -321,7 +321,7 @@ A third possibility worth naming comes from the higher layer: if the injector wa
 
 **Section sources**
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
-- [crates/app/src/main.rs:1331-1364](file://crates/app/src/main.rs#L1331-L1364)
+- [crates/app/src/main.rs:1409-1442](file://crates/app/src/main.rs#L1409-L1442)
 
 #### Poison Lock Errors Are Treated as Unrecoverable
 
@@ -413,7 +413,7 @@ The only outward dependency of the backend proper is on `switch-core`; the rever
 
 **Section sources**
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
-- [crates/app/src/main.rs:1268-1339](file://crates/app/src/main.rs#L1268-L1339)
+- [crates/app/src/main.rs:1346-1417](file://crates/app/src/main.rs#L1346-L1417)
 
 ## Performance Considerations
 

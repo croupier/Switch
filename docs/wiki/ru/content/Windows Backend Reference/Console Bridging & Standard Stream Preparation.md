@@ -69,7 +69,7 @@ graph TB
 
 **Источники диаграммы**
 - [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/app/src/main.rs:143-155](file://crates/app/src/main.rs#L143-L155)
+- [crates/app/src/main.rs:146-158](file://crates/app/src/main.rs#L146-L158)
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
@@ -137,7 +137,7 @@ flowchart TD
 
 **Источники диаграммы**
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
-- [crates/app/src/main.rs:143-155](file://crates/app/src/main.rs#L143-L155)
+- [crates/app/src/main.rs:146-158](file://crates/app/src/main.rs#L146-L158)
 
 ## Подробный анализ компонентов
 
@@ -188,11 +188,11 @@ sequenceDiagram
 
 **Источники диаграммы**
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
-- [crates/app/src/main.rs:143-155](file://crates/app/src/main.rs#L143-L155)
+- [crates/app/src/main.rs:146-158](file://crates/app/src/main.rs#L146-L158)
 
 **Источники раздела**
 - [crates/win/src/console.rs:101-143](file://crates/win/src/console.rs#L101-L143)
-- [crates/app/src/main.rs:143-155](file://crates/app/src/main.rs#L143-L155)
+- [crates/app/src/main.rs:146-158](file://crates/app/src/main.rs#L146-L158)
 
 ### `flush_input()` — очистка буфера ввода консоли
 
@@ -224,11 +224,11 @@ flowchart TD
 
 **Источники диаграммы**
 - [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
-- [crates/app/src/main.rs:707-716](file://crates/app/src/main.rs#L707-L716)
+- [crates/app/src/main.rs:775-784](file://crates/app/src/main.rs#L775-L784)
 
 **Источники раздела**
 - [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
-- [crates/app/src/main.rs:707-716](file://crates/app/src/main.rs#L707-L716)
+- [crates/app/src/main.rs:775-784](file://crates/app/src/main.rs#L775-L784)
 
 ### `open_device(name, write)` — открытие `CONIN$`, `CONOUT$`, `NUL`
 
@@ -344,7 +344,7 @@ stateDiagram-v2
 
 **Источники диаграммы**
 - [crates/win/src/console.rs:146-177](file://crates/win/src/console.rs#L146-L177)
-- [crates/app/src/main.rs:152-156](file://crates/app/src/main.rs#L152-L156)
+- [crates/app/src/main.rs:155-159](file://crates/app/src/main.rs#L155-L159)
 
 **Источники раздела**
 - [crates/win/src/console.rs:146-177](file://crates/win/src/console.rs#L146-L177)
@@ -424,8 +424,8 @@ graph LR
 
 **Источники раздела**
 - [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/app/src/main.rs:143-155](file://crates/app/src/main.rs#L143-L155)
-- [crates/app/src/main.rs:707-716](file://crates/app/src/main.rs#L707-L716)
+- [crates/app/src/main.rs:146-158](file://crates/app/src/main.rs#L146-L158)
+- [crates/app/src/main.rs:775-784](file://crates/app/src/main.rs#L775-L784)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 ## Соображения по производительности
@@ -448,7 +448,7 @@ graph LR
 
 **Источники раздела**
 - [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/app/src/main.rs:143-155](file://crates/app/src/main.rs#L143-L155)
+- [crates/app/src/main.rs:146-158](file://crates/app/src/main.rs#L146-L158)
 
 ### Симптом: вывод пропадает при запуске `--print-config` из `cmd`
 
@@ -459,7 +459,7 @@ graph LR
 **Решение.** Убедитесь, что `prepare_stdio()` отрабатывает в `main` самым первым — до разбора аргументов и до любого `println!`. Ветки `--print-config` и `--print-log` в `main` исполняются *после* `prepare_stdio()`, так что они под защитой. Проверьте, что `switch.bat` не оборачивает исполняемый файл так, что тот изолируется от своей консоли (текущий скрипт использует прямой вызов `%EXE%` — это правильно).
 
 **Источники раздела**
-- [crates/app/src/main.rs:143-155](file://crates/app/src/main.rs#L143-L155)
+- [crates/app/src/main.rs:146-158](file://crates/app/src/main.rs#L146-L158)
 - [crates/win/src/console.rs:76-95](file://crates/win/src/console.rs#L76-L95)
 
 ### Симптом: тесты ломаются, потому что stdio заменён на `NUL`
@@ -493,7 +493,7 @@ graph LR
 
 **Источники раздела**
 - [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
-- [crates/app/src/main.rs:707-716](file://crates/app/src/main.rs#L707-L716)
+- [crates/app/src/main.rs:775-784](file://crates/app/src/main.rs#L775-L784)
 
 ## Заключение
 

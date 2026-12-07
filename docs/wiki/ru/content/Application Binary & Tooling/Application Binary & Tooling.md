@@ -136,13 +136,13 @@ graph LR
 ```
 
 **Источники диаграмм**
-- [main.rs:1-215](file://crates/app/src/main.rs#L1-L215)
+- [main.rs:1-218](file://crates/app/src/main.rs#L1-L218)
 - [record.rs:1-80](file://crates/core/src/record.rs#L1-L80)
 - [tray.rs:1-101](file://crates/app/src/tray.rs#L1-L101)
 - [stub main.rs:1-30](file://crates/stub/src/main.rs#L1-L30)
 
 **Источники раздела**
-- [main.rs:1-215](file://crates/app/src/main.rs#L1-L215)
+- [main.rs:1-218](file://crates/app/src/main.rs#L1-L218)
 - [app Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
 
 ## Ключевые компоненты
@@ -190,9 +190,9 @@ graph LR
 Нормализация имён флагов считает записи вроде `--set-hotkey`, `--SetHotKey` и `--set_hot_key` одним ключом. Ряд комбинаций явно отвергается, а не выбирается молча.
 
 **Источники раздела**
-- [main.rs:66-120](file://crates/app/src/main.rs#L66-L120)
-- [main.rs:121-160](file://crates/app/src/main.rs#L121-L160)
-- [main.rs:1414-1529](file://crates/app/src/main.rs#L1414-L1529)
+- [main.rs:69-123](file://crates/app/src/main.rs#L69-L123)
+- [main.rs:124-163](file://crates/app/src/main.rs#L124-L163)
+- [main.rs:1492-1607](file://crates/app/src/main.rs#L1492-L1607)
 
 ### Последовательность входа
 
@@ -232,7 +232,7 @@ flowchart TD
 12. На Windows проверить глобальный флаг перезапуска и при выставленном флаге заново запустить процесс.
 
 **Источники раздела**
-- [main.rs:121-215](file://crates/app/src/main.rs#L121-L215)
+- [main.rs:124-218](file://crates/app/src/main.rs#L124-L218)
 
 ## Обзор архитектуры
 
@@ -295,7 +295,7 @@ graph TB
 - Программа-заглушка доказывает, что вызов хоткея доходит до стадии действия.
 
 **Источники диаграмм**
-- [main.rs:215-674](file://crates/app/src/main.rs#L215-L674)
+- [main.rs:218-742](file://crates/app/src/main.rs#L218-L742)
 - [record.rs:60-150](file://crates/core/src/record.rs#L60-L150)
 - [tray.rs:101-261](file://crates/app/src/tray.rs#L101-L261)
 - [switch.bat:1-118](file://switch.bat#L1-L118)
@@ -339,8 +339,8 @@ graph TB
 Такой дизайн сохраняет совместимость неинвазивных инструментов просмотра с работающим слушателем и одновременно приводит взаимоисключающие режимы к явным ошибкам.
 
 **Источники раздела**
-- [main.rs:1414-1529](file://crates/app/src/main.rs#L1414-L1529)
-- [main.rs:1610-1678](file://crates/app/src/main.rs#L1610-L1678)
+- [main.rs:1492-1607](file://crates/app/src/main.rs#L1492-L1607)
+- [main.rs:1688-1756](file://crates/app/src/main.rs#L1688-L1756)
 
 ### Основной рабочий цикл
 
@@ -408,11 +408,11 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [main.rs:315-644](file://crates/app/src/main.rs#L315-L644)
-- [main.rs:644-724](file://crates/app/src/main.rs#L644-L724)
+- [main.rs:318-667](file://crates/app/src/main.rs#L318-L667)
+- [main.rs:667-792](file://crates/app/src/main.rs#L667-L792)
 
 **Источники раздела**
-- [main.rs:413-674](file://crates/app/src/main.rs#L413-L674)
+- [main.rs:416-742](file://crates/app/src/main.rs#L416-L742)
 
 ### Обработка сигналов
 
@@ -446,11 +446,11 @@ stateDiagram-v2
 ```
 
 **Источники диаграмм**
-- [main.rs:215-326](file://crates/app/src/main.rs#L215-L326)
-- [main.rs:524-674](file://crates/app/src/main.rs#L524-L674)
+- [main.rs:218-329](file://crates/app/src/main.rs#L218-L329)
+- [main.rs:547-742](file://crates/app/src/main.rs#L547-L742)
 
 **Источники раздела**
-- [main.rs:215-326](file://crates/app/src/main.rs#L215-L326)
+- [main.rs:218-329](file://crates/app/src/main.rs#L218-L329)
 
 ### Интерактивная запись хоткеев
 
@@ -729,8 +729,8 @@ graph TB
 Типичные корневые причины: недостающие аргументы, несовместимые комбинации флагов, зависшие слушатели и сбои трея, из-за которых слушателя нельзя чисто остановить. По возможности полагайтесь на собственные флаги поиска и диагностики бинарника, а не восстанавливайте пути конфигурации или журнала вручную.
 
 **Источники раздела**
-- [main.rs:121-215](file://crates/app/src/main.rs#L121-L215)
-- [main.rs:315-674](file://crates/app/src/main.rs#L315-L674)
+- [main.rs:124-218](file://crates/app/src/main.rs#L124-L218)
+- [main.rs:318-742](file://crates/app/src/main.rs#L318-L742)
 - [tray.rs:101-261](file://crates/app/src/tray.rs#L101-L261)
 - [switch.bat:1-118](file://switch.bat#L1-L118)
 - [make-tray-icons.py:1-97](file://tools/make-tray-icons.py#L1-L97)

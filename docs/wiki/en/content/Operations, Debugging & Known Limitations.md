@@ -73,7 +73,7 @@ graph TB
 The binary resolves its config and log paths from `--print-config` and `--print-log`, which lets `switch.bat` drive the user-facing menu without hardcoding file locations.
 
 **Section sources**
-- [main.rs:171-182](file://crates/app/src/main.rs#L171-L182)
+- [main.rs:174-185](file://crates/app/src/main.rs#L174-L185)
 - [switch.bat:29-39](file://switch.bat#L29-L39)
 - [Cargo.toml:1-16](file://Cargo.toml#L1-L16)
 
@@ -125,7 +125,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [main.rs:143-247](file://crates/app/src/main.rs#L143-L247)
+- [main.rs:146-250](file://crates/app/src/main.rs#L146-L250)
 - [engine.rs:92-106](file://crates/core/src/engine.rs#L92-L106)
 - [journal.rs:54-95](file://crates/core/src/journal.rs#L54-L95)
 
@@ -147,10 +147,10 @@ Default timing values come from `Options::default()`:
 The distinction matters for operations because `--settle-ms` controls how long the code waits after `Ctrl+V` before capturing the clipboard — applications read the clipboard asynchronously, so capturing too early returns stale content.
 
 **Section sources**
-- [main.rs:85-116](file://crates/app/src/main.rs#L85-L116)
-- [main.rs:1630-1696](file://crates/app/src/main.rs#L1630-L1696)
-- [main.rs:118-142](file://crates/app/src/main.rs#L118-L142)
-- [main.rs:1966-1989](file://crates/app/src/main.rs#L1966-L1989)
+- [main.rs:88-119](file://crates/app/src/main.rs#L88-L119)
+- [main.rs:1708-1774](file://crates/app/src/main.rs#L1708-L1774)
+- [main.rs:121-145](file://crates/app/src/main.rs#L121-L145)
+- [main.rs:2044-2067](file://crates/app/src/main.rs#L2044-L2067)
 
 ### Self-Test Verification
 
@@ -159,8 +159,8 @@ The distinction matters for operations because `--settle-ms` controls how long t
 An important operational detail: when running `--selftest`, `ignore_injected` is forcibly disabled, otherwise the listener would ignore its own `SendInput`-generated events and the test would appear broken.
 
 **Section sources**
-- [main.rs:834-858](file://crates/app/src/main.rs#L834-L858)
-- [main.rs:1891-1892](file://crates/app/src/main.rs#L1891-L1892)
+- [main.rs:912-936](file://crates/app/src/main.rs#L912-L936)
+- [main.rs:1969-1970](file://crates/app/src/main.rs#L1969-L1970)
 - [switch.bat:110-118](file://switch.bat#L110-L118)
 
 ### Journal Format and Post-Mortem Inspection
@@ -174,8 +174,8 @@ Expected log lines include spy observations (`spy: ...`), total event counts obs
 **Section sources**
 - [journal.rs:109-137](file://crates/core/src/journal.rs#L109-L137)
 - [config.rs:200-217](file://crates/core/src/config.rs#L200-L217)
-- [main.rs:227-247](file://crates/app/src/main.rs#L227-L247)
-- [main.rs:1640-1696](file://crates/app/src/main.rs#L1640-L1696)
+- [main.rs:230-250](file://crates/app/src/main.rs#L230-L250)
+- [main.rs:1718-1774](file://crates/app/src/main.rs#L1718-L1774)
 - [switch.bat:29-39](file://switch.bat#L29-L39)
 
 ### Stale Gap and Timing Correlation
@@ -346,7 +346,7 @@ Diagnostic steps:
 **Section sources**
 - [engine.rs:272-278](file://crates/core/src/engine.rs#L272-L278)
 - [journal.rs:54-81](file://crates/core/src/journal.rs#L54-L81)
-- [main.rs:229-247](file://crates/app/src/main.rs#L229-L247)
+- [main.rs:232-250](file://crates/app/src/main.rs#L232-L250)
 
 ### A New Instance Displaces the Running One
 
@@ -385,7 +385,7 @@ Corruption usually means a reader beat the writer. Mitigation steps:
 
 **Section sources**
 - [input.rs:29-41](file://crates/core/src/input.rs#L29-L41)
-- [main.rs:105-111](file://crates/app/src/main.rs#L105-L111)
+- [main.rs:108-114](file://crates/app/src/main.rs#L108-L114)
 
 ### `ignore_injected` Preventing Intended Triggers
 
@@ -397,7 +397,7 @@ Diagnosis:
 - If genuine actions are not firing after `Ctrl+V`, consider whether your workflow depends on synthetic keystrokes arriving at the same listener.
 
 **Section sources**
-- [main.rs:834-844](file://crates/app/src/main.rs#L834-L844)
+- [main.rs:912-922](file://crates/app/src/main.rs#L912-L922)
 - [engine.rs:269-271](file://crates/core/src/engine.rs#L269-L271)
 - [config.rs:51-58](file://crates/core/src/config.rs#L51-L58)
 
@@ -412,7 +412,7 @@ Operational consequence: enabling `consume_hotkey` makes the double rule's keyst
 **Section sources**
 - [engine.rs:445-466](file://crates/core/src/engine.rs#L445-L466)
 - [config.rs:51-58](file://crates/core/src/config.rs#L51-L58)
-- [main.rs:767-787](file://crates/app/src/main.rs#L767-L787)
+- [main.rs:835-855](file://crates/app/src/main.rs#L835-L855)
 
 ## Conclusion
 

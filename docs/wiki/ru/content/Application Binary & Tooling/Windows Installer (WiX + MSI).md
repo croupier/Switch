@@ -399,7 +399,7 @@ flowchart TD
 **Источники диаграммы**
 - [build.ps1:48-120](file://installer/build.ps1#L48-L120)
 - [config.rs:173-251](file://crates/core/src/config.rs#L173-L251)
-- [main.rs:196-211](file://crates/app/src/main.rs#L196-L211)
+- [main.rs:199-214](file://crates/app/src/main.rs#L199-L214)
 
 #### Значения конфигурации по умолчанию — часть поведения программы, а не только документации
 
@@ -419,7 +419,7 @@ flowchart TD
 - [build.ps1:1-120](file://installer/build.ps1#L1-L120)
 - [Cargo.toml:6-19](file://Cargo.toml#L6-L19)
 - [config.rs:41-771](file://crates/core/src/config.rs#L41-L771)
-- [main.rs:85-211](file://crates/app/src/main.rs#L85-L211)
+- [main.rs:88-214](file://crates/app/src/main.rs#L88-L214)
 
 ## Анализ зависимостей
 

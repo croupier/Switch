@@ -133,11 +133,11 @@ flowchart TD
 
 **Источники схемы **
 - [switch.bat:1-118](file://switch.bat#L1-L118)
-- [crates/app/src/main.rs:160-182](file://crates/app/src/main.rs#L160-L182)
+- [crates/app/src/main.rs:163-185](file://crates/app/src/main.rs#L163-L185)
 
 **Источники раздела**
 - [switch.bat:9-77](file://switch.bat#L9-L77)
-- [crates/app/src/main.rs:143-150](file://crates/app/src/main.rs#L143-L150)
+- [crates/app/src/main.rs:146-153](file://crates/app/src/main.rs#L146-L153)
 
 ## Разбор семи пунктов меню
 Каждый пункт ниже — ветка внутри `switch.bat`. Пункт 7 отличается только префиксом `--consume` к запуску слушателя.
@@ -208,7 +208,7 @@ flowchart TD
 **Источники раздела**
 - [crates/core/src/config.rs:39-124](file://crates/core/src/config.rs#L39-L124)
 - [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
-- [crates/app/src/main.rs:171-182](file://crates/app/src/main.rs#L171-L182)
+- [crates/app/src/main.rs:174-185](file://crates/app/src/main.rs#L174-L185)
 
 ## Как bat-обёртка программно запрашивает пути
 Вместо склейки путей из `%~dp0` обёртка запускает собранный бинарник и читает его стандартный вывод. Так обёртка и приложение гарантированно понимают, что именно считается «конфигурацией».
@@ -243,12 +243,12 @@ sequenceDiagram
 
 **Источники схемы **
 - [switch.bat:27-39](file://switch.bat#L27-L39)
-- [crates/app/src/main.rs:160-182](file://crates/app/src/main.rs#L160-L182)
+- [crates/app/src/main.rs:163-185](file://crates/app/src/main.rs#L163-L185)
 - [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
 
 **Источники раздела**
 - [switch.bat:27-39](file://switch.bat#L27-L39)
-- [crates/app/src/main.rs:1888-1899](file://crates/app/src/main.rs#L1888-L1899)
+- [crates/app/src/main.rs:1966-1977](file://crates/app/src/main.rs#L1966-L1977)
 - [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
 
 ## Минимальный справочник по config.json
@@ -296,8 +296,8 @@ sequenceDiagram
 **Источники раздела**
 - [crates/core/src/record.rs:1-24](file://crates/core/src/record.rs#L1-L24)
 - [crates/core/src/config.rs:96-124](file://crates/core/src/config.rs#L96-L124)
-- [crates/app/src/main.rs:1509-1611](file://crates/app/src/main.rs#L1509-L1611)
-- [crates/app/src/main.rs:588-595](file://crates/app/src/main.rs#L588-L595)
+- [crates/app/src/main.rs:1587-1689](file://crates/app/src/main.rs#L1587-L1689)
+- [crates/app/src/main.rs:611-618](file://crates/app/src/main.rs#L611-L618)
 
 ## Руководство по устранению неполадок
 
@@ -336,7 +336,7 @@ sequenceDiagram
 
 **Источники раздела**
 - [switch.bat:9-39](file://switch.bat#L9-L39)
-- [crates/app/src/main.rs:420-474](file://crates/app/src/main.rs#L420-L474)
+- [crates/app/src/main.rs:423-497](file://crates/app/src/main.rs#L423-L497)
 - [crates/core/src/config.rs:200-217](file://crates/core/src/config.rs#L200-L217)
 
 ## Обзор архитектуры
@@ -388,7 +388,7 @@ graph TB
 ```
 
 **Источники схемы **
-- [crates/app/src/main.rs:8-51](file://crates/app/src/main.rs#L8-L51)
+- [crates/app/src/main.rs:8-54](file://crates/app/src/main.rs#L8-L54)
 - [crates/core/src/record.rs:1-24](file://crates/core/src/record.rs#L1-L24)
 - [crates/core/src/config.rs:171-227](file://crates/core/src/config.rs#L171-L227)
 - [crates/stub/src/main.rs:1-37](file://crates/stub/src/main.rs#L1-L37)
@@ -401,7 +401,7 @@ graph TB
 
 **Источники раздела**
 - [crates/app/src/main.rs:1-14](file://crates/app/src/main.rs#L1-L14)
-- [crates/app/src/main.rs:53-59](file://crates/app/src/main.rs#L53-L59)
+- [crates/app/src/main.rs:56-62](file://crates/app/src/main.rs#L56-L62)
 - [crates/core/src/record.rs:622-636](file://crates/core/src/record.rs#L622-L636)
 
 ## Заключение
