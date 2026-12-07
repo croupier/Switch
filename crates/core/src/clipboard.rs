@@ -197,6 +197,18 @@ impl std::fmt::Display for Outcome {
 /// потому что дальше человек уже читает чужую строку, а не своё опечаточное слово.
 const MAX_EXPAND: usize = 10;
 
+/// Сколько раз повторить тап «выделить слово», если буфер после него не изменился.
+///
+/// Между нашим аккордом и Ctrl+C проходит меньше 50 мс (замер живого прогона 2026-12-07: тап в
+/// `34.416`, копия в `34.463`), и приложение не всегда успевает сдвинуть выделение. Копия тогда
+/// приносит СТАРОЕ содержимое, а цикл расширения понимает «буфер не изменился» как «упёрлись в
+/// начало строки» — и проход заканчивается на одном хвосте из пробелов: человек видит, как
+/// выделение поползло, и ничего не происходит.
+const WORD_RETRY: usize = 2;
+
+/// Пауза перед повтором тапа: за это же время обычный аккорд успевает дойти до приложения.
+const WORD_RETRY_PAUSE: Duration = Duration::from_millis(120);
+
 /// Есть ли в набранном граница между словами. Пробел, тап и перевод строки — да: за перевод
 /// строки не расширяемся, но сам он возвращается при вставке байт в байт (см. [`head_of`]).
 ///
@@ -294,6 +306,9 @@ pub fn recode_selection(
     let mut taps = 0usize;
     // Последнее содержимое, набранное нашими тапами: на нём и встаём, когда буфер перестал расти.
     let mut ours: Option<String> = None;
+    // Сколько повторов тапа мы уже истратили (см. [`WORD_RETRY`]). Сбрасывается на каждом росте
+    // буфера: бюджет — на промах конкретного тапа, а не на весь проход.
+    let mut retries = 0usize;
 
     let copied = loop {
         keys.copy()?;
@@ -312,6 +327,7 @@ pub fn recode_selection(
                         break text;
                     }
                     ours = Some(text.clone());
+                    retries = 0;
                     // Умный режим: граница слова слева ещё не найдена — тапаем дальше.
                     if smart && taps < MAX_EXPAND && !has_word_gap(&text) {
                         baseline = Some(text);
@@ -329,6 +345,15 @@ pub fn recode_selection(
             // Сравниваем следующую попытку с тем, что в буфере теперь: первая уже могла положить
             // туда строку целиком, и против старой базы любое содержимое выглядело бы «изменилось».
             baseline = clipboard.peek()?.text;
+            continue;
+        }
+        // Наш тап мог не дойти до приложения (см. [`WORD_RETRY`]): буфер не вырос не потому, что
+        // расширять некуда, а потому, что копия взяла старое выделение. Тапаем ещё раз; `taps` не
+        // растёт — это повтор того же шага, а не новое расширение.
+        if taps > 0 && retries < WORD_RETRY && matches!(failure, Outcome::NoSelection) {
+            retries += 1;
+            std::thread::sleep(WORD_RETRY_PAUSE);
+            keys.select_word()?;
             continue;
         }
         // Буфер перестал расти, а пробела так и не появилось: значит каретка у начала строки и
@@ -822,9 +847,9 @@ mod tests {
     }
 
     #[test]
-    fn word_is_selected_only_once() {
-        // Право на выделение слова расходуется один раз: если и после `select_word` выделения нет,
-        // мы останавливаемся, а не крутим цикл.
+    fn word_is_selected_once_and_retried_while_the_buffer_is_silent() {
+        // Право на расширение расходуется один раз: если тап ничего не добавил, мы повторяем его
+        // WORD_RETRY раз и останавливаемся, а не крутим цикл.
         let mut cb = Fake::new(Some("старый буфер"));
         cb.after_copy = None;
         cb.after_word = None;
@@ -834,7 +859,15 @@ mod tests {
         assert_eq!(out, Outcome::NoSelection);
         assert_eq!(
             keys.calls,
-            vec!["copy".to_string(), "word".to_string(), "copy".to_string()]
+            vec![
+                "copy".to_string(),
+                "word".to_string(),
+                "copy".to_string(),
+                "word".to_string(),
+                "copy".to_string(),
+                "word".to_string(),
+                "copy".to_string()
+            ]
         );
         assert_eq!(cb.text.as_deref(), Some("старый буфер"));
     }
@@ -922,9 +955,13 @@ mod tests {
                 "copy".to_string(),
                 "word".to_string(),
                 "copy".to_string(),
+                "word".to_string(),
+                "copy".to_string(),
+                "word".to_string(),
+                "copy".to_string(),
                 "paste".to_string()
             ],
-            "третий Ctrl+C ничего не принёс — вставка по тому, что уже выделено"
+            "буфер молчит два повтора подряд — вставка по тому, что уже выделено"
         );
     }
 
@@ -1183,14 +1220,21 @@ mod tests {
     /// Живой случай пользователя: набрано «привет k.,jdm», ниже два перевода строки и пробелы,
     /// каретка в конце. Хвост из переводов — не повод молчать: тапы добирают слово, переводы
     /// возвращаются как стояли.
+    ///
+    /// Очередь `words` — замер блокнота 2026-12-07 (`.sandbox/tap-probe-a.ps1`): аккорд
+    /// `RCtrl+RShift+←` идёт по словам через знаки препинания, поэтому до пробела слева дело
+    /// доходит только на шестом тапе — `MAX_EXPAND` должен это выдерживать.
     #[test]
     fn smart_mode_recodes_through_a_trailing_newline_tail() {
         let mut cb = Fake::new(Some("старый буфер"));
         cb.after_copy = None;
         cb.words = vec![
-            Some("   ".into()),
-            Some("k.,jdm \n\n   ".into()),
-            Some("привет k.,jdm \n\n   ".into()),
+            Some("\r\n   ".into()),
+            Some("\r\n \r\n   ".into()),
+            Some("jdm \r\n \r\n   ".into()),
+            Some(".,jdm \r\n \r\n   ".into()),
+            Some("k.,jdm \r\n \r\n   ".into()),
+            Some("привет k.,jdm \r\n \r\n   ".into()),
             None,
         ];
         let mut keys = Keys::new();
@@ -1199,16 +1243,67 @@ mod tests {
         assert_eq!(
             out,
             Outcome::Done {
-                from: "привет k.,jdm \n\n   ".into(),
-                to: "привет любовь \n\n   ".into()
+                from: "привет k.,jdm \r\n \r\n   ".into(),
+                to: "привет любовь \r\n \r\n   ".into()
+            },
+            "{out:?}"
+        );
+        assert_eq!(
+            keys.calls.iter().filter(|c| *c == "word").count(),
+            6,
+            "{:?}",
+            keys.calls
+        );
+    }
+
+    /// Тап мог не дойти до приложения, и тогда Ctrl+C приносит СТАРОЕ выделение: «буфер не
+    /// изменился». Это не конец расширения — тап повторяется, и слово всё-таки добирается.
+    #[test]
+    fn smart_mode_repeats_a_tap_that_the_buffer_did_not_notice() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = None;
+        // Первый тап потерян, второй принёс слово, третий — границу слева.
+        cb.words = vec![
+            None,
+            Some("k.,jdm \r\n \r\n   ".into()),
+            Some("привет k.,jdm \r\n \r\n   ".into()),
+        ];
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, true).unwrap();
+        assert_eq!(
+            out,
+            Outcome::Done {
+                from: "привет k.,jdm \r\n \r\n   ".into(),
+                to: "привет любовь \r\n \r\n   ".into()
             },
             "{out:?}"
         );
         assert_eq!(
             keys.calls.iter().filter(|c| *c == "word").count(),
             3,
+            "тап, фолбэк, повтор потерянного: {:?}",
+            keys.calls
+        );
+    }
+
+    /// Бюджет повторов конечен: если буфер молчит `WORD_RETRY + 1` раз подряд, проход заканчивается
+    /// честно — «выделения нет», а не бесконечным стрелянием Ctrl+C в приложение.
+    #[test]
+    fn smart_mode_stops_after_the_retry_budget() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = None;
+        cb.words = vec![None, None, None];
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, true).unwrap();
+        assert_eq!(out, Outcome::NoSelection);
+        assert_eq!(
+            keys.calls.iter().filter(|c| *c == "word").count(),
+            3,
             "{:?}",
             keys.calls
         );
+        assert_eq!(cb.text.as_deref(), Some("старый буфер"), "буфер не тронут");
     }
 }
