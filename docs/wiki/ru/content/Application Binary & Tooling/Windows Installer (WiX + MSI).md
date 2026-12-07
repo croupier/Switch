@@ -55,8 +55,8 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [product.wxs:22-75](file://installer/product.wxs#L22-L75)
-- [build.ps1:60-120](file://installer/build.ps1#L60-L120)
+- [product.wxs:26-87](file://installer/product.wxs#L26-L87)
+- [build.ps1:55-119](file://installer/build.ps1#L55-L119)
 
 ### Состав пакета
 
@@ -128,7 +128,7 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [product.wxs:22-75](file://installer/product.wxs#L22-L75)
+- [product.wxs:26-87](file://installer/product.wxs#L26-L87)
 
 ### Скрипт сборки (`installer/build.ps1`)
 
@@ -321,7 +321,7 @@ classDiagram
 ```
 
 **Источники диаграммы**
-- [product.wxs:22-88](file://installer/product.wxs#L22-L88)
+- [product.wxs:26-88](file://installer/product.wxs#L26-L88)
 
 #### Модель данных обновления и ремонта
 
@@ -398,8 +398,8 @@ flowchart TD
 
 **Источники диаграммы**
 - [build.ps1:48-120](file://installer/build.ps1#L48-L120)
-- [config.rs:173-243](file://crates/core/src/config.rs#L173-L243)
-- [main.rs:176-184](file://crates/app/src/main.rs#L176-L184)
+- [config.rs:173-251](file://crates/core/src/config.rs#L173-L251)
+- [main.rs:181-196](file://crates/app/src/main.rs#L181-L196)
 
 #### Значения конфигурации по умолчанию — часть поведения программы, а не только документации
 
@@ -415,11 +415,11 @@ flowchart TD
 Эти гарантии важны для установщика, потому что упаковка другого поведения по умолчанию или изменения писателя конфигурации может поменять UX первого запуска без правки компонентов MSI.
 
 **Источники раздела**
-- [product.wxs:22-88](file://installer/product.wxs#L22-L88)
+- [product.wxs:26-88](file://installer/product.wxs#L26-L88)
 - [build.ps1:1-120](file://installer/build.ps1#L1-L120)
-- [Cargo.toml:8-19](file://Cargo.toml#L8-L19)
-- [config.rs:12-224](file://crates/core/src/config.rs#L12-L224)
-- [main.rs:97-184](file://crates/app/src/main.rs#L97-L184)
+- [Cargo.toml:6-19](file://Cargo.toml#L6-L19)
+- [config.rs:41-771](file://crates/core/src/config.rs#L41-L771)
+- [main.rs:70-196](file://crates/app/src/main.rs#L70-L196)
 
 ## Анализ зависимостей
 
@@ -451,8 +451,8 @@ graph LR
 
 **Источники диаграммы**
 - [build.ps1:48-120](file://installer/build.ps1#L48-L120)
-- [product.wxs:22-88](file://installer/product.wxs#L22-L88)
-- [Cargo.toml:1-19](file://Cargo.toml#L1-L19)
+- [product.wxs:26-88](file://installer/product.wxs#L26-L88)
+- [Cargo.toml:1-20](file://Cargo.toml#L1-L20)
 
 ### Файловые state-зависимости времени выполнения
 
@@ -471,9 +471,9 @@ graph LR
 Циклических зависимостей между установщиком и собранными бинарниками нет. Самая сильная связь — соглашение, по которому инициализатор конфига пишет `config.json` в рабочую директорию процесса; установщик зеркалит его, запуская `--init` из staging-папки. Любая будущая смена этого расположения должна обновлять соглашение запуска и шаг сборки установщика вместе.
 
 **Источники раздела**
-- [product.wxs:22-88](file://installer/product.wxs#L22-L88)
+- [product.wxs:26-88](file://installer/product.wxs#L26-L88)
 - [build.ps1:48-120](file://installer/build.ps1#L48-L120)
-- [config.rs:173-243](file://crates/core/src/config.rs#L173-L243)
+- [config.rs:173-251](file://crates/core/src/config.rs#L173-L251)
 
 ## Вопросы производительности
 
@@ -530,8 +530,8 @@ graph LR
 
 **Источники раздела**
 - [build.ps1:1-120](file://installer/build.ps1#L1-L120)
-- [product.wxs:22-88](file://installer/product.wxs#L22-L88)
-- [config.rs:173-243](file://crates/core/src/config.rs#L173-L243)
+- [product.wxs:26-88](file://installer/product.wxs#L26-L88)
+- [config.rs:173-251](file://crates/core/src/config.rs#L173-L251)
 
 ## Заключение
 

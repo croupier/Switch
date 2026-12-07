@@ -22,13 +22,13 @@
 
 ## Introduction
 
-The `Journal` type is an append-only event log for the Switch application. Its job is deliberately narrow: given a file path, open it for appending and write one timestamped line per event. An optional `mirror` flag additionally duplicates each line to `stderr`, which makes the log visible in a real console when the program is started with `--spy-keys` or `--selftest`. The design emphasizes reliability over completeness — if the log file cannot be created (for example, because the target directory lacks write permissions), startup does **not** abort; instead the journal silently degrades to mirror-only output so that the rest of the application can still run.
+The `Journal` type is an append-only event log for the Switch application. Its job is deliberately narrow: given a file path, open it for appending and write one timestamped line per event. The `mirror` flag additionally duplicates each line to `stderr`; the listener constructor turns it on, so a console run shows the same lines live, while the settings window opens its own `switch-ui.log` next to the executable with mirroring switched off. The design emphasizes reliability over completeness — if the log file cannot be created (for example, because the target directory lacks write permissions), startup does **not** abort; instead the journal silently degrades to mirror-only output so that the rest of the application can still run. The file is not unbounded: once the recorded byte count passes `log_max_bytes`, `line()` renames the full file to `<name>.1` and continues from a fresh one.
 
-This document explains the struct and its methods, the thread-safety model provided by an interior `Mutex<Option<File>>`, how the open handle is retained across runs, how the logger integrates with configuration loading, engine rule matching, lifecycle events, and spawn failures, and finally the operational caveats such as external log rotation and append performance decay on very large files.
+This document explains the struct and its methods, the thread-safety model provided by an interior `Mutex<Sink>`, how the byte counter and the built-in rotation work, how the open handle is retained across runs, how the logger integrates with configuration loading, engine rule matching, lifecycle events, and spawn failures, and finally the operational caveats such as the single-generation `.1` backup and append performance decay on very large files.
 
 ## Project Structure
 
-The logging facility lives entirely in a single module under the `core` crate, but it is consumed from four other places: the CLI entry point (`app/src/main.rs`), the keyboard event engine (`core/src/engine.rs`), the action spawner (`core/src/action.rs`), and the configuration loader (`core/src/config.rs`).
+The logging facility lives entirely in a single module under the `core` crate, and every journal write comes from outside it: the CLI entry point (`app/src/main.rs`), the tray loop (`app/src/tray.rs`), and the settings window (`ui/src/main.rs`). Inside `core` nothing logs — neither `engine.rs` nor `action.rs` imports the type, `config.rs` only borrows `journal::DEFAULT_MAX_BYTES` as the default of `log_max_bytes`, and `stub` calls the free `stamp()` function.
 
 ```mermaid
 graph TB
@@ -39,7 +39,7 @@ graph TB
     subgraph "switch_core"
         journal_rs["crates/core/src/journal.rs<br/>Journal struct + line/stamp"]
         config_rs["crates/core/src/config.rs<br/>LoadedConfig.log_path"]
-        engine_rs["crates/core/src/engine.rs<br/>RuleKind, HotkeySpec, Engine::on_key"]
+        engine_rs["crates/core/src/engine.rs<br/>RuleKind, Engine::on_key"]
         action_rs["crates/core/src/action.rs<br/>spawn error reporting"]
     end
 
@@ -57,23 +57,23 @@ graph TB
 ```
 
 **Diagram sources**
-- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
-- [config.rs:100-170](file://crates/core/src/config.rs#L100-L170)
-- [main.rs:188-195](file://crates/app/src/main.rs#L188-L195)
-- [main.rs:598-645](file://crates/app/src/main.rs#L598-L645)
+- [journal.rs:21-142](file://crates/core/src/journal.rs#L21-L142)
+- [config.rs:59-65](file://crates/core/src/config.rs#L59-L65)
+- [main.rs:214-231](file://crates/app/src/main.rs#L214-L231)
+- [main.rs:549-581](file://crates/app/src/main.rs#L549-L581)
 
 **Section sources**
-- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
-- [main.rs:188-195](file://crates/app/src/main.rs#L188-L195)
+- [journal.rs:21-142](file://crates/core/src/journal.rs#L21-L142)
+- [main.rs:214-231](file://crates/app/src/main.rs#L214-L231)
 
 ## Core Components
 
 ### The `Journal` Struct
 
-`Journal` holds three pieces of state:
+`Journal` holds five fields:
 
-- `path: PathBuf` — the filesystem path that was passed to `open`. It is exposed publicly via `path()` so callers can display it or reuse it elsewhere.
-- `file: Mutex<Option<std::fs::File>>` — the open file handle, wrapped in a `Mutex<Option<…>>`. The `Option` encodes success or failure: `Some(file)` means writes will go to disk, `None` means the file could not be opened. Guarding it behind a `Mutex` is what makes the same `Journal` safely shareable between threads.
+- `path: PathBuf` — the filesystem path handed to the constructor; `Journal::console_only` stores an empty one. It is exposed publicly via `path()` so callers can display it or reuse it elsewhere, and `main.rs` prints it in the startup `journal:` line.
+- `sink: Mutex<Sink>` — the only interior mutable state. `Sink` pairs the open handle `file: Option<std::fs::File>` with `written: u64`, the running byte count kept up to date by increment so that no `metadata()` call is needed per line. `Some(file)` means writes go to disk, `None` means the file could not be opened or is switched off by an empty `log_file`. One `Mutex` over that pair makes the same `Journal` safely shareable between threads and keeps a rotation from splitting a line between two files.
 - `mirror: bool` — when `true`, every line written to disk is also emitted to `stderr` via `eprint!`. This is what makes `--spy-keys` and `--selftest` console modes self-explanatory.
 
 ### `stamp()` — Timestamp Formatting
@@ -103,7 +103,7 @@ This "fail open" design is intentional: the journal is a diagnostics aid, not a 
 Note that the mirror emission happens **outside** the lock, so failing to write to `stderr` (for example a broken pipe or closed TTY) cannot deadlock the hot path.
 
 **Section sources**
-- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
+- [journal.rs:109-124](file://crates/core/src/journal.rs#L109-L124)
 
 ## Architecture Overview
 
@@ -137,13 +137,13 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [journal.rs:22-53](file://crates/core/src/journal.rs#L22-L53)
-- [main.rs:188-195](file://crates/app/src/main.rs#L188-L195)
-- [main.rs:598-645](file://crates/app/src/main.rs#L598-L645)
+- [journal.rs:49-81](file://crates/core/src/journal.rs#L49-L81)
+- [main.rs:214-231](file://crates/app/src/main.rs#L214-L231)
+- [main.rs:951-1018](file://crates/app/src/main.rs#L951-L1018)
 
 **Section sources**
-- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
-- [main.rs:188-195](file://crates/app/src/main.rs#L188-L195)
+- [journal.rs:49-124](file://crates/core/src/journal.rs#L49-L124)
+- [main.rs:214-231](file://crates/app/src/main.rs#L214-L231)
 
 ## Detailed Component Analysis
 
@@ -160,7 +160,7 @@ sequenceDiagram
 The constructor accepts an owned `PathBuf` plus a `mirror: bool`. It constructs `OpenOptions` with create-and-append semantics, opens the file, and normalizes any `io::Error` away using `.ok()`. The resulting `Option<File>` is placed into a fresh `Mutex` and returned inside `Ok(Self)`. Because `mirror` is stored, later `line()` calls know whether to `eprint!`.
 
 **Section sources**
-- [journal.rs:22-32](file://crates/core/src/journal.rs#L22-L32)
+- [journal.rs:49-81](file://crates/core/src/journal.rs#L49-L81)
 
 ### Write Path Detail: `line(msg)`
 
@@ -189,18 +189,18 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [journal.rs:38-53](file://crates/core/src/journal.rs#L38-L53)
+- [journal.rs:109-137](file://crates/core/src/journal.rs#L109-L137)
 
 **Section sources**
-- [journal.rs:38-53](file://crates/core/src/journal.rs#L38-L53)
+- [journal.rs:109-137](file://crates/core/src/journal.rs#L109-L137)
 
 ### Integration Point 1 — Configuration Resolution (`config.rs`)
 
 The log destination originates from configuration rather than being hard-coded. `config::log_path(explicit)` locates the config file, reads `log_file` out of the parsed JSON if present, falls back to `Config::default().log_file` (which is `"switch.log"`), and joins relative names against the config directory. This means `--print-log` can report a log location without ever opening the file, and the listener resolves the same name against `loaded.dir` during bootstrap.
 
 **Section sources**
-- [config.rs:100-170](file://crates/core/src/config.rs#L100-L170)
-- [config.rs:1-70](file://crates/core/src/config.rs#L1-L70)
+- [config.rs:203-217](file://crates/core/src/config.rs#L203-L217)
+- [config.rs:59-65](file://crates/core/src/config.rs#L59-L65)
 
 ### Integration Point 2 — CLI Bootstrap and Lifecycle (`main.rs`)
 
@@ -218,9 +218,9 @@ The log destination originates from configuration rather than being hard-coded. 
 Lifecycle writes also occur around restart handling: the process prints the command line used for the child, reports restart errors, and records when a reload signal was sent or rejected. Finally, `start_injector` and `deliver` write hook-start and rule-match lines, and `notify_reload` logs signal delivery outcomes.
 
 **Section sources**
-- [main.rs:188-205](file://crates/app/src/main.rs#L188-L205)
-- [main.rs:324-465](file://crates/app/src/main.rs#L324-L465)
-- [main.rs:598-645](file://crates/app/src/main.rs#L598-L645)
+- [main.rs:214-231](file://crates/app/src/main.rs#L214-L231)
+- [main.rs:264-330](file://crates/app/src/main.rs#L264-L330)
+- [main.rs:549-581](file://crates/app/src/main.rs#L549-L581)
 
 ### Integration Point 3 — Rule Match Writes (`deliver()` in `main.rs`)
 
@@ -229,25 +229,25 @@ Engine rules themselves do not call the journal directly. Instead, `engine.rs::o
 The `consume` field is resolved by the rule engine itself — decisions are made on key release, when held keys can finally be hidden retroactively — and is propagated into the `Fire` that reaches `deliver`. Consequently, a single matched rule produces exactly one `fired:` line whose `keys=` column lists every physical key involved, together with timestamps around recode and action phases. There is no per-completion firing loop; the journal reflects one emission per rule that actually fired.
 
 **Section sources**
-- [main.rs:598-645](file://crates/app/src/main.rs#L598-L645)
-- [engine.rs:30-70](file://crates/core/src/engine.rs#L30-L70)
-- [engine.rs:265-282](file://crates/core/src/engine.rs#L265-L282)
+- [main.rs:951-1018](file://crates/app/src/main.rs#L951-L1018)
+- [engine.rs:55-106](file://crates/core/src/engine.rs#L55-L106)
+- [engine.rs:441-466](file://crates/core/src/engine.rs#L441-L466)
 
 ### Integration Point 4 — Spawn Failure Reporting (`action.rs`)
 
 `action.rs` defines `ActionError`, which carries an `EmptyProgram` variant and a `Spawn { path, source }` variant wrapping the underlying `std::io::Error`. The `run` helper builds a `Command`, attaches `Stdio::null()` for stdin/stdout/stderr (and `CREATE_NO_WINDOW` on Windows), and calls `.spawn()`. A spawn failure maps to `ActionError::Spawn`. Up in the call chain this error is caught and reported through the journal — for example the `deliver` path writes a line prefixed `action error:`. Note that the journal is **not** imported inside `action.rs`; the error bubbles up to the caller, which owns the `Journal` and decides what to log.
 
 **Section sources**
-- [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
-- [main.rs:618-645](file://crates/app/src/main.rs#L618-L645)
+- [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)
+- [main.rs:1009-1017](file://crates/app/src/main.rs#L1009-L1017)
 
 ### `--print-log` Display
 
 `main.rs` parses a `--print-log` flag into `Options.print_log`. During argument handling, if this flag is set the program prints the result of `config::log_path(opts.config.as_deref()).display()` and exits immediately with `ExitCode::SUCCESS`. Crucially, it does **not** create the log file — the config loader only reads it. This exists specifically so shell wrappers like `switch.bat` can tell the user where the log is located without launching the listener or touching the filesystem.
 
 **Section sources**
-- [main.rs:130-145](file://crates/app/src/main.rs#L130-L145)
-- [config.rs:100-170](file://crates/core/src/config.rs#L100-L170)
+- [main.rs:160-165](file://crates/app/src/main.rs#L160-L165)
+- [config.rs:203-217](file://crates/core/src/config.rs#L203-L217)
 
 ### Sample Log Fragments
 
@@ -265,8 +265,8 @@ Representative timestamped entries produced by `line()` follow the pattern `{sta
 Every `fired:` line corresponds to exactly one matched rule, and the decision about whether `consume=true` is made on key release and carried into the corresponding log entry. In mirror mode (`--spy-keys`, `--selftest`) the exact same lines are also emitted to `stderr`, interleaved with the application's own console output.
 
 **Section sources**
-- [journal.rs:38-53](file://crates/core/src/journal.rs#L38-L53)
-- [main.rs:598-645](file://crates/app/src/main.rs#L598-L645)
+- [journal.rs:109-124](file://crates/core/src/journal.rs#L109-L124)
+- [main.rs:951-1018](file://crates/app/src/main.rs#L951-L1018)
 
 ## Dependency Analysis
 
@@ -314,13 +314,13 @@ classDiagram
 ```
 
 **Diagram sources**
-- [journal.rs:22-53](file://crates/core/src/journal.rs#L22-L53)
-- [config.rs:30-100](file://crates/core/src/config.rs#L30-L100)
-- [main.rs:60-100](file://crates/app/src/main.rs#L60-L100)
+- [journal.rs:30-45](file://crates/core/src/journal.rs#L30-L45)
+- [config.rs:59-65](file://crates/core/src/config.rs#L59-L65)
+- [main.rs:70-101](file://crates/app/src/main.rs#L70-L101)
 
 **Section sources**
-- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
-- [config.rs:30-100](file://crates/core/src/config.rs#L30-L100)
+- [journal.rs:30-142](file://crates/core/src/journal.rs#L30-L142)
+- [config.rs:59-65](file://crates/core/src/config.rs#L59-L65)
 
 ## Performance Considerations
 
@@ -337,8 +337,8 @@ Several characteristics follow directly from the implementation.
 **Rotation must be handled externally.** The library intentionally knows nothing about rotating windows or size limits. Operators should rotate the log file through a scheduler or by replacing it between process restarts. Because `open` uses `create(false)` semantics (it never truncates), rotation by renaming and recreating works correctly: the running process continues writing into the old handle until exit, and the new process opens the fresh file.
 
 **Section sources**
-- [journal.rs:22-53](file://crates/core/src/journal.rs#L22-L53)
-- [main.rs:324-465](file://crates/app/src/main.rs#L324-L465)
+- [journal.rs:54-81](file://crates/core/src/journal.rs#L54-L81)
+- [main.rs:549-581](file://crates/app/src/main.rs#L549-L581)
 
 ## Troubleshooting Guide
 
@@ -352,11 +352,11 @@ Common symptoms and their origins:
 - **Fewer log lines than expected during complex key sequences** — `deliver` writes exactly one `fired:` line per matched rule, not once per completion. When multiple hotkeys overlap within a press window, the rule engine aggregates them into a single `Fire` whose `keys=` list carries every involved physical key; confirm you are counting `fired:` lines rather than expecting one line per individual key-up event.
 
 **Section sources**
-- [journal.rs:34-53](file://crates/core/src/journal.rs#L34-L53)
-- [main.rs:598-645](file://crates/app/src/main.rs#L598-L645)
-- [main.rs:324-465](file://crates/app/src/main.rs#L324-L465)
-- [main.rs:1008-1090](file://crates/app/src/main.rs#L1008-L1090)
-- [main.rs:188-205](file://crates/app/src/main.rs#L188-L205)
+- [journal.rs:102-107](file://crates/core/src/journal.rs#L102-L107)
+- [main.rs:951-1018](file://crates/app/src/main.rs#L951-L1018)
+- [main.rs:579-581](file://crates/app/src/main.rs#L579-L581)
+- [main.rs:1452-1467](file://crates/app/src/main.rs#L1452-L1467)
+- [main.rs:160-165](file://crates/app/src/main.rs#L160-L165)
 
 ## Conclusion
 

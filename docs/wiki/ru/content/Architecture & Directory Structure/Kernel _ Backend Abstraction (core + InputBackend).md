@@ -61,7 +61,7 @@ graph TB
         Action["Запуск действий<br/>action.rs"]
         ClipboardContract["Трейты буфера обмена и хоткеев"]
         Recoder["Конвейер перекодировки"]
-        HotkeySpec["PhysicalKey + Spec"]
+        SpecTypes["PhysicalKey, Side, Spec<br/>hotkey.rs"]
         InputAbstraction["InputBackend<br/>input.rs"]
     end
 
@@ -70,7 +70,7 @@ graph TB
     Core --> Action
     Core --> ClipboardContract
     Core --> Recoder
-    Core --> HotkeySpec
+    Core --> SpecTypes
     Core --> InputAbstraction
 ```
 

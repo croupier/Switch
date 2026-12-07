@@ -3,7 +3,7 @@
 <cite>
 **Файлы, на которые ссылается этот документ**   
 - [crates/win/src/console.rs](file://crates/win/src/console.rs)
-- [crates/win/src/console_window.rs](file://crates/win/src/console_window.rs)
+- [crates/win/src/window.rs](file://crates/win/src/window.rs)
 - [crates/app/src/main.rs](file://crates/app/src/main.rs)
 - [crates/win/src/instance.rs](file://crates/win/src/instance.rs)
 - [crates/win/src/lib.rs](file://crates/win/src/lib.rs)

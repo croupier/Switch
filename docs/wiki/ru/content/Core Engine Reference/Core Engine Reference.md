@@ -41,17 +41,19 @@
 | `InputBackend`, `EventHandler`, `KeyEvent`, `Control`, `BackendError` | `input` | Контракт абстракции ввода для платформы |
 | `Action` (через реэкспортируемый `config::Action`) | `action` / `config` | Исполняемая цель и метаданные окружения для срабатываний правил |
 | `Journal` | `journal` | Дополняемый журнал с отметками времени и зеркалом вывода |
-| Таблицы и функции `Recode` (`rows`, `recode`, `skipped`) | `recode` | Таблица замены «физическая клавиша → символ» |
+| Таблицы и функции `Recode` (`rows`, `recode`, `recode_smart`, `skipped`) | `recode` | Таблица замены «физическая клавиша → символ» |
+| `Clipboard`, `Hotkeys`, `BufferKind`, `Peek`, `Backup`, `recode_selection` | `clipboard` | Конвейер перекодировки выделения поверх контракта буфера обмена |
+| `Capture`, `Recorded`, `Note`, `record()`, `hint` | `record` | Запись нажатой комбинации в консоли для редактирования хоткея |
 
 Движок проверяется сквозными тестами на синтетических потоках `KeyEvent` — без железа и без обращений к ОС. Отсюда его прямо тестируемость и переносимость.
 
 **Источники раздела**
-- [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
+- [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 - [Cargo.toml:1-10](file://crates/core/Cargo.toml#L1-L10)
 
 ## Структура проекта
 
-На уровне исходников крейт плоский — по модулю на ответственность, все публичны, кроме внутреннего модуля `clipboard`, на который ссылается `lib.rs`.
+На уровне исходников крейт плоский — по модулю на ответственность, и все девять модулей, объявленных в `lib.rs`, публичны; `clipboard` и `record` просто не переэкспортированы в корень креята.
 
 ```mermaid
 graph TB
@@ -64,7 +66,8 @@ graph TB
         action["action.rs<br/>resolve(), describe(), run()"]
         journal["journal.rs<br/>Journal, stamp()"]
         input["input.rs<br/>InputBackend, KeyEvent, Control"]
-        clipboard["clipboard.rs<br/>эвристики распознавания (внутренний)"]
+        clipboard["clipboard.rs<br/>конвейер перекодировки выделения"]
+        record["record.rs<br/>запись комбинации"]
     end
 
     lib --> hotkey
@@ -74,6 +77,7 @@ graph TB
     lib --> journal
     lib --> input
     lib --> clipboard
+    lib --> record
     engine --> hotkey
     engine --> input
     config --> hotkey
@@ -83,16 +87,16 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [lib.rs:10-21](file://crates/core/src/lib.rs#L10-L21)
+- [lib.rs:10-23](file://crates/core/src/lib.rs#L10-L23)
 - [engine.rs:1-5](file://crates/core/src/engine.rs#L1-L5)
-- [config.rs:1-9](file://crates/core/src/config.rs#L1-L9)
+- [config.rs:1-10](file://crates/core/src/config.rs#L1-L10)
 - [action.rs:1-8](file://crates/core/src/action.rs#L1-L8)
 
 Разрешение конфигурации идёт через `locate` / `load`: они питают `Config::rules()` и отдают `Vec<Rule>` для `Engine::new`. Хостный слой поставляет `KeyEvent` через замыкание `EventHandler`, установленное в `InputBackend`; каждое событие возвращает `Outcome`, который и решает, поглощать ли клавиши.
 
 **Источники раздела**
-- [lib.rs:10-21](file://crates/core/src/lib.rs#L10-L21)
-- [config.rs:120-230](file://crates/core/src/config.rs#L120-L230)
+- [lib.rs:10-23](file://crates/core/src/lib.rs#L10-L23)
+- [config.rs:155-276](file://crates/core/src/config.rs#L155-L276)
 
 ## Основные компоненты
 
@@ -118,23 +122,23 @@ graph TB
 `rules()` превращает строки спецификаций в `Vec<Rule>`; `action_for(kind)` выбирает `action` или `double_action` в зависимости от `RuleKind`.
 
 **Источники раздела**
-- [config.rs:20-90](file://crates/core/src/config.rs#L20-L90)
-- [config.rs:230-330](file://crates/core/src/config.rs#L230-L330)
-- [config.rs:330-470](file://crates/core/src/config.rs#L330-L470)
+- [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
+- [config.rs:155-276](file://crates/core/src/config.rs#L155-L276)
+- [config.rs:334-499](file://crates/core/src/config.rs#L334-L499)
 
 ### `Rule`, `RuleKind`, `Fire`, `Outcome`
 
 `RuleKind` различает обычный хоткей, двойной хоткей и синтетическое правило `CapsLayout`, которое `Config::rules()` добавляет, когда стоит флажок Caps, а `as_str()` возвращает тег в стиле JSON, который используется для правки конфигурации. `Rule` собирает вместе свой вид, собранный `Spec`, `press_count` (1 или 2), окно двойного нажатия и признак поглощения. `Fire` — неизменяемая запись, которая передаётся вызывающему коду и сериализуется в переменные окружения: `kind`, `spec`, `keys` (физические клавиши, замкнувшие сочетание; у одиночного правила к моменту срабатывания все они уже отпущены) и `at_ms`. `Outcome` — результат одного события: список объектов `Fire`, флаг `consume` и вердикт `caps` по отпусканию Caps Lock.
 
 **Источники раздела**
-- [engine.rs:1-103](file://crates/core/src/engine.rs#L1-L103)
+- [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)
 
-### `InputBackend`, `KeyEvent`, `Control`, `EventHandler`, `BackendError`
+### `KeyEvent`, `Control`, `EventHandler`, `BackendError`, `InputBackend`
 
 `input.rs` объявляет платформенный контракт. `KeyEvent` описывает сырое состояние клавиши: `key`, `down`, `injected` и монотонное `at_ms`. `Control` — ответ с тремя значениями: `Pass` (пропустить), `Consume` (поглотить), `Stop` (разобрать поток слушателя). `EventHandler` — это обратный вызов `Arc<Mutex<dyn FnMut(KeyEvent) -> Control + Send>>`; он отдаёт платформенному слою владение стеком вызовов и при этом допускает нескольких подписчиков. `BackendError` перечисляет сбои listen / unknown-key / inject / clipboard / unsupported. Общепроцессный хелпер `now_ms()` читает зафиксированный в `OnceLock` базовый `Instant`, поэтому отметки времени отсчитаны от старта процесса.
 
 **Источники раздела**
-- [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
+- [input.rs:10-59](file://crates/core/src/input.rs#L10-L59)
 
 ## Обзор архитектуры
 
@@ -167,14 +171,14 @@ sequenceDiagram
 
 **Источники диаграммы**
 - [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
-- [action.rs:55-99](file://crates/core/src/action.rs#L55-L99)
-- [input.rs:25-59](file://crates/core/src/input.rs#L25-L59)
+- [action.rs:28-99](file://crates/core/src/action.rs#L28-L99)
+- [input.rs:21-52](file://crates/core/src/input.rs#L21-L52)
 
 ## Подробный разбор компонентов
 
 ### `hotkey` — клавиши, спецификации и разбор
 
-`hotkey.rs` задаёт независимый от платформы словарь клавиш. `KeyId` покрывает пять семейств: модификаторы `Ctrl`, `Shift`, `Alt`, `Win`; `Char(char)` для одиночных буквенных и цифровых клавиш; `Digit(u8)` для верхнего числового ряда; `Function(u8)` для F1–F24; `Numpad(u8)` для Num0–Num9; и `Named(NamedKey)` для специальных клавиш вроде `Space`, `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, клавиш со стрелками, минус и «равно», скобок, обратного слеша, точки с запятой, кавычки, запятой, точки, слеша, грависа, `CapsLock`, `PrintScreen`, `Menu` и `NumpadEnter`.
+`hotkey.rs` задаёт независимый от платформы словарь клавиш. `KeyId` покрывает шесть семейств: модификаторы `Ctrl`, `Shift`, `Alt`, `Win`; `Char(char)` для одиночных буквенных и цифровых клавиш; `Digit(u8)` для верхнего числового ряда; `Function(u8)` для F1–F24; `Numpad(u8)` для Num0–Num9; и `Named(NamedKey)` для специальных клавиш вроде `Space`, `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, клавиш со стрелками, минус и «равно», скобок, обратного слеша, точки с запятой, кавычки, запятой, точки, слеша, грависа, `CapsLock`, `PrintScreen`, `Menu` и `NumpadEnter`.
 
 `Side` разделяет левый и правый варианты модификаторов: `Left`, `Right`, `Any`. `PhysicalKey` связывает `KeyId` со стороной и даёт `display()`, строящий канонические формы вроде `LCtrl` и `RShift`. `Token` — разобранная половина токена спецификации; `matches(key)` применяет фильтр по стороне.
 
@@ -198,13 +202,13 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hotkey.rs:280-370](file://crates/core/src/hotkey.rs#L280-L370)
-- [hotkey.rs:420-470](file://crates/core/src/hotkey.rs#L420-L470)
+- [hotkey.rs:286-346](file://crates/core/src/hotkey.rs#L286-L346)
+- [hotkey.rs:514-540](file://crates/core/src/hotkey.rs#L514-L540)
 
 **Источники раздела**
-- [hotkey.rs:1-120](file://crates/core/src/hotkey.rs#L1-L120)
-- [hotkey.rs:200-280](file://crates/core/src/hotkey.rs#L200-L280)
-- [hotkey.rs:370-470](file://crates/core/src/hotkey.rs#L370-L470)
+- [hotkey.rs:6-119](file://crates/core/src/hotkey.rs#L6-L119)
+- [hotkey.rs:201-285](file://crates/core/src/hotkey.rs#L201-L285)
+- [hotkey.rs:306-417](file://crates/core/src/hotkey.rs#L306-L417)
 
 ### `engine` — машина состояний сопоставления правил
 
@@ -270,11 +274,11 @@ flowchart TD
 
 **Источники диаграммы**
 - [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
-- [engine.rs:1-30](file://crates/core/src/engine.rs#L1-L30)
+- [engine.rs:477-536](file://crates/core/src/engine.rs#L477-L536)
 
 **Источники раздела**
-- [engine.rs:7-52](file://crates/core/src/engine.rs#L7-L52)
-- [engine.rs:91-190](file://crates/core/src/engine.rs#L91-L190)
+- [engine.rs:8-53](file://crates/core/src/engine.rs#L8-L53)
+- [engine.rs:108-190](file://crates/core/src/engine.rs#L108-L190)
 - [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
 
 ### `recode` — таблицы символов по физическим клавишам
@@ -302,38 +306,38 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [recode.rs:20-200](file://crates/core/src/recode.rs#L20-L200)
+- [recode.rs:106-144](file://crates/core/src/recode.rs#L106-L144)
 
 **Источники раздела**
-- [recode.rs:1-140](file://crates/core/src/recode.rs#L1-L140)
-- [recode.rs:140-240](file://crates/core/src/recode.rs#L140-L240)
+- [recode.rs:30-126](file://crates/core/src/recode.rs#L30-L126)
+- [recode.rs:127-199](file://crates/core/src/recode.rs#L127-L199)
 
 ### `action` — разрешение и запуск действий
 
 `action.rs` превращает настроенный `Action` в запущенный процесс. `resolve(action, config_dir, exe_dir)` проверяет, что `program` непустой, абсолютные пути трактует буквально, а иначе по очереди ищет в `[config_dir, exe_dir]`, сначала пробуя путь как есть, затем добавляя `.exe`. Итоговый `cwd` — всегда папка конфигурации. `describe(fire)` собирает из сработавшего `Fire` переменные окружения `QEX_RULE`, `QEX_SPEC`, `QEX_KEYS` и `QEX_AT_MS`; `run()` запускает процесс с закрытыми `stdin`/`stdout`/`stderr` и на Windows ставит `CREATE_NO_WINDOW`, чтобы GUI-бинарники не наследовали консоль.
 
 **Источники раздела**
-- [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
+- [action.rs:28-99](file://crates/core/src/action.rs#L28-L99)
 
 ### `journal` — журналирование с отметками времени
 
 `journal.rs` даёт дополняемый лог с необязательным зеркалом в консоль. `stamp()` форматирует `%Y-%m-%d %H:%M:%S%.3f` на локальном времени chrono. `Journal::open(path, mirror)` открывает файл с `create` + `append` под защитой `Mutex<Option<File>>`, поэтому одновременные записи идут по очереди безопасно. `line(msg)` формирует строку с префиксом, пишет её и сбрасывает файловый дескриптор, если он открыт, и дублирует в stderr, когда включён `mirror`. `file_failed()` смотрит на защищённый дескриптор, не блокируясь на отсутствующем файле.
 
 **Источники раздела**
-- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
+- [journal.rs:38-143](file://crates/core/src/journal.rs#L38-L143)
 
 ### `config` — проверка и горячее обновление
 
 Кроме загрузки, `config.rs` даёт `set_hotkey(path, kind, spec)`: читает JSON, правит ровно один ключ внутри объекта и пишет обратно в красивом виде — порядок и неизменённые поля сохраняются, это подтверждают тесты. `log_path(explicit)` возвращает расположение журнала, не трогая диск: читает `log_file` из существующего конфига либо берёт значение по умолчанию, а относительное имя разрешает относительно папки конфигурации.
 
 **Источники раздела**
-- [config.rs:230-330](file://crates/core/src/config.rs#L230-L330)
+- [config.rs:194-333](file://crates/core/src/config.rs#L194-L333)
 
 ## Анализ зависимостей
 
 `switch-core` зависит только от зависимостей workspace, объявленных в `Cargo.toml`: `serde`, `serde_json`, `thiserror` и `chrono`. Внешних крейтов сверх них нет.
 
-Внутри проекта зависимости образуют строгий слоистый граф без циклов: `hotkey` — лист (только `std::fmt`); `config` зависит от `hotkey` и `engine`; `engine` — от `hotkey` и `input`; `action` — от `config` и `engine`; `journal` автономен. `clipboard` упомянут в `lib.rs`, но он внутренний: даёт эвристики распознавания для окружающего кода и не входит в публичный контракт ядра.
+Внутри проекта зависимости образуют строгий слоистый граф без циклов: `hotkey` — лист (только `std::fmt`); `config` зависит от `hotkey` и `engine`; `engine` — от `hotkey` и `input`; `action` — от `config` и `engine`; `journal` автономен. `clipboard` и `record` тоже публичные модули, но в корень креята они не переэкспортированы: `clipboard` задаёт контракты `Clipboard` и `Hotkeys`, которые реализует вызывающая сторона, и шаги перекодировки выделения поверх них; `record` превращает поток нажатий в записанную комбинацию.
 
 ```mermaid
 graph LR
@@ -348,14 +352,14 @@ graph LR
 ```
 
 **Источники диаграммы**
-- [lib.rs:10-21](file://crates/core/src/lib.rs#L10-L21)
+- [lib.rs:10-23](file://crates/core/src/lib.rs#L10-L23)
 - [engine.rs:1-5](file://crates/core/src/engine.rs#L1-L5)
-- [config.rs:1-9](file://crates/core/src/config.rs#L1-L9)
+- [config.rs:1-10](file://crates/core/src/config.rs#L1-L10)
 - [action.rs:1-8](file://crates/core/src/action.rs#L1-L8)
 
 **Источники раздела**
 - [Cargo.toml:1-10](file://crates/core/Cargo.toml#L1-L10)
-- [lib.rs:10-21](file://crates/core/src/lib.rs#L10-L21)
+- [lib.rs:10-23](file://crates/core/src/lib.rs#L10-L23)
 
 ## Соображения по производительности
 
@@ -383,11 +387,11 @@ graph LR
 | Тишина после перезапуска | `engine` | `hotkey` и `double_hotkey` пусты | `validate` предупреждает; задайте хотя бы одно |
 
 **Источники раздела**
-- [hotkey.rs:370-420](file://crates/core/src/hotkey.rs#L370-L420)
-- [config.rs:90-120](file://crates/core/src/config.rs#L90-L120)
-- [config.rs:470-520](file://crates/core/src/config.rs#L470-L520)
+- [hotkey.rs:286-305](file://crates/core/src/hotkey.rs#L286-L305)
+- [config.rs:126-166](file://crates/core/src/config.rs#L126-L166)
+- [config.rs:410-486](file://crates/core/src/config.rs#L410-L486)
 - [action.rs:10-20](file://crates/core/src/action.rs#L10-L20)
-- [input.rs:32-50](file://crates/core/src/input.rs#L32-L50)
+- [input.rs:30-52](file://crates/core/src/input.rs#L30-L52)
 
 ## Заключение
 
@@ -418,7 +422,7 @@ graph LR
 - Неизвестные ключи отклоняются при загрузке, поэтому опечатки видны сразу.
 
 **Источники раздела**
-- [config.rs:20-90](file://crates/core/src/config.rs#L20-L90)
+- [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
 
 ### Примеры синтаксиса `Spec`
 
@@ -438,8 +442,8 @@ graph LR
 Некорректные выражения дают описательные варианты `SpecError` — например, `lq`, `lspace`, `ctrl+ctrl`, `a+b+c+d+e` и искажённые имена вроде `ctrl+shit`.
 
 **Источники раздела**
-- [hotkey.rs:370-470](file://crates/core/src/hotkey.rs#L370-L470)
-- [hotkey.rs:100-200](file://crates/core/src/hotkey.rs#L100-L200)
+- [hotkey.rs:70-119](file://crates/core/src/hotkey.rs#L70-L119)
+- [hotkey.rs:120-198](file://crates/core/src/hotkey.rs#L120-L198)
 
 ### Подписка на `EventHandler`
 
@@ -452,9 +456,9 @@ graph LR
 `Engine` строят вызовом `Engine::new(rules, ignore_injected)`; слушатель же зовёт `Engine::with_caps(rules, ignore_injected, Config::caps_switch())`, потому что `new` оставляет обработку Caps Lock выключенной. Итоговый `Outcome.fires` отдаёт объект `Fire`, который потребляют `action::describe` и `action::run`.
 
 **Источники раздела**
-- [input.rs:25-59](file://crates/core/src/input.rs#L25-L59)
+- [input.rs:21-52](file://crates/core/src/input.rs#L21-L52)
 - [engine.rs:192-216](file://crates/core/src/engine.rs#L192-L216)
-- [action.rs:55-99](file://crates/core/src/action.rs#L55-L99)
+- [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)
 
 ### Связи между модулями
 
@@ -472,6 +476,6 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [config.rs:230-330](file://crates/core/src/config.rs#L230-L330)
-- [engine.rs:91-190](file://crates/core/src/engine.rs#L91-L190)
-- [action.rs:55-99](file://crates/core/src/action.rs#L55-L99)
+- [config.rs:173-402](file://crates/core/src/config.rs#L173-L402)
+- [engine.rs:92-190](file://crates/core/src/engine.rs#L92-L190)
+- [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)

@@ -54,24 +54,26 @@ graph TB
   L --> H
   L --> I
   L --> C
+  L --> A
+  L --> R
 
   E -- "matches" --> H
-  E -- "reads rules" --> C
-  E -- "spawns process" --> A
+  E -- "consumes events from" --> I
+  C -- "builds Vec<Rule>" --> E
   A -- "uses Fire" --> E
-  R -- "text remapping" --> A
+  A -- "uses Action" --> C
 ```
 
 **Diagram sources**
-- [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
-- [engine.rs:1-60](file://crates/core/src/engine.rs#L1-L60)
-- [hotkey.rs:230-340](file://crates/core/src/hotkey.rs#L230-L340)
-- [config.rs:20-110](file://crates/core/src/config.rs#L20-L110)
+- [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
+- [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)
+- [hotkey.rs:239-417](file://crates/core/src/hotkey.rs#L239-L417)
+- [config.rs:28-276](file://crates/core/src/config.rs#L28-L276)
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
-- [recode.rs:1-70](file://crates/core/src/recode.rs#L1-L70)
+- [recode.rs:30-90](file://crates/core/src/recode.rs#L30-L90)
 
 **Section sources**
-- [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
+- [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 
 ## Core Components
 
@@ -86,7 +88,7 @@ A `Rule` describes one user-configured behavior. Its fields are:
 `RuleKind` is converted to stable strings `"hotkey"`, `"double_hotkey"` and `"caps_layout"` for the action launcher environment variable `QEX_RULE`.
 
 **Section sources**
-- [engine.rs:7-52](file://crates/core/src/engine.rs#L7-L52)
+- [engine.rs:8-53](file://crates/core/src/engine.rs#L8-L53)
 
 ### Outcome and Fire
 `Outcome` is the contract returned by `on_key`:
@@ -97,7 +99,7 @@ A `Rule` describes one user-configured behavior. Its fields are:
 `Fire` carries `kind`, `spec` display string, the pressed `keys` snapshot, and `at_ms`, all of which become environment variables for the spawned action. For a single-shot rule all of these keys have already been released by the time the fire happens.
 
 **Section sources**
-- [engine.rs:54-103](file://crates/core/src/engine.rs#L54-L103)
+- [engine.rs:55-106](file://crates/core/src/engine.rs#L55-L106)
 
 ### Engine State
 - `rules`: sorted, immutable list consumed once at construction.
@@ -116,7 +118,7 @@ Four private structures support this:
 - `CapsPressState { down_ms, disqualified }` — the open Caps press, when it started, and whether a foreign key spoiled it.
 
 **Section sources**
-- [engine.rs:91-190](file://crates/core/src/engine.rs#L91-L190)
+- [engine.rs:111-190](file://crates/core/src/engine.rs#L111-L190)
 
 ## Architecture Overview
 The following diagram shows how the engine integrates with the input backend, configuration loader, action launcher, and text recoding pipeline.
@@ -167,7 +169,7 @@ flowchart TD
 
 **Diagram sources**
 - [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
-- [input.rs:9-24](file://crates/core/src/input.rs#L9-L24)
+- [input.rs:10-29](file://crates/core/src/input.rs#L10-L29)
 
 ## Detailed Component Analysis
 
@@ -201,7 +203,7 @@ Before rule matching, if the incoming down event shares a key with an existing h
 After pushing a new held key, any rule whose `Spec::accepts(key)` is false has its armed slot cleared. This implements the invariant that “any unrelated key interrupts a double-tap progression.” Consequently, pressing another character while waiting for a second shift tap invalidates that rule’s wait. For single-shot rules the same key does more damage: it sets `foreign`, which disqualifies the episode until every key is released. Caps Lock is the exception — it is a switch, not a member of the chord, so it only sets `caps`.
 
 **Section sources**
-- [engine.rs:375-418](file://crates/core/src/engine.rs#L375-L418)
+- [engine.rs:369-418](file://crates/core/src/engine.rs#L369-L418)
 - [engine.rs:457-464](file://crates/core/src/engine.rs#L457-L464)
 
 ### Single-shot matching (press_count == 1)
@@ -212,10 +214,10 @@ The decision happens on the key-up event after which the held set became empty: 
 Because the decision arrives after the keys have already reached applications, `consume` cannot physically hide a single-shot rule's presses; `Held.hidden` remains a double-rule mechanism. The `single_rule_hides_nothing` test pins this down as a contract, not an accident.
 
 **Section sources**
-- [engine.rs:116-137](file://crates/core/src/engine.rs#L116-L137)
+- [engine.rs:124-141](file://crates/core/src/engine.rs#L124-L141)
 - [engine.rs:324-345](file://crates/core/src/engine.rs#L324-L345)
 - [engine.rs:375-407](file://crates/core/src/engine.rs#L375-L407)
-- [engine.rs:756-772](file://crates/core/src/engine.rs#L756-L772)
+- [engine.rs:757-773](file://crates/core/src/engine.rs#L757-L773)
 
 ### Two-step double-tap matching (press_count == 2)
 For `DoubleHotkey`, matching still closes on the press; the loop skips every rule with `press_count == 1`:
@@ -308,11 +310,11 @@ Configuration sets policy before the engine runs:
 - `ignore_injected` determines whether synthetic events bypass matching entirely.
 - `double_press_window_ms` supplies the timing gate for double-tap mode.
 
-The `Action` struct provides the program, arguments, environment, and these two behavioral switches. When the engine returns `consume: true`, the calling input loop suppresses the OS-level down and up events, preventing the application from seeing the matched key. Only the double rule and a Caps press can do this: a single rule fires on release, when the hiding decision can no longer be made.
+The `Action` struct carries the program, the arguments and the environment; the two behavioral switches above live on `Config` itself, not on `Action`. When the engine returns `consume: true`, the calling input loop suppresses the OS-level down and up events, preventing the application from seeing the matched key. Only the double rule and a Caps press can do this: a single rule fires on release, when the hiding decision can no longer be made.
 
 **Section sources**
-- [config.rs:20-110](file://crates/core/src/config.rs#L20-L110)
-- [engine.rs:165-216](file://crates/core/src/engine.rs#L165-L216)
+- [config.rs:28-124](file://crates/core/src/config.rs#L28-L124)
+- [engine.rs:165-190](file://crates/core/src/engine.rs#L165-L190)
 
 ## Dependency Analysis
 
@@ -324,20 +326,23 @@ graph LR
   Input["input.rs<br/>KeyEvent, InputBackend"]
   Action["action.rs<br/>resolve, describe, run"]
   Recode["recode.rs<br/>recode"]
+  Clipboard["clipboard.rs<br/>recode_selection"]
   Lib["lib.rs<br/>public surface"]
 
   Lib --> Engine
+  Lib --> Clipboard
   Engine --> Hotkey
-  Engine --> Config
-  Input --> Engine
-  Engine --> Action
-  Action --> Recode
+  Engine --> Input
+  Config --> Engine
+  Config --> Hotkey
+  Action --> Config
   Action --> Engine
+  Clipboard --> Recode
 ```
 
 **Diagram sources**
-- [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
-- [engine.rs:1-60](file://crates/core/src/engine.rs#L1-L60)
+- [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
+- [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
 
 ### Contract between Engine and Action launcher
@@ -350,15 +355,15 @@ Every `Fire` provides four pieces of data passed into the child process environm
 The launcher resolves the configured executable relative to the config directory or binary directory, defaults the working directory to the config location, and spawns the process with null standard streams.
 
 **Section sources**
-- [action.rs:62-99](file://crates/core/src/action.rs#L62-L99)
-- [engine.rs:54-63](file://crates/core/src/engine.rs#L54-L63)
+- [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)
+- [engine.rs:55-75](file://crates/core/src/engine.rs#L55-L75)
 
 ### Text remapping via recode.rs
 Text remapping is separate from hotkey matching but part of the action pipeline. The recoder maps individual characters using a static table keyed by Windows Virtual-Key codes rather than displayed characters, so ambiguity is minimized and uppercase/lowercase is preserved. Ambiguous punctuation pairs are deliberately excluded and exposed through `skipped()` so tests assert documented no-op behavior. The engine itself does not call recode; the surrounding clipboard/pipeline applies remapping after actions consume the relevant selection or last word.
 
 **Section sources**
-- [recode.rs:1-70](file://crates/core/src/recode.rs#L1-L70)
-- [recode.rs:148-190](file://crates/core/src/recode.rs#L148-L190)
+- [recode.rs:30-90](file://crates/core/src/recode.rs#L30-L90)
+- [recode.rs:127-199](file://crates/core/src/recode.rs#L127-L199)
 
 ## Performance Considerations
 Each `on_key` invocation performs:
@@ -371,7 +376,7 @@ Overall cost is approximately `O(rules × held_keys)`, where every rule owns one
 
 **Section sources**
 - [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
-- [hotkey.rs:372-396](file://crates/core/src/hotkey.rs#L372-L396)
+- [hotkey.rs:372-399](file://crates/core/src/hotkey.rs#L372-L399)
 
 ## Troubleshooting Guide
 - **Double-tap never fires**: Check that the second press falls within `double_press_window_ms` and that the pressed key set matches exactly, including left/right side.

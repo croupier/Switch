@@ -56,17 +56,17 @@ graph TB
 ```
 
 **Diagram sources**
-- [hotkey.rs:1-40](file://crates/core/src/hotkey.rs#L1-L40)
-- [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
-- [engine.rs:1-20](file://crates/core/src/engine.rs#L1-L20)
+- [hotkey.rs:1-50](file://crates/core/src/hotkey.rs#L1-L50)
+- [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
+- [engine.rs:8-190](file://crates/core/src/engine.rs#L8-L190)
 
 **Section sources**
-- [hotkey.rs:1-40](file://crates/core/src/hotkey.rs#L1-L40)
-- [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
+- [hotkey.rs:1-50](file://crates/core/src/hotkey.rs#L1-L50)
+- [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 
 ## Core Components
 
-The subsystem exports five public types and one helper constant:
+The module declares seven public types, one public constant (`MAX_TOKENS`) and one public helper function (`web_code`); `lib.rs` re-exports five of them (`KeyId`, `PhysicalKey`, `Side`, `Spec`, `SpecError`). The table below covers the types the parser and the engine work with:
 
 | Type | Purpose |
 |---|---|
@@ -77,16 +77,16 @@ The subsystem exports five public types and one helper constant:
 | `Spec` | Parsed representation of a configuration combo string, including tokens and original raw text |
 | `SpecError` | Validation errors exposed to callers, including unknown tokens, duplicate tokens, length violations, and side-prefix misuse |
 
-`Token` is an internal intermediate representation produced during parsing; it holds one `KeyId` plus its associated `Side`.
+`Token` is a public intermediate representation produced during parsing; it holds one `KeyId` plus its associated `Side`. It is declared `pub` but is not re-exported at the crate root, so callers reach it as `switch_core::hotkey::Token`.
 
 **Section sources**
-- [hotkey.rs:1-12](file://crates/core/src/hotkey.rs#L1-L12)
-- [hotkey.rs:14-43](file://crates/core/src/hotkey.rs#L14-L43)
-- [hotkey.rs:45-53](file://crates/core/src/hotkey.rs#L45-L53)
-- [hotkey.rs:55-77](file://crates/core/src/hotkey.rs#L55-L77)
-- [hotkey.rs:223-240](file://crates/core/src/hotkey.rs#L223-L240)
-- [hotkey.rs:242-266](file://crates/core/src/hotkey.rs#L242-L266)
-- [hotkey.rs:268-294](file://crates/core/src/hotkey.rs#L268-L294)
+- [hotkey.rs:5-16](file://crates/core/src/hotkey.rs#L5-L16)
+- [hotkey.rs:18-50](file://crates/core/src/hotkey.rs#L18-L50)
+- [hotkey.rs:52-63](file://crates/core/src/hotkey.rs#L52-L63)
+- [hotkey.rs:237-263](file://crates/core/src/hotkey.rs#L237-L263)
+- [hotkey.rs:265-283](file://crates/core/src/hotkey.rs#L265-L283)
+- [hotkey.rs:285-303](file://crates/core/src/hotkey.rs#L285-L303)
+- [hotkey.rs:305-336](file://crates/core/src/hotkey.rs#L305-L336)
 
 ## Architecture Overview
 
@@ -117,10 +117,10 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [hotkey.rs:296-324](file://crates/core/src/hotkey.rs#L296-L324)
-- [hotkey.rs:326-365](file://crates/core/src/hotkey.rs#L326-L365)
-- [engine.rs:24-35](file://crates/core/src/engine.rs#L24-L35)
-- [engine.rs:90-220](file://crates/core/src/engine.rs#L90-L220)
+- [hotkey.rs:305-336](file://crates/core/src/hotkey.rs#L305-L336)
+- [hotkey.rs:370-410](file://crates/core/src/hotkey.rs#L370-L410)
+- [engine.rs:41-52](file://crates/core/src/engine.rs#L41-L52)
+- [engine.rs:409-445](file://crates/core/src/engine.rs#L409-L445)
 
 ## Detailed Component Analysis
 
@@ -227,12 +227,12 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hotkey.rs:84-124](file://crates/core/src/hotkey.rs#L84-L124)
+- [hotkey.rs:84-118](file://crates/core/src/hotkey.rs#L84-L118)
 
 **Section sources**
-- [hotkey.rs:55-77](file://crates/core/src/hotkey.rs#L55-L77)
-- [hotkey.rs:79-82](file://crates/core/src/hotkey.rs#L79-L82)
-- [hotkey.rs:84-124](file://crates/core/src/hotkey.rs#L84-L124)
+- [hotkey.rs:52-63](file://crates/core/src/hotkey.rs#L52-L63)
+- [hotkey.rs:120-154](file://crates/core/src/hotkey.rs#L120-L154)
+- [hotkey.rs:84-118](file://crates/core/src/hotkey.rs#L84-L118)
 
 ### NamedKey Variants and Known Names
 
@@ -396,18 +396,18 @@ classDiagram
 ```
 
 **Diagram sources**
-- [hotkey.rs:55-77](file://crates/core/src/hotkey.rs#L55-L77)
-- [hotkey.rs:201-219](file://crates/core/src/hotkey.rs#L201-L219)
-- [hotkey.rs:223-240](file://crates/core/src/hotkey.rs#L223-L240)
-- [hotkey.rs:242-266](file://crates/core/src/hotkey.rs#L242-L266)
-- [hotkey.rs:268-294](file://crates/core/src/hotkey.rs#L268-L294)
-- [hotkey.rs:296-324](file://crates/core/src/hotkey.rs#L296-L324)
+- [hotkey.rs:52-82](file://crates/core/src/hotkey.rs#L52-L82)
+- [hotkey.rs:18-50](file://crates/core/src/hotkey.rs#L18-L50)
+- [hotkey.rs:200-234](file://crates/core/src/hotkey.rs#L200-L234)
+- [hotkey.rs:237-263](file://crates/core/src/hotkey.rs#L237-L263)
+- [hotkey.rs:265-283](file://crates/core/src/hotkey.rs#L265-L283)
+- [hotkey.rs:305-336](file://crates/core/src/hotkey.rs#L305-L336)
 
 **Section sources**
-- [hotkey.rs:14-43](file://crates/core/src/hotkey.rs#L14-L43)
-- [hotkey.rs:126-199](file://crates/core/src/hotkey.rs#L126-L199)
-- [hotkey.rs:201-219](file://crates/core/src/hotkey.rs#L201-L219)
-- [hotkey.rs:126-199](file://crates/core/src/hotkey.rs#L126-L199)
+- [hotkey.rs:18-50](file://crates/core/src/hotkey.rs#L18-L50)
+- [hotkey.rs:52-82](file://crates/core/src/hotkey.rs#L52-L82)
+- [hotkey.rs:200-234](file://crates/core/src/hotkey.rs#L200-L234)
+- [hotkey.rs:265-283](file://crates/core/src/hotkey.rs#L265-L283)
 
 ### PhysicalKey and Ordering
 
@@ -443,12 +443,12 @@ stateDiagram-v2
 ```
 
 **Diagram sources**
-- [hotkey.rs:1-12](file://crates/core/src/hotkey.rs#L1-L12)
-- [hotkey.rs:223-240](file://crates/core/src/hotkey.rs#L223-L240)
+- [hotkey.rs:5-16](file://crates/core/src/hotkey.rs#L5-L16)
+- [hotkey.rs:514-531](file://crates/core/src/hotkey.rs#L514-L531)
 
 **Section sources**
-- [hotkey.rs:223-240](file://crates/core/src/hotkey.rs#L223-L240)
-- [hotkey.rs:1-12](file://crates/core/src/hotkey.rs#L1-L12)
+- [hotkey.rs:237-263](file://crates/core/src/hotkey.rs#L237-L263)
+- [hotkey.rs:5-16](file://crates/core/src/hotkey.rs#L5-L16)
 
 ### Side and Exactness
 
@@ -470,9 +470,9 @@ Examples validated by tests:
 | `Ctrl` | `Rctrl` | `Rctrl` | Yes |
 
 **Section sources**
-- [hotkey.rs:1-12](file://crates/core/src/hotkey.rs#L1-L12)
-- [hotkey.rs:242-266](file://crates/core/src/hotkey.rs#L242-L266)
-- [hotkey.rs:505-550](file://crates/core/src/hotkey.rs#L505-L550)
+- [hotkey.rs:5-16](file://crates/core/src/hotkey.rs#L5-L16)
+- [hotkey.rs:265-283](file://crates/core/src/hotkey.rs#L265-L283)
+- [hotkey.rs:707-763](file://crates/core/src/hotkey.rs#L707-L763)
 
 ### Specification Syntax and `Spec::parse`
 
@@ -529,8 +529,8 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hotkey.rs:296-324](file://crates/core/src/hotkey.rs#L296-L324)
-- [hotkey.rs:367-416](file://crates/core/src/hotkey.rs#L367-L416)
+- [hotkey.rs:313-336](file://crates/core/src/hotkey.rs#L313-L336)
+- [hotkey.rs:514-538](file://crates/core/src/hotkey.rs#L514-L538)
 
 #### Concrete Examples
 
@@ -546,9 +546,9 @@ flowchart TD
 | `Win+F12` | `Win`, `Function(12)` | Confirmed by test assertions |
 
 **Section sources**
-- [hotkey.rs:296-324](file://crates/core/src/hotkey.rs#L296-L324)
-- [hotkey.rs:367-416](file://crates/core/src/hotkey.rs#L367-L416)
-- [hotkey.rs:451-460](file://crates/core/src/hotkey.rs#L451-L460)
+- [hotkey.rs:313-336](file://crates/core/src/hotkey.rs#L313-L336)
+- [hotkey.rs:84-118](file://crates/core/src/hotkey.rs#L84-L118)
+- [hotkey.rs:553-578](file://crates/core/src/hotkey.rs#L553-L578)
 
 ### How `Spec` Feeds the Engine
 
@@ -594,22 +594,22 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [engine.rs:24-35](file://crates/core/src/engine.rs#L24-L35)
-- [engine.rs:90-220](file://crates/core/src/engine.rs#L90-L220)
-- [engine.rs:1-8](file://crates/core/src/engine.rs#L1-L8)
+- [engine.rs:41-52](file://crates/core/src/engine.rs#L41-L52)
+- [engine.rs:268-470](file://crates/core/src/engine.rs#L268-L470)
+- [engine.rs:4-5](file://crates/core/src/engine.rs#L4-L5)
 
 **Section sources**
-- [engine.rs:1-8](file://crates/core/src/engine.rs#L1-L8)
-- [engine.rs:24-35](file://crates/core/src/engine.rs#L24-L35)
-- [engine.rs:90-220](file://crates/core/src/engine.rs#L90-L220)
+- [engine.rs:4-5](file://crates/core/src/engine.rs#L4-L5)
+- [engine.rs:41-52](file://crates/core/src/engine.rs#L41-L52)
+- [engine.rs:268-470](file://crates/core/src/engine.rs#L268-L470)
 
 ## Dependency Analysis
 
 The dependency direction is intentionally narrow:
 
-- `hotkey.rs` depends only on standard library formatting utilities.
-- `lib.rs` re-exports the hotkey public surface alongside engine, config, input, action, journal, recode, and clipboard modules.
-- `engine.rs` depends on `hotkey::{PhysicalKey, Spec}` and `input::KeyEvent`.
+- `hotkey.rs` imports `std::fmt` and additionally relies on the `thiserror` derive macro that generates `SpecError`; the crate as a whole also depends on `serde`, `serde_json` and `chrono` for other modules.
+- `lib.rs` declares nine modules and re-exports four groups of items: `config::Config`, `engine::{Engine, Fire, Outcome, Rule, RuleKind}`, `hotkey::{KeyId, PhysicalKey, Side, Spec, SpecError}`, `input::{BackendError, Control, EventHandler, InputBackend, KeyEvent}`.
+- `engine.rs` imports `hotkey::{KeyId, NamedKey, PhysicalKey, Side, Spec}` and `input::KeyEvent`.
 
 There are no circular dependencies among these three modules. The Windows platform layer supplies `PhysicalKey` values but does not depend on parsing behavior.
 
@@ -621,7 +621,6 @@ graph LR
     WIN["Windows vk layer"]
     IO["input.rs"]
 
-    HOT --> LIB
     HOT -.re-export.-> LIB
     LIB --> ENG
     ENG --> HOT
@@ -630,13 +629,13 @@ graph LR
 ```
 
 **Diagram sources**
-- [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
-- [engine.rs:1-8](file://crates/core/src/engine.rs#L1-L8)
+- [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
+- [engine.rs:4-5](file://crates/core/src/engine.rs#L4-L5)
 - [hotkey.rs:1-4](file://crates/core/src/hotkey.rs#L1-L4)
 
 **Section sources**
-- [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
-- [engine.rs:1-8](file://crates/core/src/engine.rs#L1-L8)
+- [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
+- [engine.rs:4-5](file://crates/core/src/engine.rs#L4-L5)
 
 ## Performance Considerations
 
@@ -694,10 +693,10 @@ Potential optimization opportunities include:
 6. When reloading configuration, rely on the round-trip guarantee: the saved `display()` form must parse back to an equal `Spec`.
 
 **Section sources**
-- [hotkey.rs:268-294](file://crates/core/src/hotkey.rs#L268-L294)
-- [hotkey.rs:326-365](file://crates/core/src/hotkey.rs#L326-L365)
-- [hotkey.rs:367-416](file://crates/core/src/hotkey.rs#L367-L416)
-- [hotkey.rs:461-488](file://crates/core/src/hotkey.rs#L461-L488)
+- [hotkey.rs:285-303](file://crates/core/src/hotkey.rs#L285-L303)
+- [hotkey.rs:313-336](file://crates/core/src/hotkey.rs#L313-L336)
+- [hotkey.rs:370-410](file://crates/core/src/hotkey.rs#L370-L410)
+- [hotkey.rs:639-705](file://crates/core/src/hotkey.rs#L639-L705)
 
 ## Conclusion
 

@@ -55,8 +55,8 @@ graph TB
 ```
 
 **Diagram sources**
-- [product.wxs:22-75](file://installer/product.wxs#L22-L75)
-- [build.ps1:60-120](file://installer/build.ps1#L60-L120)
+- [product.wxs:26-87](file://installer/product.wxs#L26-L87)
+- [build.ps1:55-119](file://installer/build.ps1#L55-L119)
 
 ### Relevant Package Layout
 
@@ -128,7 +128,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [product.wxs:22-75](file://installer/product.wxs#L22-L75)
+- [product.wxs:26-87](file://installer/product.wxs#L26-L87)
 
 ### Build Script (`installer/build.ps1`)
 
@@ -321,7 +321,7 @@ classDiagram
 ```
 
 **Diagram sources**
-- [product.wxs:22-88](file://installer/product.wxs#L22-L88)
+- [product.wxs:26-88](file://installer/product.wxs#L26-L88)
 
 #### Upgrade and Repair Data Model
 
@@ -398,8 +398,8 @@ flowchart TD
 
 **Diagram sources**
 - [build.ps1:48-120](file://installer/build.ps1#L48-L120)
-- [config.rs:173-243](file://crates/core/src/config.rs#L173-L243)
-- [main.rs:176-184](file://crates/app/src/main.rs#L176-L184)
+- [config.rs:173-251](file://crates/core/src/config.rs#L173-L251)
+- [main.rs:181-196](file://crates/app/src/main.rs#L181-L196)
 
 #### Configuration Defaults Are Programmed Behavior, Not Documentation Only
 
@@ -415,11 +415,11 @@ The default configuration is part of the installer promise. Tests verify that:
 These guarantees matter for the installer because packaging a different default behavior or a config writer change could alter startup UX without changing installer components.
 
 **Section sources**
-- [product.wxs:22-88](file://installer/product.wxs#L22-L88)
+- [product.wxs:26-88](file://installer/product.wxs#L26-L88)
 - [build.ps1:1-120](file://installer/build.ps1#L1-L120)
-- [Cargo.toml:8-19](file://Cargo.toml#L8-L19)
-- [config.rs:12-224](file://crates/core/src/config.rs#L12-L224)
-- [main.rs:97-184](file://crates/app/src/main.rs#L97-L184)
+- [Cargo.toml:6-19](file://Cargo.toml#L6-L19)
+- [config.rs:41-771](file://crates/core/src/config.rs#L41-L771)
+- [main.rs:70-196](file://crates/app/src/main.rs#L70-L196)
 
 ## Dependency Analysis
 
@@ -451,8 +451,8 @@ graph LR
 
 **Diagram sources**
 - [build.ps1:48-120](file://installer/build.ps1#L48-L120)
-- [product.wxs:22-88](file://installer/product.wxs#L22-L88)
-- [Cargo.toml:1-19](file://Cargo.toml#L1-L19)
+- [product.wxs:26-88](file://installer/product.wxs#L26-L88)
+- [Cargo.toml:1-20](file://Cargo.toml#L1-L20)
 
 ### Runtime File and State Dependencies
 
@@ -471,9 +471,9 @@ After installation, the runtime behavior relevant to distribution is simpler tha
 There are no circular dependencies between the installer and the compiled binaries. The strongest coupling is the convention that the config initializer writes `config.json` in the process working directory, which the installer mirrors by launching `--init` from the staging folder. Any future change to that location should update both the launcher convention and the installer build step together.
 
 **Section sources**
-- [product.wxs:22-88](file://installer/product.wxs#L22-L88)
+- [product.wxs:26-88](file://installer/product.wxs#L26-L88)
 - [build.ps1:48-120](file://installer/build.ps1#L48-L120)
-- [config.rs:173-243](file://crates/core/src/config.rs#L173-L243)
+- [config.rs:173-251](file://crates/core/src/config.rs#L173-L251)
 
 ## Performance Considerations
 
@@ -530,8 +530,8 @@ Replace `<MSI>` with the path produced by the script and `{ProductCode}` with th
 
 **Section sources**
 - [build.ps1:1-120](file://installer/build.ps1#L1-L120)
-- [product.wxs:22-88](file://installer/product.wxs#L22-L88)
-- [config.rs:173-243](file://crates/core/src/config.rs#L173-L243)
+- [product.wxs:26-88](file://installer/product.wxs#L26-L88)
+- [config.rs:173-251](file://crates/core/src/config.rs#L173-L251)
 
 ## Conclusion
 

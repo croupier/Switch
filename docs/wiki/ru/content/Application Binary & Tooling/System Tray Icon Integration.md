@@ -97,7 +97,7 @@ graph TB
 **Источники раздела**
 - [tray.rs:1-60](file://crates/app/src/tray.rs#L1-L60)
 - [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
-- [Cargo.toml:1-21](file://Cargo.toml#L1-L21)
+- [Cargo.toml:1-25](file://Cargo.toml#L1-L25)
 
 ## Ключевые компоненты
 
@@ -111,8 +111,8 @@ graph TB
 Ошибки при старте намеренно отбрасываются — отсутствующая иконка трея никогда не должна мешать перехвату клавиш.
 
 **Источники раздела**
-- [tray.rs:105-115](file://crates/app/src/tray.rs#L105-L115)
-- [main.rs:365-385](file://crates/app/src/main.rs#L365-L385)
+- [tray.rs:315-320](file://crates/app/src/tray.rs#L315-L320)
+- [main.rs:735-740](file://crates/app/src/main.rs#L735-L740)
 
 ### Цикл сообщений message-only окна
 
@@ -130,8 +130,8 @@ graph TB
 После сохранения `TrayIcon` в слот `thread_local` `TRAY` и регистрации `THREAD_ID` цикл разбирает сообщения, пока `GetMessageW` не вернёт ≤ 0 (то есть `WM_QUIT`). Это обязательно: оконной процедурой владеет крейт `tray-icon`, а Windows направляет уведомления в `GetMessageW` того потока, который создал иконку.
 
 **Источники раздела**
-- [tray.rs:190-320](file://crates/app/src/tray.rs#L190-L320)
-- [tray.rs:201-310](file://crates/app/src/tray.rs#L201-L310)
+- [tray.rs:479-649](file://crates/app/src/tray.rs#L479-L649)
+- [tray.rs:552-628](file://crates/app/src/tray.rs#L552-L628)
 
 ### `quit()` / Точки завершения работы
 
@@ -145,9 +145,9 @@ graph TB
 IPC-обработчик в `main.rs` в ветке `Reload` также вызывает `switch_win::stop_listen()`: цикл `listen` потока хука возвращается, и `run()` освобождает мьютекс экземпляра.
 
 **Источники раздела**
-- [tray.rs:117-135](file://crates/app/src/tray.rs#L117-L135)
-- [main.rs:225-290](file://crates/app/src/main.rs#L225-L290)
-- [lib.rs:40-51](file://crates/win/src/lib.rs#L40-L51)
+- [tray.rs:326-337](file://crates/app/src/tray.rs#L326-L337)
+- [main.rs:264-332](file://crates/app/src/main.rs#L264-L332)
+- [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ### Интеграция с движком через `Arc<Mutex<Engine>>`
 
@@ -161,8 +161,8 @@ IPC-обработчик в `main.rs` в ветке `Reload` также вызы
 Поскольку `Engine::set_enabled(on)` при выключении обнуляет внутреннее состояние (клавиши, удерживаемые во время паузы, не всплывают позже), переключение атомарно относительно потока хука: хотя `backend.listen(handler)` блокирует, мьютекс сериализует доступ из обоих потоков. Когда мьютекс движка отравлен, `toggle()` пишет в журнал содержательную ошибку и вызывает warning-balloon вместо молчаливого игнорирования клика.
 
 **Источники раздела**
-- [tray.rs:322-358](file://crates/app/src/tray.rs#L322-L358)
-- [engine.rs:96-125](file://crates/core/src/engine.rs#L96-L125)
+- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
+- [engine.rs:228-249](file://crates/core/src/engine.rs#L228-L249)
 
 ### Пункты контекстного меню
 
@@ -182,9 +182,9 @@ IPC-обработчик в `main.rs` в ветке `Reload` также вызы
 `settings_exe(journal)` ищет `switch-ui.exe` в каталоге запущенного `switch.exe` и больше нигде; если файл отсутствует, пункт пишет в журнал «tray error: окно настройки не найдено: …», показывает balloon с предложением собрать его через `cargo build --release -p switch-ui` и положить рядом со слушателем, и возвращается без запуска — слушатель и его галочки продолжают работать без окна настройки.
 
 **Источники раздела**
-- [tray.rs:137-188](file://crates/app/src/tray.rs#L137-L188)
-- [tray.rs:201-310](file://crates/app/src/tray.rs#L201-L310)
-- [tray.rs:470-509](file://crates/app/src/tray.rs#L470-L509)
+- [tray.rs:166-190](file://crates/app/src/tray.rs#L166-L190)
+- [tray.rs:552-628](file://crates/app/src/tray.rs#L552-L628)
+- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
 
 ## Обзор архитектуры
 
@@ -236,9 +236,9 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [tray.rs:190-320](file://crates/app/src/tray.rs#L190-L320)
+- [tray.rs:479-649](file://crates/app/src/tray.rs#L479-L649)
 - [main.rs:365-473](file://crates/app/src/main.rs#L365-L473)
-- [engine.rs:96-125](file://crates/core/src/engine.rs#L96-L125)
+- [engine.rs:228-249](file://crates/core/src/engine.rs#L228-L249)
 
 ## Подробный разбор компонентов
 
@@ -265,7 +265,7 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [tray.rs:190-320](file://crates/app/src/tray.rs#L190-L320)
+- [tray.rs:479-649](file://crates/app/src/tray.rs#L479-L649)
 
 ### Компонент: `toggle()` — смена состояния, перерисовка и balloon-подтверждение
 
@@ -294,7 +294,7 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [tray.rs:470-509](file://crates/app/src/tray.rs#L470-L509)
+- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
 
 ### Компонент: конвейер ресурсов — `tools/make-tray-icons.py`
 
@@ -379,8 +379,8 @@ sequenceDiagram
 - `DETACHED_PROCESS` = `0x0000_0008` (исправлено с `0x0000_0010`, что было `CREATE_NEW_CONSOLE`); комбинируется с `CREATE_NEW_PROCESS_GROUP = 0x0000_0200`.
 
 **Источники раздела**
-- [main.rs:225-290](file://crates/app/src/main.rs#L225-L290)
-- [tray.rs:117-135](file://crates/app/src/tray.rs#L117-L135)
+- [main.rs:264-332](file://crates/app/src/main.rs#L264-L332)
+- [tray.rs:326-337](file://crates/app/src/tray.rs#L326-L337)
 
 ## UX balloon-подтверждений
 
@@ -428,9 +428,9 @@ sequenceDiagram
 На современных Windows иконка трея часто живёт в скрытой части, поэтому визуальные обновления могут быть не видны. Различение `NIIF_INFO` и `NIIF_WARNING` осмысленно: предупреждения выделяются на фоне информационных всплывашек, так что неудачное действие отличается от смены статуса, даже если не читать текст balloon.
 
 **Источники раздела**
-- [tray.rs:80-135](file://crates/app/src/tray.rs#L80-L135)
-- [tray.rs:201-310](file://crates/app/src/tray.rs#L201-L310)
-- [tray.rs:470-509](file://crates/app/src/tray.rs#L470-L509)
+- [tray.rs:216-307](file://crates/app/src/tray.rs#L216-L307)
+- [tray.rs:552-628](file://crates/app/src/tray.rs#L552-L628)
+- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
 
 ### Умная замена и то, что меняет галочка
 
@@ -439,9 +439,9 @@ sequenceDiagram
 Три пункта с галочками делят один путь кода (`Flag`, `ALL`, `field()`, `title()`, `read()`, `done_text()`), поэтому добавить четвёртую галочку — значит добавить вариант enum и четыре ветки match; меню собирает `items: [CheckMenuItem; 3]` из `ALL`, а обработчик событий сравнивает `event.id` с константами имён полей.
 
 **Источники раздела**
-- [tray.rs:59-160](file://crates/app/src/tray.rs#L59-L160)
-- [tray.rs:597-660](file://crates/app/src/tray.rs#L597-L660)
-- [tray.rs:664-700](file://crates/app/src/tray.rs#L664-L700)
+- [tray.rs:97-190](file://crates/app/src/tray.rs#L97-L190)
+- [tray.rs:597-648](file://crates/app/src/tray.rs#L597-L648)
+- [tray.rs:664-745](file://crates/app/src/tray.rs#L664-L745)
 - [clipboard.rs:207-330](file://crates/core/src/clipboard.rs#L207-L330)
 
 ## Анализ зависимостей
@@ -477,7 +477,7 @@ graph LR
 
 **Источники раздела**
 - [Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
-- [Cargo.toml:1-46](file://Cargo.toml#L1-L46)
+- [Cargo.toml:1-78](file://Cargo.toml#L1-L78)
 - [tray.rs:60-70](file://crates/app/src/tray.rs#L60-L70)
 
 ## Вопросы производительности
@@ -492,9 +492,9 @@ graph LR
 
 **Источники раздела**
 - [tray.rs:1-40](file://crates/app/src/tray.rs#L1-L40)
-- [tray.rs:80-135](file://crates/app/src/tray.rs#L80-L135)
-- [tray.rs:137-188](file://crates/app/src/tray.rs#L137-L188)
-- [tray.rs:322-358](file://crates/app/src/tray.rs#L322-L358)
+- [tray.rs:216-307](file://crates/app/src/tray.rs#L216-L307)
+- [tray.rs:166-190](file://crates/app/src/tray.rs#L166-L190)
+- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
 
 ## Руководство по устранению неполадок
 
@@ -522,10 +522,10 @@ graph LR
 | Balloon гласит "Окно настройки не открыто: ..." | `switch-ui.exe` нет рядом с `switch.exe` либо `spawn()` не удался | Соберите его (`cargo build --release -p switch-ui`) и положите рядом со слушателем; сырая ошибка ОС — в строке журнала перед balloon. Запись через `--set-hotkey` в консоли работает и без окна |
 
 **Источники раздела**
-- [tray.rs:105-135](file://crates/app/src/tray.rs#L105-L135)
-- [tray.rs:190-320](file://crates/app/src/tray.rs#L190-L320)
-- [tray.rs:201-310](file://crates/app/src/tray.rs#L201-L310)
-- [tray.rs:470-509](file://crates/app/src/tray.rs#L470-L509)
+- [tray.rs:352-431](file://crates/app/src/tray.rs#L352-L431)
+- [tray.rs:479-649](file://crates/app/src/tray.rs#L479-L649)
+- [tray.rs:552-628](file://crates/app/src/tray.rs#L552-L628)
+- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
 - [make-tray-icons.py:1-35](file://tools/make-tray-icons.py#L1-L35)
 
 ## Заключение

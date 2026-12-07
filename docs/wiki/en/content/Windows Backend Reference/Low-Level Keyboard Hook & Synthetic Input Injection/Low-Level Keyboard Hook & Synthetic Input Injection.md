@@ -61,16 +61,16 @@ graph TB
 ```
 
 **Diagram sources**
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [record.rs:1-200](file://crates/core/src/record.rs#L1-L200)
+- [record.rs:97-148](file://crates/core/src/record.rs#L97-L148)
 
 **Section sources**
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
+- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 
@@ -84,7 +84,7 @@ graph TB
 - **Modifier cleanup**: `wait_for_release` polls `GetAsyncKeyState` until the requested keys are released or a deadline expires. `held_keys` filters only those whose high bit is set. `force_release` synthesizes key-up for still-held modifier keys so subsequent synthetic `Ctrl+C` is not interpreted as `Ctrl+Shift+C`.
 
 **Section sources**
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
@@ -124,9 +124,9 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 
 ## Detailed Component Analysis
 
@@ -139,7 +139,7 @@ The module header comment explains the rationale directly. Compared with `Regist
 A simpler hotkey registration cannot express enough about physical key identity, side discrimination, or arbitrary application-wide observation.
 
 **Section sources**
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [hook.rs:1-4](file://crates/win/src/hook.rs#L1-L4)
 
 ### KeyboardHook State Model
 `KeyboardHook` is a unit struct; all persistent state lives in two module-level statics:
@@ -164,7 +164,7 @@ classDiagram
 ```
 
 **Diagram sources**
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [hook.rs:23-55](file://crates/win/src/hook.rs#L23-L55)
 
 ### Listening Lifecycle and Global Installation
 `listen` performs four steps:
@@ -172,7 +172,7 @@ classDiagram
 1. Acquire `HANDLER` and replace its contents with the new `EventHandler`. If the previous lock was poisoned, the `expect` inside `listen` panics rather than continuing silently.
 2. Call `pump_messages()`. On failure or success, it clears the stored handler back to `None` unless poisoning prevents acquisition.
 3. Install `WH_KEYBOARD_LL` with thread id `0`. A null thread id requests a global hook rather than one tied to a calling thread.
-4. Store the current thread id and block forever on `GetMessageW`, translating and dispatching each message. When the loop exits because `GetMessageW` returns `<= 0`, it unhooks itself and resets the stored thread id to zero.
+4. Store the current thread id, remember the install moment in `PUMP_FROM`, and block on `GetMessageW`, translating and dispatching each message. A return of `0` (a `WM_QUIT` sitting in the queue) ends the loop normally; a negative return is recorded as a real failure (`PUMP_EXIT = 2`, Win32 code in `PUMP_ERR`) and turns into `BackendError::Listen`. Both paths unhook and reset the stored thread id to zero.
 
 ```mermaid
 flowchart TD
@@ -206,10 +206,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hook.rs:55-95](file://crates/win/src/hook.rs#L55-L95)
+- [hook.rs:57-164](file://crates/win/src/hook.rs#L57-L164)
 
 **Section sources**
-- [hook.rs:28-95](file://crates/win/src/hook.rs#L28-L95)
+- [hook.rs:25-164](file://crates/win/src/hook.rs#L25-L164)
 
 ### dispatch and Lock Strategy
 `dispatch(event)` implements a deliberate locking strategy:
@@ -248,11 +248,11 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hook.rs:97-113](file://crates/win/src/hook.rs#L97-L113)
+- [hook.rs:166-180](file://crates/win/src/hook.rs#L166-L180)
 
 **Section sources**
-- [hook.rs:97-113](file://crates/win/src/hook.rs#L97-L113)
-- [input.rs:20-40](file://crates/core/src/input.rs#L20-L40)
+- [hook.rs:166-180](file://crates/win/src/hook.rs#L166-L180)
+- [input.rs:19-27](file://crates/core/src/input.rs#L19-L27)
 
 ### hook_proc Callback Details
 `hook_proc(code, wparam, lparam)` is marked `unsafe extern "system"` because the C-like Windows ABI requires a C-compatible function pointer. Its behavior at `HC_ACTION`:
@@ -299,16 +299,16 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hook.rs:115-121](file://crates/win/src/hook.rs#L115-L121)
-- [vk.rs:52-75](file://crates/win/src/vk.rs#L52-L75)
-- [input.rs:10-35](file://crates/core/src/input.rs#L10-L35)
+- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [vk.rs:42-64](file://crates/win/src/vk.rs#L42-L64)
+- [input.rs:8-27](file://crates/core/src/input.rs#L8-L27)
 
 **Section sources**
-- [hook.rs:115-121](file://crates/win/src/hook.rs#L115-L121)
+- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 
 ### quit and Message-Pump Termination
-`quit()` reads `HOOK_THREAD` and, when nonzero, posts `WM_QUIT` to that thread through `PostThreadMessageW`. Inside the loop, `GetMessageW` eventually returns `<= 0`, causing the loop to exit, `UnhookWindowsHookEx` to run, and the thread id to reset to zero. The call is safe when nothing is hooked because the stored id will be `0`.
+`quit()` reads `HOOK_THREAD` and, when nonzero, posts `WM_QUIT` to that thread through `PostThreadMessageW`. Inside the loop, `GetMessageW` eventually returns `0`, causing the loop to exit, `UnhookWindowsHookEx` to run, and the thread id to reset to zero. The call is safe when nothing is hooked because the stored id will be `0`.
 
 ```mermaid
 stateDiagram-v2
@@ -322,12 +322,12 @@ stateDiagram-v2
 ```
 
 **Diagram sources**
-- [hook.rs:31-95](file://crates/win/src/hook.rs#L31-L95)
-- [lib.rs:43-51](file://crates/win/src/lib.rs#L43-L51)
+- [hook.rs:27-76](file://crates/win/src/hook.rs#L27-L76)
+- [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 **Section sources**
-- [hook.rs:31-95](file://crates/win/src/hook.rs#L31-L95)
-- [record.rs:60-120](file://crates/core/src/record.rs#L60-L120)
+- [hook.rs:27-76](file://crates/win/src/hook.rs#L27-L76)
+- [record.rs:97-148](file://crates/core/src/record.rs#L97-L148)
 
 ### send_keys and SendInput Validation
 `send_keys(keys, down)`:
@@ -342,8 +342,8 @@ stateDiagram-v2
 Validation matters because a partial `SendInput` would leave some keys pressed while others are released, creating inconsistent modifier state for the next action.
 
 **Section sources**
-- [inject.rs:19-62](file://crates/win/src/inject.rs#L19-L62)
-- [vk.rs:120-150](file://crates/win/src/vk.rs#L120-L150)
+- [inject.rs:17-51](file://crates/win/src/inject.rs#L17-L51)
+- [vk.rs:101-136](file://crates/win/src/vk.rs#L101-L136)
 
 ### wait_for_release, held_keys, and force_release
 These three functions coordinate timing between real user behavior and injected actions:
@@ -395,11 +395,11 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [inject.rs:64-108](file://crates/win/src/inject.rs#L64-L108)
-- [vk.rs:120-150](file://crates/win/src/vk.rs#L120-L150)
+- [inject.rs:61-108](file://crates/win/src/inject.rs#L61-L108)
+- [vk.rs:101-136](file://crates/win/src/vk.rs#L101-L136)
 
 **Section sources**
-- [inject.rs:64-108](file://crates/win/src/inject.rs#L64-L108)
+- [inject.rs:61-108](file://crates/win/src/inject.rs#L61-L108)
 
 ### Integration Through WindowsBackend
 `WindowsBackend` wraps `KeyboardHook` for `listen` and delegates `inject` to `inject::send_keys`. It also exposes `stop_listen`, which simply calls `hook::quit`. That design allows the recorder to trigger `WM_QUIT` without holding a `WindowsBackend` instance, relying on the static `HOOK_THREAD` value.
@@ -423,9 +423,9 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [lib.rs:23-51](file://crates/win/src/lib.rs#L23-L51)
-- [inject.rs:19-62](file://crates/win/src/inject.rs#L19-L62)
-- [hook.rs:31-42](file://crates/win/src/hook.rs#L31-L42)
+- [lib.rs:21-45](file://crates/win/src/lib.rs#L21-L45)
+- [inject.rs:17-51](file://crates/win/src/inject.rs#L17-L51)
+- [hook.rs:49-66](file://crates/win/src/hook.rs#L49-L66)
 
 **Section sources**
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
@@ -458,8 +458,8 @@ graph LR
 
 **Diagram sources**
 - [Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
+- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 
 **Section sources**
@@ -491,7 +491,7 @@ Recommended checks:
 - Confirm the process that owns `HOOK_THREAD` is the same as the one receiving messages.
 
 **Section sources**
-- [hook.rs:44-95](file://crates/win/src/hook.rs#L44-L95)
+- [hook.rs:116-164](file://crates/win/src/hook.rs#L116-L164)
 
 ### ignore_injected Does Not Prevent Self-Fire Loops When Injection Path Is Misused
 Even though `KeyEvent::injected` is populated from `LLKHF_INJECTED`, ignoring injected keystrokes does not prevent misconfigured loops when the injector sends keys through a different path or when callers treat synthetic events incorrectly.
@@ -503,9 +503,9 @@ Mitigations:
 - Avoid sending the same modifiers used by active hotkeys through the injector while those modifiers remain physically pressed.
 
 **Section sources**
-- [hook.rs:115-121](file://crates/win/src/hook.rs#L115-L121)
-- [inject.rs:19-108](file://crates/win/src/inject.rs#L19-L108)
-- [input.rs:10-59](file://crates/core/src/input.rs#L10-L59)
+- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [inject.rs:17-108](file://crates/win/src/inject.rs#L17-L108)
+- [input.rs:8-41](file://crates/core/src/input.rs#L8-L41)
 
 ### Stuck Message Pump When Quit Never Reaches the Hook Thread
 If `listen` appears to block forever, the most common cause is a missing `WM_QUIT`. Because `GetMessageW` only wakes the thread for posted messages or window messages, a recording workflow without an explicit stop will hang permanently.
@@ -517,9 +517,9 @@ Checks:
 - Verify `UnhookWindowsHookEx` always runs before resetting `HOOK_THREAD` to zero, so repeated quits do not assume a nonexistent thread.
 
 **Section sources**
-- [hook.rs:31-95](file://crates/win/src/hook.rs#L31-L95)
-- [record.rs:60-120](file://crates/core/src/record.rs#L60-L120)
-- [lib.rs:43-51](file://crates/win/src/lib.rs#L43-L51)
+- [hook.rs:27-76](file://crates/win/src/hook.rs#L27-L76)
+- [record.rs:97-148](file://crates/core/src/record.rs#L97-L148)
+- [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ## Conclusion
 The hook subsystem uses a globally installed low-level keyboard hook because ordinary hotkey registration cannot distinguish left and right modifiers, cannot express advanced tap-based behaviors, and delivers events only inside a window procedure. A dedicated message-loop thread owns the hook, stores its thread id atomically, and terminates cleanly when `WM_QUIT` arrives.

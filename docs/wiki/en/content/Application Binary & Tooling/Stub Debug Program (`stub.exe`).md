@@ -43,9 +43,9 @@ These variables are populated by the host crate's action runner in `crates/core/
 Stub is part of the released Windows package installed by the installer. It is built alongside `switch.exe` and `switch-ui.exe`, placed in the staged `%LOCALAPPDATA%\qexSwitcher` directory, embedded into the per-user MSI produced by `installer/build.ps1` using WiX v4 (`WixToolset.UI.wixext`), and given version-resource metadata through `crates/stub/build.rs` invoking `assets/version-info-build.rs` with `@NAME=stub`.
 
 **Section sources**
-- [crates/stub/src/main.rs:1-15](file://crates/stub/src/main.rs#L1-L15)
-- [crates/core/src/action.rs:78-91](file://crates/core/src/action.rs#L78-L91)
-- [installer/product.wxs:45-49](file://installer/product.wxs#L45-L49)
+- [crates/stub/src/main.rs:1-9](file://crates/stub/src/main.rs#L1-L9)
+- [crates/core/src/action.rs:64-77](file://crates/core/src/action.rs#L64-L77)
+- [installer/product.wxs:52-58](file://installer/product.wxs#L52-L58)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
 
 ## Project Structure
@@ -87,9 +87,9 @@ graph TB
 - [Cargo.toml:1-10](file://Cargo.toml#L1-L10)
 - [crates/stub/Cargo.toml:1-18](file://crates/stub/Cargo.toml#L1-L18)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
-- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
-- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
-- [installer/product.wxs:45-49](file://installer/product.wxs#L45-L49)
+- [assets/version-info-build.rs:1-75](file://assets/version-info-build.rs#L1-L75)
+- [assets/version-info.rc.in:1-46](file://assets/version-info.rc.in#L1-L46)
+- [installer/product.wxs:52-58](file://installer/product.wxs#L52-L58)
 
 **Section sources**
 - [crates/stub/Cargo.toml:1-18](file://crates/stub/Cargo.toml#L1-L18)
@@ -112,7 +112,7 @@ Arguments are consumed positionally after skipping the program name. The parser 
 The most important behavioral subtlety is the handling of unknown arguments: they do not produce errors. Instead, the parser appends each unrecognized token to `note`. Consequently, `--note`, unknown flags, and extra words can merge into a single note payload. If you rely on strict argument validation, add your own check before the loop consumes `--note`; otherwise treat stub as permissive rather than rejecting input.
 
 **Section sources**
-- [crates/stub/src/main.rs:16-34](file://crates/stub/src/main.rs#L16-L34)
+- [crates/stub/src/main.rs:16-27](file://crates/stub/src/main.rs#L16-L27)
 
 ### Environment-variable API
 
@@ -128,8 +128,8 @@ The program never parses `QEX_*` directly. It calls `env_or(key, fallback)` for 
 Because `env_or` uses `unwrap_or_else`, the function evaluates the fallback only on failure. This makes the default fast for correctly executed actions while remaining safe during debugging of early integration problems.
 
 **Section sources**
-- [crates/stub/src/main.rs:57-60](file://crates/stub/src/main.rs#L57-L60)
-- [crates/core/src/action.rs:78-91](file://crates/core/src/action.rs#L78-L91)
+- [crates/stub/src/main.rs:59-61](file://crates/stub/src/main.rs#L59-L61)
+- [crates/core/src/action.rs:64-77](file://crates/core/src/action.rs#L64-L77)
 
 ### Log-file handling
 
@@ -144,7 +144,7 @@ When `--log` supplies a path, stub opens it through append semantics:
 This design means repeated hook firings accumulate readable history instead of overwriting prior evidence. However, the current implementation writes exactly one line per process startup. Long-running actions are not expected; if stub must stay alive across multiple firings, additional logic would be required.
 
 **Section sources**
-- [crates/stub/src/main.rs:36-55](file://crates/stub/src/main.rs#L36-L55)
+- [crates/stub/src/main.rs:29-52](file://crates/stub/src/main.rs#L29-L52)
 
 ### Popup path on Windows
 
@@ -157,8 +157,8 @@ On Windows, `show_popup(text)` converts both the message body and the caption to
 The caption is a fixed human-readable identifier, which helps users distinguish stub popups from unrelated dialogs while inspecting hook behavior.
 
 **Section sources**
-- [crates/stub/src/main.rs:62-78](file://crates/stub/src/main.rs#L62-L78)
-- [crates/stub/Cargo.toml:11-13](file://crates/stub/Cargo.toml#L11-L13)
+- [crates/stub/src/main.rs:63-80](file://crates/stub/src/main.rs#L63-L80)
+- [crates/stub/Cargo.toml:9-14](file://crates/stub/Cargo.toml#L9-L14)
 
 ## Architecture Overview
 
@@ -189,8 +189,8 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [crates/core/src/action.rs:78-99](file://crates/core/src/action.rs#L78-L99)
-- [crates/stub/src/main.rs:16-60](file://crates/stub/src/main.rs#L16-L60)
+- [crates/core/src/action.rs:79-98](file://crates/core/src/action.rs#L79-L98)
+- [crates/stub/src/main.rs:16-61](file://crates/stub/src/main.rs#L16-L61)
 
 ## Detailed Component Analysis
 
@@ -232,7 +232,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [crates/stub/src/main.rs:16-60](file://crates/stub/src/main.rs#L16-L60)
+- [crates/stub/src/main.rs:16-61](file://crates/stub/src/main.rs#L16-L61)
 
 ### Output contract
 
@@ -252,7 +252,7 @@ Every successful run emits exactly one logical record composed of the same field
 The exact pattern is produced with a single format expression. The `pid={}`, `rule={}`, `spec={}`, `keys={}`, and `note={}` tokens are the stable identifiers to grep against when verifying that a configured action actually ran.
 
 **Section sources**
-- [crates/stub/src/main.rs:36-55](file://crates/stub/src/main.rs#L36-L55)
+- [crates/stub/src/main.rs:29-52](file://crates/stub/src/main.rs#L29-L52)
 
 ### Error-handling paths
 
@@ -271,7 +271,7 @@ Stub deliberately avoids failing hard under common misconfiguration. The table s
 The deliberate divergence between Windows and other targets is important: cross-compilation or remote verification will silently fall back to stderr rather than displaying a GUI dialog. This should not be mistaken for a broken popup option.
 
 **Section sources**
-- [crates/stub/src/main.rs:57-78](file://crates/stub/src/main.rs#L57-L78)
+- [crates/stub/src/main.rs:59-85](file://crates/stub/src/main.rs#L59-L85)
 
 ## Dependency Analysis
 
@@ -351,8 +351,8 @@ flowchart LR
 ```
 
 **Diagram sources**
-- [installer/build.ps1:56-115](file://installer/build.ps1#L56-L115)
-- [installer/product.wxs:38-66](file://installer/product.wxs#L38-L66)
+- [installer/build.ps1:55-111](file://installer/build.ps1#L55-L111)
+- [installer/product.wxs:50-79](file://installer/product.wxs#L50-L79)
 
 Stub's own build script, `crates/stub/build.rs`, conditionally includes `assets/version-info-build.rs` and calls `embed("stub", "qexSwitcher — заглушка действия по хоткею")` when compiling for Windows. The generator reads `CARGO_PKG_VERSION`, strips any `-rcN` suffix, expands it into a four-part numeric quad and dotted string, substitutes the placeholders into `assets/version-info.rc.in`, and hands the generated `.rc` file to `embed_resource::compile(...).manifest_optional()`. The template defines `VOS_NT_WINDOWS32`, `VFT_APP`, and `VFT2_UNKNOWN` locally so `rc.exe` does not need SDK headers, sets Russian string-file culture `0x041904B0`, exposes `ProductName = qexSwitcher`, `FileDescription`, `FileVersion`, and an icon resource `101 ICON "@ICON@"`.
 
@@ -367,11 +367,11 @@ For consumers of stub-as-a-real-action:
 
 **Section sources**
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
-- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
-- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
-- [installer/build.ps1:56-115](file://installer/build.ps1#L56-L115)
-- [installer/product.wxs:1-20](file://installer/product.wxs#L1-L20)
-- [installer/product.wxs:38-66](file://installer/product.wxs#L38-L66)
+- [assets/version-info-build.rs:1-75](file://assets/version-info-build.rs#L1-L75)
+- [assets/version-info.rc.in:1-46](file://assets/version-info.rc.in#L1-L46)
+- [installer/build.ps1:55-111](file://installer/build.ps1#L55-L111)
+- [installer/product.wxs:1-25](file://installer/product.wxs#L1-L25)
+- [installer/product.wxs:50-79](file://installer/product.wxs#L50-L79)
 
 ## Performance Considerations
 
@@ -387,8 +387,8 @@ Stub is designed for near-zero cost per hook event:
 The only measurable growth is the growing log file when `--log` is enabled. That is intentional and desirable for debugging repeated hooks. Do not leave `--log` enabled in long-lived deployments unless you rotate or monitor the file externally.
 
 **Section sources**
-- [crates/core/src/action.rs:91-99](file://crates/core/src/action.rs#L91-L99)
-- [crates/stub/src/main.rs:36-55](file://crates/stub/src/main.rs#L36-L55)
+- [crates/core/src/action.rs:88-98](file://crates/core/src/action.rs#L88-L98)
+- [crates/stub/src/main.rs:29-52](file://crates/stub/src/main.rs#L29-L52)
 
 ## Troubleshooting Guide
 
@@ -403,23 +403,23 @@ Check these conditions in order:
 5. Check whether `action.env` in the config overrides any `QEX_*` variable.
 
 **Section sources**
-- [crates/core/src/action.rs:28-70](file://crates/core/src/action.rs#L28-L70)
-- [crates/core/src/action.rs:78-99](file://crates/core/src/action.rs#L78-L99)
+- [crates/core/src/action.rs:28-77](file://crates/core/src/action.rs#L28-L77)
+- [crates/core/src/action.rs:79-98](file://crates/core/src/action.rs#L79-L98)
 
 ### Only the timestamp and `pid` appear
 
 If `rule=`, `spec=`, `keys=`, and `note=` still show `?`, stub could not find those environment variables. This usually indicates a custom launcher that does not call the documented `describe` function, or an override that removes the variables. Treat `?` as evidence that the environment contract is violated, not as a crash.
 
 **Section sources**
-- [crates/stub/src/main.rs:36-44](file://crates/stub/src/main.rs#L36-L44)
-- [crates/stub/src/main.rs:57-60](file://crates/stub/src/main.rs#L57-L60)
+- [crates/stub/src/main.rs:29-37](file://crates/stub/src/main.rs#L29-L37)
+- [crates/stub/src/main.rs:59-61](file://crates/stub/src/main.rs#L59-L61)
 
 ### Log file was not created
 
 If `--log` was supplied, verify that the target directory is writable before starting the hotkey subsystem. The program reports the failure path to stderr together with the attempted path, but the line itself still reaches stdout. Also verify that you did not pass another positional argument accidentally, because the parser treats the token immediately following `--log` as the path.
 
 **Section sources**
-- [crates/stub/src/main.rs:36-55](file://crates/stub/src/main.rs#L36-L55)
+- [crates/stub/src/main.rs:29-52](file://crates/stub/src/main.rs#L29-L52)
 - [crates/stub/src/main.rs:18-20](file://crates/stub/src/main.rs#L18-L20)
 
 ### Popup does not appear on Linux, macOS, or a container build
@@ -427,23 +427,23 @@ If `--log` was supplied, verify that the target directory is writable before sta
 That is expected. The `show_popup` implementation under `#[cfg(not(windows))]` echoes the line to stderr. Replace the flag check with stderr observation if you are cross-testing. To restore real dialog behavior, build for the Windows target.
 
 **Section sources**
-- [crates/stub/src/main.rs:74-78](file://crates/stub/src/main.rs#L74-L78)
+- [crates/stub/src/main.rs:82-85](file://crates/stub/src/main.rs#L82-L85)
 
 ### Note contains unexpected tokens
 
 Remember that unrecognized positional arguments are appended to `note` rather than rejected. If you write `stub --log file.txt arg`, then `arg` becomes part of the note. Add explicit argument validation if you need rejection semantics, or document the convention precisely for users editing `action.args`.
 
 **Section sources**
-- [crates/stub/src/main.rs:26-34](file://crates/stub/src/main.rs#L26-L34)
+- [crates/stub/src/main.rs:25-27](file://crates/stub/src/main.rs#L25-L27)
 
 ### Version info missing from Explorer or installer list
 
 Stub ships a compiled-in version block, so `explorer.properties` displays `ProductName = qexSwitcher`, `FileVersion`, and `FileDescription`, and Windows Installer picks up the file icon. If the block is absent, the failure is in `assets/version-info-build.rs` not finding the template or icon, `embed_resource` failing to run `rc.exe`, or the stub crate being compiled under a non-Windows target where `build.rs` skips embedding entirely. Verify `CARGO_MANIFEST_DIR`, `OUT_DIR`, and `CARGO_PKG_VERSION` at build time.
 
 **Section sources**
-- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
+- [assets/version-info-build.rs:1-75](file://assets/version-info-build.rs#L1-L75)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
-- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
+- [assets/version-info.rc.in:1-46](file://assets/version-info.rc.in#L1-L46)
 
 ## Conclusion
 
@@ -472,9 +472,9 @@ A reliable way to confirm that `action.program` pointing at `stub.exe` is workin
 This workflow requires no tooling beyond the generated log file and confirms the complete chain from hotkey capture to action execution.
 
 **Section sources**
-- [crates/stub/src/main.rs:36-55](file://crates/stub/src/main.rs#L36-L55)
-- [crates/core/src/action.rs:78-99](file://crates/core/src/action.rs#L78-L99)
-- [installer/product.wxs:38-66](file://installer/product.wxs#L38-L66)
+- [crates/stub/src/main.rs:29-52](file://crates/stub/src/main.rs#L29-L52)
+- [crates/core/src/action.rs:79-98](file://crates/core/src/action.rs#L79-L98)
+- [installer/product.wxs:50-79](file://installer/product.wxs#L50-L79)
 
 ### Exact environment contract reference
 
@@ -488,7 +488,7 @@ This workflow requires no tooling beyond the generated log file and confirms the
 Treat this four-variable list as the public interface to stub. Anything else is operational machinery and may change without notice.
 
 **Section sources**
-- [crates/core/src/action.rs:78-91](file://crates/core/src/action.rs#L78-L91)
+- [crates/core/src/action.rs:64-77](file://crates/core/src/action.rs#L64-L77)
 
 ### Installed binary set reference
 
@@ -502,5 +502,5 @@ The MSI places exactly four artifacts in `%LOCALAPPDATA%\qexSwitcher`:
 | `config.json` | Per-user hotkey configuration. | `NeverOverwrite`; survives repair and upgrade. |
 
 **Section sources**
-- [installer/product.wxs:38-66](file://installer/product.wxs#L38-L66)
-- [installer/build.ps1:66-89](file://installer/build.ps1#L66-L89)
+- [installer/product.wxs:50-79](file://installer/product.wxs#L50-L79)
+- [installer/build.ps1:72-101](file://installer/build.ps1#L72-L101)

@@ -54,24 +54,26 @@ graph TB
   L --> H
   L --> I
   L --> C
+  L --> A
+  L --> R
 
   E -- "сопоставляет" --> H
-  E -- "читает правила" --> C
-  E -- "запускает процесс" --> A
+  E -- "принимает события от" --> I
+  C -- "строит Vec<Rule>" --> E
   A -- "использует Fire" --> E
-  R -- "переназначение текста" --> A
+  A -- "использует Action" --> C
 ```
 
 **Источники диаграммы**
-- [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
-- [engine.rs:1-60](file://crates/core/src/engine.rs#L1-L60)
-- [hotkey.rs:230-340](file://crates/core/src/hotkey.rs#L230-L340)
-- [config.rs:20-110](file://crates/core/src/config.rs#L20-L110)
+- [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
+- [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)
+- [hotkey.rs:239-417](file://crates/core/src/hotkey.rs#L239-L417)
+- [config.rs:28-276](file://crates/core/src/config.rs#L28-L276)
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
-- [recode.rs:1-70](file://crates/core/src/recode.rs#L1-L70)
+- [recode.rs:30-90](file://crates/core/src/recode.rs#L30-L90)
 
 **Источники раздела**
-- [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
+- [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 
 ## Основные компоненты
 
@@ -86,7 +88,7 @@ graph TB
 `RuleKind` превращается в устойчивые строки `"hotkey"`, `"double_hotkey"` и `"caps_layout"` — их передают запускателю действий через переменную окружения `QEX_RULE`.
 
 **Источники раздела**
-- [engine.rs:7-52](file://crates/core/src/engine.rs#L7-L52)
+- [engine.rs:8-53](file://crates/core/src/engine.rs#L8-L53)
 
 ### Outcome и Fire
 `Outcome` — контракт, который возвращает `on_key`:
@@ -97,7 +99,7 @@ graph TB
 `Fire` несёт `kind`, строковый вид `spec`, снимок нажатых `keys` и `at_ms` — всё это становится переменными окружения запускаемого действия. У одиночного правила к моменту срабатывания все эти клавиши уже отпущены.
 
 **Источники раздела**
-- [engine.rs:54-103](file://crates/core/src/engine.rs#L54-L103)
+- [engine.rs:55-106](file://crates/core/src/engine.rs#L55-L106)
 
 ### Состояние Engine
 - `rules`: упорядоченный неизменяемый список, который читают один раз при создании.
@@ -116,7 +118,7 @@ graph TB
 - `CapsPressState { down_ms, disqualified }` — открытое нажатие Caps, момент его старта и не испортила ли его посторонняя клавиша.
 
 **Источники раздела**
-- [engine.rs:91-190](file://crates/core/src/engine.rs#L91-L190)
+- [engine.rs:111-190](file://crates/core/src/engine.rs#L111-L190)
 
 ## Обзор архитектуры
 На диаграмме ниже показано, как движок связан с бэкендом ввода, загрузчиком конфигурации, запускателем действий и конвейером переназначения текста.
@@ -167,7 +169,7 @@ flowchart TD
 
 **Источники диаграммы**
 - [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
-- [input.rs:9-24](file://crates/core/src/input.rs#L9-L24)
+- [input.rs:10-29](file://crates/core/src/input.rs#L10-L29)
 
 ## Подробный анализ компонентов
 
@@ -201,7 +203,7 @@ flowchart TD
 После того как новая клавиша попала в зажатые, у всех правил, для которых `Spec::accepts(key)` ложно, взведённый слот очищается. Так выполняется инвариант «любая посторонняя клавиша прерывает прогресс двойного нажатия». Значит, если, пока ждёшь второго нажатия Shift, нажать другой символ, ожидание этого правила сбрасывается. Для одиночных правил та же клавиша делает даже больше: она ставит `foreign`, и серия дисквалифицирована до тех пор, пока всё не отпустят. Caps Lock — исключение: это переключатель, а не член аккорда, поэтому она ставит лишь `caps`.
 
 **Источники раздела**
-- [engine.rs:375-418](file://crates/core/src/engine.rs#L375-L418)
+- [engine.rs:369-418](file://crates/core/src/engine.rs#L369-L418)
 - [engine.rs:457-464](file://crates/core/src/engine.rs#L457-L464)
 
 ### Сопоставление одиночного нажатия (press_count == 1)
@@ -212,10 +214,10 @@ flowchart TD
 Поскольку решение приходит, когда клавиши уже ушли приложениям, `consume` физически не может спрятать нажатия одиночного правила; `Held.hidden` остаётся механизмом двойного правила. Тест `single_rule_hides_nothing` закрепляет это как договор, а не как случайность.
 
 **Источники раздела**
-- [engine.rs:116-137](file://crates/core/src/engine.rs#L116-L137)
+- [engine.rs:124-141](file://crates/core/src/engine.rs#L124-L141)
 - [engine.rs:324-345](file://crates/core/src/engine.rs#L324-L345)
 - [engine.rs:375-407](file://crates/core/src/engine.rs#L375-L407)
-- [engine.rs:756-772](file://crates/core/src/engine.rs#L756-L772)
+- [engine.rs:757-773](file://crates/core/src/engine.rs#L757-L773)
 
 ### Сопоставление двухшагового двойного нажатия (press_count == 2)
 Для `DoubleHotkey` сопоставление по-прежнему замыкается на нажатии; цикл пропускает всякое правило с `press_count == 1`:
@@ -308,11 +310,11 @@ stateDiagram-v2
 - `ignore_injected` определяет, обходят ли синтетические события сопоставление полностью.
 - `double_press_window_ms` даёт временной порог для режима двойного нажатия.
 
-Структура `Action` содержит программу, аргументы, окружение и эти два переключателя поведения. Когда движок возвращает `consume: true`, вызывающий цикл ввода подавляет события нажатия и отпускания на уровне ОС, поэтому приложение не видит сопоставленную клавишу. На это способны только двойное правило и нажатие Caps: одиночное правило срабатывает на отпускании, когда решить скрытие уже нельзя.
+Структура `Action` несёт программу, аргументы и окружение; два переключателя поведения выше живут в самом `Config`, а не в `Action`. Когда движок возвращает `consume: true`, вызывающий цикл ввода подавляет события нажатия и отпускания на уровне ОС, поэтому приложение не видит сопоставленную клавишу. На это способны только двойное правило и нажатие Caps: одиночное правило срабатывает на отпускании, когда решить скрытие уже нельзя.
 
 **Источники раздела**
-- [config.rs:20-110](file://crates/core/src/config.rs#L20-L110)
-- [engine.rs:165-216](file://crates/core/src/engine.rs#L165-L216)
+- [config.rs:28-124](file://crates/core/src/config.rs#L28-L124)
+- [engine.rs:165-190](file://crates/core/src/engine.rs#L165-L190)
 
 ## Анализ зависимостей
 
@@ -324,20 +326,23 @@ graph LR
   Input["input.rs<br/>KeyEvent, InputBackend"]
   Action["action.rs<br/>resolve, describe, run"]
   Recode["recode.rs<br/>recode"]
+  Clipboard["clipboard.rs<br/>recode_selection"]
   Lib["lib.rs<br/>public surface"]
 
   Lib --> Engine
+  Lib --> Clipboard
   Engine --> Hotkey
-  Engine --> Config
-  Input --> Engine
-  Engine --> Action
-  Action --> Recode
+  Engine --> Input
+  Config --> Engine
+  Config --> Hotkey
+  Action --> Config
   Action --> Engine
+  Clipboard --> Recode
 ```
 
 **Источники диаграммы**
-- [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
-- [engine.rs:1-60](file://crates/core/src/engine.rs#L1-L60)
+- [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
+- [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
 
 ### Контракт между Engine и запускателем действий
@@ -350,15 +355,15 @@ graph LR
 Запускатель находит настроенный исполняемый файл относительно папки конфигурации или папки бинарника, делает рабочую директорию по месту конфигурации и запускает процесс с пустыми стандартными потоками.
 
 **Источники раздела**
-- [action.rs:62-99](file://crates/core/src/action.rs#L62-L99)
-- [engine.rs:54-63](file://crates/core/src/engine.rs#L54-L63)
+- [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)
+- [engine.rs:55-75](file://crates/core/src/engine.rs#L55-L75)
 
 ### Переназначение текста в recode.rs
 Переназначение текста отделено от сопоставления хоткеев, но входит в конвейер действий. Переназначатель обрабатывает отдельные символы по статической таблице, ключ в которой — код Windows Virtual-Key, а не отображаемый символ: так неоднозначность минимальна и сохраняется регистр. Неоднозначные пары пунктуации намеренно исключены и видны через `skipped()`, чтобы тесты проверяли задокументированное отсутствие изменений. Сам движок `recode` не вызывает: переназначение применяет окружающий код буфера обмена/конвейера после того, как действия заберут подходящее выделение или последнее слово.
 
 **Источники раздела**
-- [recode.rs:1-70](file://crates/core/src/recode.rs#L1-L70)
-- [recode.rs:148-190](file://crates/core/src/recode.rs#L148-L190)
+- [recode.rs:30-90](file://crates/core/src/recode.rs#L30-L90)
+- [recode.rs:127-199](file://crates/core/src/recode.rs#L127-L199)
 
 ## Соображения по производительности
 Каждый вызов `on_key` делает:
@@ -371,7 +376,7 @@ graph LR
 
 **Источники раздела**
 - [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
-- [hotkey.rs:372-396](file://crates/core/src/hotkey.rs#L372-L396)
+- [hotkey.rs:372-399](file://crates/core/src/hotkey.rs#L372-L399)
 
 ## Руководство по устранению неполадок
 - **Двойное нажатие никогда не срабатывает**: проверьте, что второе нажатие попадает в `double_press_window_ms` и что набор нажатых клавиш совпадает ровно, включая левую/правую сторону.

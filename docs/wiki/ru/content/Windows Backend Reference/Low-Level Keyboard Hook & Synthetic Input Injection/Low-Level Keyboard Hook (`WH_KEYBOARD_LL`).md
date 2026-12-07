@@ -65,18 +65,18 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
-- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
-- [inject.rs:1-80](file://crates/win/src/inject.rs#L1-L80)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
+- [engine.rs:8-190](file://crates/core/src/engine.rs#L8-L190)
+- [journal.rs:38-124](file://crates/core/src/journal.rs#L38-L124)
+- [inject.rs:17-51](file://crates/win/src/inject.rs#L17-L51)
 
 **Источники раздела**
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 
 ## Основные компоненты
 
@@ -107,8 +107,8 @@ graph TB
 `now_ms()` отдаёт монотонные миллисекунды с момента старта процесса, отсчитываемые от лениво инициализируемого `Instant`.
 
 **Источники раздела**
-- [hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
-- [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
+- [hook.rs:184-206](file://crates/win/src/hook.rs#L184-L206)
+- [input.rs:8-59](file://crates/core/src/input.rs#L8-L59)
 
 ## Обзор архитектуры
 
@@ -151,9 +151,9 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [hook.rs:60-121](file://crates/win/src/hook.rs#L60-L121)
+- [hook.rs:116-206](file://crates/win/src/hook.rs#L116-L206)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
+- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
 
 ## Подробный анализ компонентов
 
@@ -173,10 +173,10 @@ sequenceDiagram
 3. После возврата снова захватить лок `HANDLER` и вернуть туда `None`.
 4. Вернуть исходный `Result` из `pump_messages`.
 
-Оттенки порядка важны: если `pump_messages` паникует после шага 2, но до шага 3, `HANDLER` остаётся `Some(...)`. При нормальном (без паники) выполнении очистка всегда отрабатывает, потому что стоит вне блока `if let Ok(mut guard)`, который покрывает только успешный случай разблокировки при финальном сбросе.
+Оттенки порядка важны: если `pump_messages` паникует, шаг 3 не выполняется и `HANDLER` остаётся `Some(...)`. На всех не-панических путях — и при успехе, и при ошибке — очистка отрабатывает, потому что стоит в `listen()` после вызова. Пропустит её лишь отравленный мьютекс `HANDLER`, поэтому сброс и написан как `if let Ok(mut guard)`.
 
 **Источники раздела**
-- [hook.rs:38-52](file://crates/win/src/hook.rs#L38-L52)
+- [hook.rs:48-66](file://crates/win/src/hook.rs#L48-L66)
 
 ### Семантика владения в статиках
 
@@ -187,8 +187,8 @@ sequenceDiagram
 `quit()` документально безопасен и без активного хука: при `id == 0` это пустой вызов. Поэтому места вызова (например, `stop_listen()` в `win/lib.rs`, которой консольная запись будит спящий цикл сообщений) пишутся без лишней координации.
 
 **Источники раздела**
-- [hook.rs:20-57](file://crates/win/src/hook.rs#L20-L57)
-- [lib.rs:36-46](file://crates/win/src/lib.rs#L36-L46)
+- [hook.rs:21-76](file://crates/win/src/hook.rs#L21-L76)
+- [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ### `pump_messages()` — разбор по шагам
 
@@ -196,10 +196,10 @@ sequenceDiagram
 
 1. **Хэндл модуля.** `GetModuleHandleW(None)` берёт хэндл текущего исполняемого модуля. Он нужен, потому что `SetWindowsHookExW` ожидает хэндл модуля, когда колбэк хука живёт в другой DLL — здесь колбэк является указателем C-ABI-функции из того же образа процесса. Сбой всплывает как `BackendError::Listen(e.to_string())`.
 2. **Установка хука.** `SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), Some(module.into()), 0)` регистрирует низкоуровневый хук клавиатуры глобально (id потока `0`). Сбой снова даёт `BackendError::Listen`.
-3. **Фиксация потока.** `HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst)` закрепляет id текущего потока, чтобы `quit()` позже мог в него попасть. Если бы установка хука сорвалась до этой строки, в `HOOK_THREAD` осталось бы устаревшее ненулевое значение прошлого запуска; на деле `listen()` каждый раз перезаписывает его.
-4. **Цикл сообщений.** Повторять `GetMessageW(&mut msg, None, 0, 0)`. При результате `<= 0` (обычно из-за доставленного `WM_QUIT`) — выход.
-5. **Трансляция и разбор.** Каждая итерация вызывает `TranslateMessage` (чтобы из пар нажатие/отпускание появился `WM_CHAR`) и затем `DispatchMessageW`, который и вызывает процедуры хука, поставленные `SetWindowsHookExW`. Так доходит до `hook_proc`.
-6. **Очистка.** На выходе `UnhookWindowsHookEx(hook)` снимает хук, а `HOOK_THREAD.store(0, Ordering::SeqCst)` обнуляет страж, чтобы следующий `listen()` стартовал чисто.
+3. **Фиксация потока.** `HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst)` закрепляет id текущего потока, чтобы `quit()` позже мог в него попасть, а `PUMP_FROM` запоминает миг установки. Если `SetWindowsHookExW` отказал, функция выходит до этой строки: в `HOOK_THREAD` остаётся `0`, записанный прошлым чистым запуском, поэтому `quit()` молча ничего не делает.
+4. **Цикл сообщений.** Повторять `GetMessageW(&mut msg, None, 0, 0)`. Результат `0` — это доставленный `WM_QUIT`, цикл выходит с `PUMP_EXIT = 1`. Отрицательный код — настоящая ошибка: выход с `PUMP_EXIT = 2` и кодом Windows в `PUMP_ERR`.
+5. **Трансляция и разбор.** Каждая итерация вызывает `TranslateMessage` (чтобы из пар нажатие/отпускание появился `WM_CHAR`) и затем `DispatchMessageW` — для собственных оконных сообщений потока. Отсюда `hook_proc` не вызывается: система зовёт её на каждое нажатие, пока хук стоит, и этот цикл на это не влияет.
+6. **Очистка.** На выходе `PUMP_TO` запоминает миг выхода, `UnhookWindowsHookEx(hook)` снимает хук, а `HOOK_THREAD.store(0, Ordering::SeqCst)` обнуляет страж, чтобы следующий `listen()` стартовал чисто. Лишь `PUMP_EXIT = 2` превращает возврат в `BackendError::Listen`, иначе `pump_messages` отдаёт `Ok(())`.
 
 Цепочка проброса ошибок важна: любой сорванный до цикла Win32-вызов коротко уходит в `BackendError::Listen` с человекочитаемой строкой из `e.to_string()`. Эти строки поднимаются наверх к вызывающему коду и обычно записываются слоем журнала.
 
@@ -220,12 +220,12 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hook.rs:59-88](file://crates/win/src/hook.rs#L59-L88)
+- [hook.rs:116-164](file://crates/win/src/hook.rs#L116-L164)
 
 **Источники раздела**
-- [hook.rs:59-88](file://crates/win/src/hook.rs#L59-L88)
+- [hook.rs:116-164](file://crates/win/src/hook.rs#L116-L164)
 
-### `dispatch(event)` — против взаимных блокировок за счёт короткой критической секции
+### `dispatch()` — против взаимных блокировок за счёт короткой критической секции
 
 `dispatch` намеренно построен вокруг трёхступенчатого захвата локов:
 
@@ -254,11 +254,11 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hook.rs:90-101](file://crates/win/src/hook.rs#L90-L101)
+- [hook.rs:166-180](file://crates/win/src/hook.rs#L166-L180)
 
 **Источники раздела**
-- [hook.rs:90-101](file://crates/win/src/hook.rs#L90-L101)
-- [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
+- [hook.rs:166-180](file://crates/win/src/hook.rs#L166-L180)
+- [engine.rs (on_key):268-466](file://crates/core/src/engine.rs#L268-L466)
 
 ### `hook_proc` — точка входа C ABI
 
@@ -297,8 +297,8 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hook.rs:103-121](file://crates/win/src/hook.rs#L103-L121)
-- [vk.rs:22-58](file://crates/win/src/vk.rs#L22-L58)
+- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [vk.rs (decode):42-64](file://crates/win/src/vk.rs#L42-L64)
 
 ### Диаграмма переходов состояний — установка → цикл → dispatch → consume/stop → очистка
 
@@ -349,8 +349,8 @@ timeline
 ```
 
 **Источники диаграммы**
-- [hook.rs:38-88](file://crates/win/src/hook.rs#L38-L88)
-- [lib.rs:36-46](file://crates/win/src/lib.rs#L36-L46)
+- [hook.rs:48-206](file://crates/win/src/hook.rs#L48-L206)
+- [lib.rs:37-54](file://crates/win/src/lib.rs#L37-L54)
 
 ## Анализ зависимостей
 
@@ -372,10 +372,10 @@ graph LR
 ```
 
 **Источники диаграммы**
-- [hook.rs:1-15](file://crates/win/src/hook.rs#L1-L15)
-- [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
+- [hook.rs:6-19](file://crates/win/src/hook.rs#L6-L19)
+- [input.rs:9-59](file://crates/core/src/input.rs#L9-L59)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
-- [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
+- [engine.rs:1-6](file://crates/core/src/engine.rs#L1-L6)
 
 ### Наблюдения о связности и сплочённости
 
@@ -384,8 +384,8 @@ graph LR
 - **Косвенная связность через `Engine`**: движок правил виден только как обобщённый трейт-объект `FnMut`. Поэтому горячий путь остаётся константным по размеру, а между `win` и `core` нет циклов компиляции дальше общей границы трейта.
 
 **Источники раздела**
-- [hook.rs:1-15](file://crates/win/src/hook.rs#L1-L15)
-- [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
+- [hook.rs:6-19](file://crates/win/src/hook.rs#L6-L19)
+- [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 
 ## Соображения производительности
 
@@ -403,22 +403,22 @@ graph LR
 
 ### Хук молча не устанавливается при ограниченных правах
 
-`SetWindowsHookExW` падает, когда процессу не хватает уровня целостности или межпроцессную инъекцию блокирует запрос UAC. Тогда ошибка всплывает как `BackendError::Listen(error_string)`. Так как `listen()` пишет `HANDLER = Some(...)` *до* вызова `pump_messages()`, сбойный путь без unwind оставляет `HANDLER` в состоянии `Some` — но тело `list en()` всё равно выполняет пост-возвратный сброс `HANDLER = None`, поэтому ветка очистки стоит вне блока `if let Ok(mut guard)`, покрывающего лишь случай успешной разблокировки при финальном сбросе.
+`SetWindowsHookExW` падает, когда процессу не хватает уровня целостности или межпроцессную инъекцию блокирует запрос UAC. Тогда ошибка всплывает как `BackendError::Listen(error_string)`. Так как `listen()` пишет `HANDLER = Some(...)` *до* вызова `pump_messages()`, сорванная установка хука тоже доходит до пост-возвратной очистки: сброс `HANDLER = None` стоит после вызова и выполняется и на пути `Ok`, и на пути `Err`. Пропускает его лишь отравленный мьютекс, поэтому сброс и написан как `if let Ok(mut guard)`.
 
-Что наблюдается на практике: нажатий нет совсем, а `listen()` возвращает `Err(BackendError::Listen(_))`. Проверьте журнал — `BackendError::Listen` пишется вместе с человекочитаемым текстом ошибки Win32, который обычно указывает на нехватку повышений прав или ограничения песочницы.
+Что наблюдается на практике: нажатий нет совсем, а `listen()` возвращает `Err(BackendError::Listen(_))`. Вызвавший код пишет ошибку в журнал через `Journal::line`, поэтому в строке журнала оказывается текст `BackendError::Listen` и человекочитаемая ошибка Win32 — обычно она указывает на нехватку повышений прав или ограничения песочницы.
 
 **Источники раздела**
-- [hook.rs:38-88](file://crates/win/src/hook.rs#L38-L88)
-- [input.rs:30-45](file://crates/core/src/input.rs#L30-L45)
-- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
+- [hook.rs:57-131](file://crates/win/src/hook.rs#L57-L131)
+- [input.rs:29-41](file://crates/core/src/input.rs#L29-L41)
+- [journal.rs:109-124](file://crates/core/src/journal.rs#L109-L124)
 
 ### Что означают ошибки `BackendError::Listen` в журнале
 
 `BackendError::Listen(String)` — единственный канал, которым сбои Win32 покидают `unsafe`-границу `pump_messages`. Строка приходит из `e.to_string()` по исходному значению ошибки `windows-rs`. Обычно в ней названо упавшее Win32 API (например, `SetWindowsHookExW`). Потребителям стоит показывать её дословно в логах или статус-интерфейсе: для проблем с установкой хука это единственная доступная диагностика.
 
 **Источники раздела**
-- [hook.rs:59-70](file://crates/win/src/hook.rs#L59-L70)
-- [input.rs:30-45](file://crates/core/src/input.rs#L30-L45)
+- [hook.rs:116-128](file://crates/win/src/hook.rs#L116-L128)
+- [input.rs (BackendError):29-41](file://crates/core/src/input.rs#L29-L41)
 
 ### Цикл сообщений виснет, когда `WM_QUIT` не доходит до потока хука
 
@@ -447,19 +447,19 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hook.rs:54-88](file://crates/win/src/hook.rs#L54-L88)
-- [lib.rs:36-46](file://crates/win/src/lib.rs#L36-L46)
+- [hook.rs:68-76](file://crates/win/src/hook.rs#L68-L76)
+- [lib.rs (stop_listen):47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ### Скрытые нажатия в путях синтетического ввода
 
-Когда правило отвечает `Control::Consume`, хук возвращает `LRESULT(1)` без вызова `CallNextHookEx`. Событие исчезает из системного конвейера сообщений. Синтетический ввод (`SendInput` в `inject.rs`) идёт мимо хука — прямые посты в очередь целевого окна. Поэтому скрытое хуком нажатие не дойдёт до приложений, а синтетический путь свои нажатия всё равно доставит. В `inject.rs` явно отмечено, что скрытые нажатия невидимы опросам вида `GetAsyncKeyState`, — это правильное поведение: освобождать нужно ровно те клавиши, что физически попали в систему, а не спрятанные.
+Когда правило отвечает `Control::Consume`, хук возвращает `LRESULT(1)` без вызова `CallNextHookEx`. Событие исчезает из системного конвейера сообщений. Синтетический ввод (`SendInput` в `inject.rs`) подсовывается системе под хуком и всё равно доходит до `hook_proc` — помеченный через `LLKHF_INJECTED`; а спрятанное хуком нажатие не появляется в асинхронном состоянии клавиш. Поэтому скрытое хуком нажатие не дойдёт до приложений, а синтетический путь свои нажатия всё равно доставит. В `inject.rs` явно отмечено, что скрытые нажатия невидимы опросам вида `GetAsyncKeyState`, — это правильное поведение: освобождать нужно ровно те клавиши, что физически попали в систему, а не спрятанные.
 
 Это разделение — и причина, по которой `Engine::on_key` игнорирует внедрённые события при выставленном `ignore_injected`: иначе синтетическая Ctrl+C была бы принята за пользовательскую последовательность сочетания.
 
 **Источники раздела**
-- [hook.rs:103-121](file://crates/win/src/hook.rs#L103-L121)
-- [inject.rs:1-80](file://crates/win/src/inject.rs#L1-L80)
-- [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
+- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [inject.rs:72-87](file://crates/win/src/inject.rs#L72-L87)
+- [engine.rs:268-274](file://crates/core/src/engine.rs#L268-L274)
 
 ## Заключение
 

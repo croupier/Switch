@@ -28,7 +28,7 @@
 12. [Conclusion](#conclusion)
 
 ## Introduction
-QEX Switch is a Windows hotkey engine that listens for keyboard combinations, optionally consumes them so they never reach applications, and then runs an external action (typically a helper program). It ships as a Rust workspace with four crates: `core` (config, rules, journal), `win` (Windows input hooks, clipboard, IPC, tray), `app` (CLI + listener + recorder), and `stub` (a tiny example target action). This document gets you from a bare machine to a working hotkey using the supplied `switch.bat` menu.
+QEX Switch is a Windows hotkey engine that listens for keyboard combinations, optionally consumes them so they never reach applications, and then runs an external action (typically a helper program). It ships as a Rust workspace with five crates: `core` (config, rules, journal, the recorder logic, the clipboard contract), `win` (Windows input hooks, injection, clipboard implementation, IPC, instance guard, console), `app` (CLI + listener + tray, binary `switch`), `stub` (a tiny example target action), and `ui` (the Tauri settings window, binary `switch-ui`). This document gets you from a bare machine to a working hotkey using the supplied `switch.bat` menu.
 
 [No sources needed since this section summarizes without analyzing specific files]
 
@@ -41,7 +41,7 @@ QEX Switch is a Windows hotkey engine that listens for keyboard combinations, op
 Edition 2024 matters because it affects which language features the crate set can compile against; older compilers will refuse the workspace root.
 
 **Section sources**
-- [Cargo.toml:1-10](file://Cargo.toml#L1-L10)
+- [Cargo.toml:18-20](file://Cargo.toml#L18-L20)
 
 ## Project Structure
 The repository is a Cargo workspace whose members are declared centrally. The `app` crate compiles into the executable named `switch`; the `win` crate provides the Windows-specific hooks and clipboard layer; `core` holds configuration and the matching engine; `stub` is the default action target.
@@ -71,7 +71,7 @@ graph TB
 ```
 
 **Diagram sources **
-- [Cargo.toml:1-10](file://Cargo.toml#L1-L10)
+- [Cargo.toml:1-20](file://Cargo.toml#L1-L20)
 - [crates/app/Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
 - [crates/core/Cargo.toml:1-10](file://crates/core/Cargo.toml#L1-L10)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
@@ -86,7 +86,7 @@ Key facts derived from the manifest files:
 - [crates/app/Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
 - [crates/core/Cargo.toml:1-10](file://crates/core/Cargo.toml#L1-L10)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
-- [Cargo.toml:1-42](file://Cargo.toml#L1-L42)
+- [Cargo.toml:18-78](file://Cargo.toml#L18-L78)
 
 ## Installation and First Run
 Follow these exact steps. They mirror the logic described inside the batch wrapper and the application's own CLI parsing.
@@ -111,7 +111,7 @@ What happens at launch, in order:
 - It locates Notepad++ under `ProgramFiles(x86)`, then `ProgramFiles`, and finally falls back to the shell command `notepad.exe`.
 - Finally it shows the menu and waits for your choice.
 
-Because the executable is compiled as a GUI subsystem process (`windows_subsystem = "windows"`), interactive menu items are started with `start "" /wait`, and the wrapper attaches a console so the recorder's prompts are visible.
+Because the executable is compiled as a GUI subsystem process (`windows_subsystem = "windows"`), interactive menu items are started with `start "" /wait`, and the child process attaches a console itself on startup (`switch_win::console::prepare_stdio()`), so the recorder's prompts are visible.
 
 ```mermaid
 flowchart TD
@@ -133,17 +133,17 @@ flowchart TD
 
 **Diagram sources **
 - [switch.bat:1-118](file://switch.bat#L1-L118)
-- [crates/app/src/main.rs:130-160](file://crates/app/src/main.rs#L130-L160)
+- [crates/app/src/main.rs:145-167](file://crates/app/src/main.rs#L145-L167)
 
 **Section sources**
-- [switch.bat:1-40](file://switch.bat#L1-L40)
-- [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
+- [switch.bat:9-77](file://switch.bat#L9-L77)
+- [crates/app/src/main.rs:128-135](file://crates/app/src/main.rs#L128-L135)
 
 ## The Seven Menu Options Walkthrough
 Each option below corresponds to a branch inside `switch.bat`. Option 7 differs only by prefixing `--consume` to the listener invocation.
 
 ### Option 1 — Listen to keys
-Kills any already-running `switch.exe` instances, starts the listener, and reports when it stops. The listener installs low-level hooks and runs the engine. Use this when you want to verify that key events actually reach other applications — in this mode the window is hidden but no keys are consumed.
+Kills any already-running `switch.exe` instances, starts the listener, and reports when it stops. The listener installs low-level hooks and runs the engine with the settings from the file. Use this when you want to verify that key events actually reach other applications: the process has no window of its own, and a single combination fires on the release of the whole chord, so by that moment its presses have already reached the applications.
 
 ### Option 2 — Record hotkey
 Launches `--set-hotkey` in a waitable child process. During recording you press your combination; `Backspace` rolls back the last key, `Esc` cancels, and releasing the last key commits it. On success the new `hotkey` value is written into the config file alongside the executable.
@@ -161,7 +161,7 @@ Resolves the previously queried config path and opens it with Notepad++. Falls b
 Resolves the previously queried log path and opens it with the same editor chain as option 5.
 
 ### Option 7 — Listen with hidden firing (--consume)
-Equivalent to option 1 but passes `--consume`, which forces every rule's `consume` flag to `true` for this session without editing the file. In consume mode the pressed keys are swallowed and never reach applications above the listener. When finished, the previous listener is killed first so two listeners do not both claim the keys.
+Equivalent to option 1 but passes `--consume`, which sets `consume = true` on every rule in memory for this session without editing the file. What changes today is the double rule and the Caps tap: their hidden press is swallowed and never reaches applications above the listener. A single combination still decides on the release of the whole chord, so there is nothing left to hide, and the listener logs it as `consume=нет (решение на отпускании)`. Before starting, the wrapper kills any previous listener so two listeners do not both claim the keys.
 
 ```mermaid
 flowchart TD
@@ -178,10 +178,10 @@ flowchart TD
 ```
 
 **Diagram sources **
-- [switch.bat:41-118](file://switch.bat#L41-L118)
+- [switch.bat:70-118](file://switch.bat#L70-L118)
 
 **Section sources**
-- [switch.bat:41-118](file://switch.bat#L41-L118)
+- [switch.bat:45-118](file://switch.bat#L45-L118)
 
 ## Config File Locations
 The configuration file is always resolved relative to the running executable, never relative to the current working directory. The search order is:
@@ -206,8 +206,9 @@ The log filename comes from `config.log_file` (defaults to `switch.log`). The ba
 | Action args | `action.args` | `["--log","stub.log"]` | Arguments forwarded to the action |
 
 **Section sources**
-- [crates/core/src/config.rs:1-140](file://crates/core/src/config.rs#L1-L140)
-- [crates/app/src/main.rs:130-170](file://crates/app/src/main.rs#L130-L170)
+- [crates/core/src/config.rs:39-124](file://crates/core/src/config.rs#L39-L124)
+- [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
+- [crates/app/src/main.rs:156-167](file://crates/app/src/main.rs#L156-L167)
 
 ## How the Batch Wrapper Queries Paths Programmatically
 Rather than concatenating paths from `%~dp0`, the wrapper executes the built binary and reads its standard output. This guarantees the wrapper and the app agree on what counts as "the config".
@@ -219,7 +220,7 @@ The relevant flow is:
 3. A second `for /f` loop runs `--print-log`. If it fails, `%LOG%` falls back to `%ROOT%switch.log`.
 4. These variables are displayed at the top of the menu and fed to options 5 and 6.
 
-On the application side, `parse_args` recognizes the flags `--print-config` and `--print-log` (stored as `Opts.print_config` and `Opts.print_log`). When set, `main` short-circuits before loading or opening anything: it prints `config::locate(opts.config)` or `config::log_path(opts.config)` and returns `ExitCode::SUCCESS`. This means the wrapper performs zero disk parsing of its own.
+On the application side, `parse_args` recognizes the flags `--print-config` and `--print-log` (stored as the `print_config` and `print_log` fields of `Options`, set by the `printconfig`/`printlog` arms of `parse_args`). When set, `main` short-circuits before loading or opening anything: it prints `config::locate(opts.config.as_deref())` or `config::log_path(opts.config.as_deref())` and returns `ExitCode::SUCCESS`. This means the wrapper performs zero disk parsing of its own.
 
 ```mermaid
 sequenceDiagram
@@ -241,14 +242,14 @@ sequenceDiagram
 ```
 
 **Diagram sources **
-- [switch.bat:26-42](file://switch.bat#L26-L42)
-- [crates/app/src/main.rs:130-170](file://crates/app/src/main.rs#L130-L170)
-- [crates/core/src/config.rs:100-160](file://crates/core/src/config.rs#L100-L160)
+- [switch.bat:27-39](file://switch.bat#L27-L39)
+- [crates/app/src/main.rs:145-167](file://crates/app/src/main.rs#L145-L167)
+- [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
 
 **Section sources**
-- [switch.bat:26-42](file://switch.bat#L26-L42)
-- [crates/app/src/main.rs:130-170](file://crates/app/src/main.rs#L130-L170)
-- [crates/core/src/config.rs:100-160](file://crates/core/src/config.rs#L100-L160)
+- [switch.bat:27-39](file://switch.bat#L27-L39)
+- [crates/app/src/main.rs:1681-1692](file://crates/app/src/main.rs#L1681-L1692)
+- [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
 
 ## Minimal config.json Reference
 You do not need to edit a file manually on first use — options 2 and 3 create entries for you. But if you prefer to hand-edit or auto-generate a minimal configuration, the following fields are the smallest useful subset.
@@ -278,8 +279,8 @@ For the quick scenario you can point `action.program` at the shipped `stub.exe`;
 | `log_file` | string | no | Default `switch.log` |
 
 **Section sources**
-- [crates/core/src/config.rs:1-140](file://crates/core/src/config.rs#L1-L140)
-- [crates/stub/src/main.rs:1-40](file://crates/stub/src/main.rs#L1-L40)
+- [crates/core/src/config.rs:28-124](file://crates/core/src/config.rs#L28-L124)
+- [crates/stub/src/main.rs:11-57](file://crates/stub/src/main.rs#L11-L57)
 
 ## End-to-End Scenario: Record, Trigger, Verify, Double-Tap
 This sequence uses only the `switch.bat` menu. Do not edit `config.json` manually.
@@ -293,9 +294,10 @@ This sequence uses only the `switch.bat` menu. Do not edit `config.json` manuall
 A helpful diagnostic trick: after changing `consume_hotkey` between `true` and `false`, restart the listener (options 1 or 7) so the engine reloads the rule state. The app supports a `Reload` signal over IPC, which shuts down the current listener and re-launches it with the updated config.
 
 **Section sources**
-- [crates/core/src/record.rs:1-120](file://crates/core/src/record.rs#L1-L120)
-- [crates/core/src/config.rs:60-100](file://crates/core/src/config.rs#L60-L100)
-- [crates/app/src/main.rs:400-470](file://crates/app/src/main.rs#L400-L470)
+- [crates/core/src/record.rs:1-24](file://crates/core/src/record.rs#L1-L24)
+- [crates/core/src/config.rs:96-124](file://crates/core/src/config.rs#L96-L124)
+- [crates/app/src/main.rs:1310-1412](file://crates/app/src/main.rs#L1310-L1412)
+- [crates/app/src/main.rs:753-759](file://crates/app/src/main.rs#L753-L759)
 
 ## Troubleshooting Guide
 
@@ -333,12 +335,12 @@ A helpful diagnostic trick: after changing `consume_hotkey` between `true` and `
 **Fix**: Ask the program directly — option 6 prints the resolved log path using `--print-log`, exactly as the menu uses it internally.
 
 **Section sources**
-- [switch.bat:12-42](file://switch.bat#L12-L42)
-- [crates/app/src/main.rs:350-420](file://crates/app/src/main.rs#L350-L420)
-- [crates/core/src/config.rs:160-200](file://crates/core/src/config.rs#L160-L200)
+- [switch.bat:9-39](file://switch.bat#L9-L39)
+- [crates/app/src/main.rs:347-400](file://crates/app/src/main.rs#L347-L400)
+- [crates/core/src/config.rs:200-217](file://crates/core/src/config.rs#L200-L217)
 
 ## Architecture Overview
-The runtime splits naturally into four cooperating parts: the Windows backend (hooks, IPC, tray, window helpers), the core engine (rules, hotkey spec, journal), the application entrypoint (argument parsing, modes, single-instance guard), and the stub target.
+The runtime splits naturally into four cooperating parts: the Windows backend (hooks, injection, IPC, instance guard, console, window helpers), the core engine (rules, hotkey spec, recorder, clipboard pipeline, journal), the application entrypoint (argument parsing, modes, single-instance guard, tray), and the stub target.
 
 ```mermaid
 graph TB
@@ -386,21 +388,21 @@ graph TB
 ```
 
 **Diagram sources **
-- [crates/app/src/main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
-- [crates/core/src/record.rs:1-30](file://crates/core/src/record.rs#L1-L30)
-- [crates/core/src/config.rs:1-30](file://crates/core/src/config.rs#L1-L30)
-- [crates/stub/src/main.rs:1-20](file://crates/stub/src/main.rs#L1-L20)
+- [crates/app/src/main.rs:8-40](file://crates/app/src/main.rs#L8-L40)
+- [crates/core/src/record.rs:1-24](file://crates/core/src/record.rs#L1-L24)
+- [crates/core/src/config.rs:171-227](file://crates/core/src/config.rs#L171-L227)
+- [crates/stub/src/main.rs:1-37](file://crates/stub/src/main.rs#L1-L37)
 
 A few important design details worth noting up front:
 - The binary is marked as a GUI subsystem process, so no console appears when double-clicked. Standard streams are prepared at startup so `println!` works from both a console parent (`switch.bat`) and detached launch (`NUL`).
-- `run()` enforces a single listener via an instance mutex named `LISTENER`. Rules are loaded eagerly, and `--consume` mutates the in-memory rules without touching the file.
-- `--selftest` is special-cased: it injects keystrokes and ignores injected input, so it validates the hook-to-engine path end to end.
+- `run()` keeps a single listener through the named mutex `switch_win::instance::LISTENER` (`Local\QEX.Switch.listener`); if the name is already taken, the new instance displaces the running one instead of exiting. Rules are loaded eagerly, and `--consume` mutates the in-memory rules without touching the file.
+- `--selftest` is special-cased: it injects the combination and turns `ignore_injected` off for the run, so its own synthetic events stay visible and the hook-to-engine path is validated end to end.
 - On Windows, a global `RESTART` flag combined with `restart_self` allows a clean reload: the old process shuts down IPC and tray, then spawns a copy of itself with the same arguments, releasing the mutex in between.
 
 **Section sources**
-- [crates/app/src/main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
-- [crates/app/src/main.rs:300-400](file://crates/app/src/main.rs#L300-L400)
-- [crates/core/src/record.rs:1-60](file://crates/core/src/record.rs#L1-L60)
+- [crates/app/src/main.rs:1-14](file://crates/app/src/main.rs#L1-L14)
+- [crates/app/src/main.rs:42-48](file://crates/app/src/main.rs#L42-L48)
+- [crates/core/src/record.rs:622-636](file://crates/core/src/record.rs#L622-L636)
 
 ## Conclusion
 You now have everything needed to install, build, and operate QEX Switch: a Rust 2024 toolchain, `cargo build --release` (plus `-p switch-ui` for the settings window), and `switch.bat`. The batch wrapper discovers the binary in `app\`, then `target\release`, then `target\debug`; it asks the program for config and log paths via `--print-config` and `--print-log`; and it wires all seven modes — listen, record hotkey, record double-hotkey, self-test, open config, open log, and consume-listen. With a minimal `config.json` pointing `action.program` at `stub.exe`, you can record a hotkey, trigger it over selected text, verify the action ran, and then exercise the double-tap flow. When things go sideways, consult the troubleshooting table above focusing on privilege, permissions, and stale listeners.

@@ -66,17 +66,17 @@ graph TB
 **Источники диаграммы**
 - [crates/app/build.rs:1-9](file://crates/app/build.rs#L1-L9)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
-- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
-- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
+- [assets/version-info-build.rs:1-75](file://assets/version-info-build.rs#L1-L75)
+- [assets/version-info.rc.in:1-46](file://assets/version-info.rc.in#L1-L46)
 
 **Источники раздела**
-- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
-- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
+- [assets/version-info-build.rs:1-75](file://assets/version-info-build.rs#L1-L75)
+- [assets/version-info.rc.in:1-46](file://assets/version-info.rc.in#L1-L46)
 - [crates/app/build.rs:1-9](file://crates/app/build.rs#L1-L9)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
 - [crates/app/Cargo.toml:1-25](file://crates/app/Cargo.toml#L1-L25)
 - [crates/stub/Cargo.toml:1-18](file://crates/stub/Cargo.toml#L1-L18)
-- [Cargo.toml:20-40](file://Cargo.toml#L20-L40)
+- [Cargo.toml:18-33](file://Cargo.toml#L18-L33)
 
 ## Основные компоненты
 
@@ -113,10 +113,10 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [assets/version-info-build.rs:22-51](file://assets/version-info-build.rs#L22-L51)
+- [assets/version-info-build.rs:16-52](file://assets/version-info-build.rs#L16-L52)
 
 **Источники раздела**
-- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
+- [assets/version-info-build.rs:1-75](file://assets/version-info-build.rs#L1-L75)
 
 ### Шаблон версии: `assets/version-info.rc.in`
 Шаблон — это определение ресурса Windows, в котором токены стандартных версионных строк заменяются значениями из генератора. Важные моменты дизайна:
@@ -143,10 +143,10 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
+- [assets/version-info.rc.in:1-46](file://assets/version-info.rc.in#L1-L46)
 
 **Источники раздела**
-- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
+- [assets/version-info.rc.in:1-46](file://assets/version-info.rc.in#L1-L46)
 
 ### Build-скрипты бинарников: `crates/app/build.rs` и `crates/stub/build.rs`
 Оба скрипта следуют одному минимальному образцу:
@@ -189,7 +189,7 @@ sequenceDiagram
 **Источники диаграммы**
 - [crates/app/build.rs:1-9](file://crates/app/build.rs#L1-L9)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
-- [assets/version-info-build.rs:45-51](file://assets/version-info-build.rs#L45-L51)
+- [assets/version-info-build.rs:49-51](file://assets/version-info-build.rs#L49-L51)
 
 **Источники раздела**
 - [crates/app/build.rs:1-9](file://crates/app/build.rs#L1-L9)
@@ -233,11 +233,11 @@ graph LR
 ```
 
 **Источники диаграммы**
-- [Cargo.toml:10-16](file://Cargo.toml#L10-L16)
+- [Cargo.toml:18-20](file://Cargo.toml#L18-L20)
 - [crates/app/build.rs:1-9](file://crates/app/build.rs#L1-L9)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
-- [assets/version-info-build.rs:22-51](file://assets/version-info-build.rs#L22-L51)
-- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
+- [assets/version-info-build.rs:16-52](file://assets/version-info-build.rs#L16-L52)
+- [assets/version-info.rc.in:1-46](file://assets/version-info.rc.in#L1-L46)
 
 ## Подробный анализ компонентов
 
@@ -258,10 +258,10 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [assets/version-info-build.rs:32-39](file://assets/version-info-build.rs#L32-L39)
+- [assets/version-info-build.rs:27-34](file://assets/version-info-build.rs#L27-L34)
 
 **Источники раздела**
-- [assets/version-info-build.rs:30-40](file://assets/version-info-build.rs#L30-L40)
+- [assets/version-info-build.rs:36-45](file://assets/version-info-build.rs#L36-L45)
 
 ### Подача данных Проводнику и установщику
 Шаблон помещает и `FileVersion`, и `ProductVersion` в блок `StringFileInfo`. Это значит:
@@ -273,7 +273,7 @@ flowchart TD
 Ресурс также задаёт `OriginalFilename` из подставленного имени плюс `.exe`, что может влиять на ассоциации файлов и поведение установщика.
 
 **Источники раздела**
-- [assets/version-info.rc.in:13-31](file://assets/version-info.rc.in#L13-L31)
+- [assets/version-info.rc.in:11-36](file://assets/version-info.rc.in#L11-L36)
 
 ### Профиль с LTO и одной кодоген-юнитом
 Глобальный release-профиль применяет две стратегии компилятора, которые напрямую влияют на итоговые бинарники, выпускаемые рядом с заштемпелеванными ресурсами версии:
@@ -300,10 +300,10 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [Cargo.toml:20-36](file://Cargo.toml#L20-L36)
+- [Cargo.toml:31-33](file://Cargo.toml#L31-L33)
 
 **Источники раздела**
-- [Cargo.toml:20-36](file://Cargo.toml#L20-L36)
+- [Cargo.toml:31-33](file://Cargo.toml#L31-L33)
 
 ### Поверхность обработки ошибок
 Генератор для состояний «среда сборки некорректна» использует паники, а не возвращаемые ошибки. Это намеренно: провалившаяся сборка ресурса должна помешать появлению частично сконфигурированного бинарника.
@@ -317,7 +317,7 @@ flowchart TD
 | `embed-resource::compile` падает | Panic с именем бинарника и ошибкой | `rc.exe` отсутствует, битый `.rc` или проблема пути SDK |
 
 **Источники раздела**
-- [assets/version-info-build.rs:22-51](file://assets/version-info-build.rs#L22-L51)
+- [assets/version-info-build.rs:16-52](file://assets/version-info-build.rs#L16-L52)
 
 ## Анализ зависимостей
 Цепочка штемпелевания ресурсов опирается на четыре разных слоя: переменные окружения Cargo, манифесты workspace, общий модуль-генератор и Windows-инструментарий ресурсов.
@@ -365,10 +365,10 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [Cargo.toml:1-40](file://Cargo.toml#L1-L40)
+- [Cargo.toml:1-33](file://Cargo.toml#L1-L33)
 - [crates/app/Cargo.toml:1-25](file://crates/app/Cargo.toml#L1-L25)
 - [crates/stub/Cargo.toml:1-18](file://crates/stub/Cargo.toml#L1-L18)
-- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
+- [assets/version-info-build.rs:1-75](file://assets/version-info-build.rs#L1-L75)
 
 ### Наблюдения о связности
 - **Высокая связность (cohesion)**: вся подстановка метаданных живёт в одном модуле-генераторе; ни один build-скрипт не дублирует нормализацию версии.
@@ -379,7 +379,7 @@ graph TB
 **Источники раздела**
 - [crates/app/build.rs:1-9](file://crates/app/build.rs#L1-L9)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
-- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
+- [assets/version-info-build.rs:1-75](file://assets/version-info-build.rs#L1-L75)
 
 ## Вопросы производительности
 В этой подсистеме два независимых решения по производительности.
@@ -410,7 +410,7 @@ graph TB
 - Проверьте наличие `crates/ui/icons/icon.ico`; нечитаемость вызывает ранний panic вместо частичного ресурса.
 
 **Источники раздела**
-- [assets/version-info-build.rs:22-31](file://assets/version-info-build.rs#L22-L31)
+- [assets/version-info-build.rs:17-23](file://assets/version-info-build.rs#L17-L23)
 - [crates/app/build.rs:1-9](file://crates/app/build.rs#L1-L9)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
 
@@ -423,7 +423,7 @@ graph TB
 - Некорректный литерал в шаблоне ресурса, из-за чего `rc.exe` отвергает вход.
 
 **Источники раздела**
-- [assets/version-info-build.rs:45-51](file://assets/version-info-build.rs#L45-L51)
+- [assets/version-info-build.rs:49-51](file://assets/version-info-build.rs#L49-L51)
 
 ### Установленная версия отличается от версии в репозитории
 `FileVersion` и `ProductVersion` обе происходят из одного точечного преобразования `CARGO_PKG_VERSION` без пре-релизного суффикса. Если после установки MSI версии разошлись, проверьте:
@@ -434,15 +434,15 @@ graph TB
 - Не выбрала ли команда сборки другой крейт, чей манифест переопределяет версию workspace.
 
 **Источники раздела**
-- [assets/version-info-build.rs:32-39](file://assets/version-info-build.rs#L32-L39)
-- [assets/version-info.rc.in:13-31](file://assets/version-info.rc.in#L13-L31)
-- [Cargo.toml:10-16](file://Cargo.toml#L10-L16)
+- [assets/version-info-build.rs:27-34](file://assets/version-info-build.rs#L27-L34)
+- [assets/version-info.rc.in:11-36](file://assets/version-info.rc.in#L11-L36)
+- [Cargo.toml:18-20](file://Cargo.toml#L18-L20)
 
 ### Долгая релизная сборка
 `lto = "fat"` вместе с `codegen-units = 1` намеренно медленнее параллельной кодогенерации. Ожидайте более долгих релизных сборок `switch.exe` и `stub.exe` по сравнению с инкрементальными разработческими.
 
 **Источники раздела**
-- [Cargo.toml:20-36](file://Cargo.toml#L20-L36)
+- [Cargo.toml:31-33](file://Cargo.toml#L31-L33)
 
 ## Заключение
 Проект централизует Windows-метаданные продукта в одном генераторе и одном шаблоне и подаёт их в `switch.exe` и `stub.exe` через идентичные build-скрипты. Поскольку `FileVersion` и `ProductVersion` берутся из одной нормализованной версии пакета, Проводник и Windows Installer видят согласованные редактируемые строки, а авторитетным источником остаётся одно поле Cargo workspace.

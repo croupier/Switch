@@ -41,17 +41,19 @@ The public surface exported from `lib.rs` consists of:
 | `InputBackend`, `EventHandler`, `KeyEvent`, `Control`, `BackendError` | `input` | Platform input abstraction contract |
 | `Action` (via re-exported `config::Action`) | `action` / `config` | Executable target and environment metadata for rule fires |
 | `Journal` | `journal` | Append-only timestamped log mirror |
-| `Recode` tables and functions (`rows`, `recode`, `skipped`) | `recode` | Physical-key → character swap table |
+| `Recode` tables and functions (`rows`, `recode`, `recode_smart`, `skipped`) | `recode` | Physical-key → character swap table |
+| `Clipboard`, `Hotkeys`, `BufferKind`, `Peek`, `Backup`, `recode_selection` | `clipboard` | Selection-recode pipeline over the OS clipboard contract |
+| `Capture`, `Recorded`, `Note`, `record()`, `hint` | `record` | Console capture of a pressed combo for hotkey editing |
 
 The engine is tested end-to-end against synthetic `KeyEvent` streams — no hardware, no OS calls. This makes it directly testable and portable.
 
 **Section sources**
-- [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
+- [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 - [Cargo.toml:1-10](file://crates/core/Cargo.toml#L1-L10)
 
 ## Project Structure
 
-The crate is flat at the source level — one module per responsibility, all public except the internal `clipboard` module referenced from `lib.rs`.
+The crate is flat at the source level — one module per responsibility, and every one of the nine modules declared in `lib.rs` is public; `clipboard` and `record` are simply not re-exported at the crate root.
 
 ```mermaid
 graph TB
@@ -64,7 +66,8 @@ graph TB
         action["action.rs<br/>resolve(), describe(), run()"]
         journal["journal.rs<br/>Journal, stamp()"]
         input["input.rs<br/>InputBackend, KeyEvent, Control"]
-        clipboard["clipboard.rs<br/>recognition helpers (internal)"]
+        clipboard["clipboard.rs<br/>selection recode pipeline"]
+        record["record.rs<br/>hotkey capture"]
     end
 
     lib --> hotkey
@@ -74,6 +77,7 @@ graph TB
     lib --> journal
     lib --> input
     lib --> clipboard
+    lib --> record
     engine --> hotkey
     engine --> input
     config --> hotkey
@@ -83,16 +87,16 @@ graph TB
 ```
 
 **Diagram sources**
-- [lib.rs:10-21](file://crates/core/src/lib.rs#L10-L21)
+- [lib.rs:10-23](file://crates/core/src/lib.rs#L10-L23)
 - [engine.rs:1-5](file://crates/core/src/engine.rs#L1-L5)
-- [config.rs:1-9](file://crates/core/src/config.rs#L1-L9)
+- [config.rs:1-10](file://crates/core/src/config.rs#L1-L10)
 - [action.rs:1-8](file://crates/core/src/action.rs#L1-L8)
 
 Configuration resolution flows through `locate` / `load`, which feed `Config::rules()` and produce the `Vec<Rule>` given to `Engine::new`. The host layer supplies `KeyEvent`s via an `EventHandler` closure installed on an `InputBackend`; each event returns an `Outcome` that decides whether to consume the keys.
 
 **Section sources**
-- [lib.rs:10-21](file://crates/core/src/lib.rs#L10-L21)
-- [config.rs:120-230](file://crates/core/src/config.rs#L120-L230)
+- [lib.rs:10-23](file://crates/core/src/lib.rs#L10-L23)
+- [config.rs:155-276](file://crates/core/src/config.rs#L155-L276)
 
 ## Core Components
 
@@ -118,23 +122,23 @@ Configuration resolution flows through `locate` / `load`, which feed `Config::ru
 `rules()` converts the spec strings into `Vec<Rule>`; `action_for(kind)` picks `action` or `double_action` depending on `RuleKind`.
 
 **Section sources**
-- [config.rs:20-90](file://crates/core/src/config.rs#L20-L90)
-- [config.rs:230-330](file://crates/core/src/config.rs#L230-L330)
-- [config.rs:330-470](file://crates/core/src/config.rs#L330-L470)
+- [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
+- [config.rs:155-276](file://crates/core/src/config.rs#L155-L276)
+- [config.rs:334-499](file://crates/core/src/config.rs#L334-L499)
 
 ### `Rule`, `RuleKind`, `Fire`, `Outcome`
 
 `RuleKind` distinguishes a plain hotkey from a double hotkey and from the synthetic `CapsLayout` rule `Config::rules()` appends when the Caps checkbox is on, with `as_str()` returning the JSON-style tag used for config mutation. `Rule` bundles its kind, a compiled `Spec`, a `press_count` (1 or 2), the double-window, and whether to consume. `Fire` is the immutable record handed to the caller and serialized into environment variables: `kind`, `spec`, `keys` (the physical keys that closed the combination — for a single rule all of them are already released when it fires), and `at_ms`. `Outcome` is the per-event result: a list of `Fire` objects, a `consume` flag, and the `caps` verdict of a Caps Lock release.
 
 **Section sources**
-- [engine.rs:1-103](file://crates/core/src/engine.rs#L1-L103)
+- [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)
 
-### `InputBackend`, `KeyEvent`, `Control`, `EventHandler`, `BackendError`
+### `KeyEvent`, `Control`, `EventHandler`, `BackendError`, `InputBackend`
 
 `input.rs` declares the platform contract. `KeyEvent` describes raw key state with `key`, `down`, `injected`, and a monotonic `at_ms`. `Control` is a three-valued response: `Pass` (let it through), `Consume` (swallow it), `Stop` (tear down the listener thread). `EventHandler` is an `Arc<Mutex<dyn FnMut(KeyEvent) -> Control + Send>>` callback, giving the platform layer ownership of the call stack while allowing multiple subscribers. `BackendError` enumerates listen / unknown-key / inject / clipboard / unsupported failures. A process-wide `now_ms()` helper reads a `OnceLock`'d base `Instant` so timestamps are relative to process start.
 
 **Section sources**
-- [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
+- [input.rs:10-59](file://crates/core/src/input.rs#L10-L59)
 
 ## Architecture Overview
 
@@ -167,14 +171,14 @@ sequenceDiagram
 
 **Diagram sources**
 - [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
-- [action.rs:55-99](file://crates/core/src/action.rs#L55-L99)
-- [input.rs:25-59](file://crates/core/src/input.rs#L25-L59)
+- [action.rs:28-99](file://crates/core/src/action.rs#L28-L99)
+- [input.rs:21-52](file://crates/core/src/input.rs#L21-L52)
 
 ## Detailed Component Analysis
 
 ### `hotkey` — Keys, Specs, and Parsing
 
-`hotkey.rs` defines the platform-independent key vocabulary. `KeyId` covers five families: `Ctrl`, `Shift`, `Alt`, `Win` modifiers; `Char(char)` for single alphabetic/digit keys; `Digit(u8)` for the number row; `Function(u8)` for F1–F24; `Numpad(u8)` for Num0–Num9; and `Named(NamedKey)` for special keys like `Space`, `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, arrow keys, minus/equals, brackets, backslash, semicolon, quote, comma, period, slash, grave, `CapsLock`, `PrintScreen`, `Menu`, and `NumpadEnter`.
+`hotkey.rs` defines the platform-independent key vocabulary. `KeyId` covers six families: `Ctrl`, `Shift`, `Alt`, `Win` modifiers; `Char(char)` for single alphabetic/digit keys; `Digit(u8)` for the number row; `Function(u8)` for F1–F24; `Numpad(u8)` for Num0–Num9; and `Named(NamedKey)` for special keys like `Space`, `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, arrow keys, minus/equals, brackets, backslash, semicolon, quote, comma, period, slash, grave, `CapsLock`, `PrintScreen`, `Menu`, and `NumpadEnter`.
 
 `Side` disambiguates left vs right modifier variants with `Left`, `Right`, and `Any`. `PhysicalKey` pairs a `KeyId` with a `Side` and exposes `display()` producing canonical forms such as `LCtrl` and `RShift`. `Token` is the parsed half of a spec token; `matches(key)` applies the side filter.
 
@@ -198,13 +202,13 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hotkey.rs:280-370](file://crates/core/src/hotkey.rs#L280-L370)
-- [hotkey.rs:420-470](file://crates/core/src/hotkey.rs#L420-L470)
+- [hotkey.rs:286-346](file://crates/core/src/hotkey.rs#L286-L346)
+- [hotkey.rs:514-540](file://crates/core/src/hotkey.rs#L514-L540)
 
 **Section sources**
-- [hotkey.rs:1-120](file://crates/core/src/hotkey.rs#L1-L120)
-- [hotkey.rs:200-280](file://crates/core/src/hotkey.rs#L200-L280)
-- [hotkey.rs:370-470](file://crates/core/src/hotkey.rs#L370-L470)
+- [hotkey.rs:6-119](file://crates/core/src/hotkey.rs#L6-L119)
+- [hotkey.rs:201-285](file://crates/core/src/hotkey.rs#L201-L285)
+- [hotkey.rs:306-417](file://crates/core/src/hotkey.rs#L306-L417)
 
 ### `engine` — The Rule-Matching State Machine
 
@@ -270,11 +274,11 @@ flowchart TD
 
 **Diagram sources**
 - [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
-- [engine.rs:1-30](file://crates/core/src/engine.rs#L1-L30)
+- [engine.rs:477-536](file://crates/core/src/engine.rs#L477-L536)
 
 **Section sources**
-- [engine.rs:7-52](file://crates/core/src/engine.rs#L7-L52)
-- [engine.rs:91-190](file://crates/core/src/engine.rs#L91-L190)
+- [engine.rs:8-53](file://crates/core/src/engine.rs#L8-L53)
+- [engine.rs:108-190](file://crates/core/src/engine.rs#L108-L190)
 - [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
 
 ### `recode` — Physical-Key Character Tables
@@ -302,38 +306,38 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [recode.rs:20-200](file://crates/core/src/recode.rs#L20-L200)
+- [recode.rs:106-144](file://crates/core/src/recode.rs#L106-L144)
 
 **Section sources**
-- [recode.rs:1-140](file://crates/core/src/recode.rs#L1-L140)
-- [recode.rs:140-240](file://crates/core/src/recode.rs#L140-L240)
+- [recode.rs:30-126](file://crates/core/src/recode.rs#L30-L126)
+- [recode.rs:127-199](file://crates/core/src/recode.rs#L127-L199)
 
 ### `action` — Resolving and Launching Actions
 
 `action.rs` turns a configured `Action` into a spawned process. `resolve(action, config_dir, exe_dir)` validates that `program` is non-empty, treats absolute paths literally, and otherwise searches `[config_dir, exe_dir]` in order, trying the exact path first and then appending `.exe`. The resolved `cwd` is always the config directory. `describe(fire)` builds the `QEX_RULE`, `QEX_SPEC`, `QEX_KEYS`, and `QEX_AT_MS` environment variables from the fired `Fire`; `run()` spawns with `stdin`/`stdout`/`stderr` closed and sets `CREATE_NO_WINDOW` on Windows so GUI binaries do not inherit the console.
 
 **Section sources**
-- [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
+- [action.rs:28-99](file://crates/core/src/action.rs#L28-L99)
 
 ### `journal` — Timestamped Logging
 
 `journal.rs` provides append-only logging with optional console mirroring. `stamp()` formats `%Y-%m-%d %H:%M:%S%.3f` using chrono's local time. `Journal::open(path, mirror)` opens the file with `create` + `append`, guarded by a `Mutex<Option<File>>` so concurrent writes serialize safely. `line(msg)` formats the prefixed line, writes and flushes the file handle if open, and mirrors to stderr when `mirror` is enabled. `file_failed()` inspects the guarded handle without blocking on a missing file.
 
 **Section sources**
-- [journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
+- [journal.rs:38-143](file://crates/core/src/journal.rs#L38-L143)
 
 ### `config` — Validation and Hot Updates
 
 Beyond loading, `config.rs` offers `set_hotkey(path, kind, spec)`, which reads the JSON, mutates exactly one key under the object, and writes back pretty-printed — preserving ordering and unchanged fields, confirmed by tests. `log_path(explicit)` returns the journal location without touching disk, reading `log_file` from an existing config or falling back to the default, resolving relative names against the config directory.
 
 **Section sources**
-- [config.rs:230-330](file://crates/core/src/config.rs#L230-L330)
+- [config.rs:194-333](file://crates/core/src/config.rs#L194-L333)
 
 ## Dependency Analysis
 
 `switch-core` depends only on workspace dependencies declared in `Cargo.toml`: `serde`, `serde_json`, `thiserror`, and `chrono`. There are no external crates beyond these.
 
-Internally, dependencies form a strict layered graph with no cycles: `hotkey` is a leaf (only `std::fmt`); `config` depends on `hotkey` and `engine`; `engine` depends on `hotkey` and `input`; `action` depends on `config` and `engine`; `journal` is standalone. `clipboard` is referenced from `lib.rs` but is internal — it provides recognition heuristics used by the surrounding codebase rather than being part of the public kernel contract.
+Internally, dependencies form a strict layered graph with no cycles: `hotkey` is a leaf (only `std::fmt`); `config` depends on `hotkey` and `engine`; `engine` depends on `hotkey` and `input`; `action` depends on `config` and `engine`; `journal` is standalone. `clipboard` and `record` are public modules as well, but neither is re-exported at the crate root: `clipboard` defines the `Clipboard` and `Hotkeys` contracts the host implements and the selection-recode steps built on top of them, `record` turns a raw key stream into a captured combo.
 
 ```mermaid
 graph LR
@@ -348,14 +352,14 @@ graph LR
 ```
 
 **Diagram sources**
-- [lib.rs:10-21](file://crates/core/src/lib.rs#L10-L21)
+- [lib.rs:10-23](file://crates/core/src/lib.rs#L10-L23)
 - [engine.rs:1-5](file://crates/core/src/engine.rs#L1-L5)
-- [config.rs:1-9](file://crates/core/src/config.rs#L1-L9)
+- [config.rs:1-10](file://crates/core/src/config.rs#L1-L10)
 - [action.rs:1-8](file://crates/core/src/action.rs#L1-L8)
 
 **Section sources**
 - [Cargo.toml:1-10](file://crates/core/Cargo.toml#L1-L10)
-- [lib.rs:10-21](file://crates/core/src/lib.rs#L10-L21)
+- [lib.rs:10-23](file://crates/core/src/lib.rs#L10-L23)
 
 ## Performance Considerations
 
@@ -383,11 +387,11 @@ Common failure modes surfaced by explicit errors:
 | Silent mode after restart | `engine` | Both `hotkey` and `double_hotkey` empty | `validate` warns; supply at least one |
 
 **Section sources**
-- [hotkey.rs:370-420](file://crates/core/src/hotkey.rs#L370-L420)
-- [config.rs:90-120](file://crates/core/src/config.rs#L90-L120)
-- [config.rs:470-520](file://crates/core/src/config.rs#L470-L520)
+- [hotkey.rs:286-305](file://crates/core/src/hotkey.rs#L286-L305)
+- [config.rs:126-166](file://crates/core/src/config.rs#L126-L166)
+- [config.rs:410-486](file://crates/core/src/config.rs#L410-L486)
 - [action.rs:10-20](file://crates/core/src/action.rs#L10-L20)
-- [input.rs:32-50](file://crates/core/src/input.rs#L32-L50)
+- [input.rs:30-52](file://crates/core/src/input.rs#L30-L52)
 
 ## Conclusion
 
@@ -418,7 +422,7 @@ The configuration schema is defined by `Config`/`Action` with `serde(default)` a
 - Unknown keys are rejected at load time, which makes typos visible immediately.
 
 **Section sources**
-- [config.rs:20-90](file://crates/core/src/config.rs#L20-L90)
+- [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
 
 ### Spec Syntax Examples
 
@@ -438,8 +442,8 @@ The configuration schema is defined by `Config`/`Action` with `serde(default)` a
 Invalid expressions produce descriptive `SpecError` variants — for example, `lq`, `lspace`, `ctrl+ctrl`, `a+b+c+d+e`, and misspelled names like `ctrl+shit`.
 
 **Section sources**
-- [hotkey.rs:370-470](file://crates/core/src/hotkey.rs#L370-L470)
-- [hotkey.rs:100-200](file://crates/core/src/hotkey.rs#L100-L200)
+- [hotkey.rs:70-119](file://crates/core/src/hotkey.rs#L70-L119)
+- [hotkey.rs:120-198](file://crates/core/src/hotkey.rs#L120-L198)
 
 ### Subscribing to `EventHandler`
 
@@ -452,9 +456,9 @@ The engine never holds the application callback directly. Instead, `InputBackend
 The `Engine` is constructed with `Engine::new(rules, ignore_injected)`; the listener instead calls `Engine::with_caps(rules, ignore_injected, Config::caps_switch())`, because `new` leaves the Caps Lock handling off. The resulting `Outcome.fires` supplies the `Fire` object consumed by `action::describe` and `action::run`.
 
 **Section sources**
-- [input.rs:25-59](file://crates/core/src/input.rs#L25-L59)
+- [input.rs:21-52](file://crates/core/src/input.rs#L21-L52)
 - [engine.rs:192-216](file://crates/core/src/engine.rs#L192-L216)
-- [action.rs:55-99](file://crates/core/src/action.rs#L55-L99)
+- [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)
 
 ### Relationship Between Modules
 
@@ -472,6 +476,6 @@ graph TB
 ```
 
 **Diagram sources**
-- [config.rs:230-330](file://crates/core/src/config.rs#L230-L330)
-- [engine.rs:91-190](file://crates/core/src/engine.rs#L91-L190)
-- [action.rs:55-99](file://crates/core/src/action.rs#L55-L99)
+- [config.rs:173-402](file://crates/core/src/config.rs#L173-L402)
+- [engine.rs:92-190](file://crates/core/src/engine.rs#L92-L190)
+- [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)

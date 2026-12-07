@@ -43,9 +43,9 @@
 Stub входит в релизный Windows-пакет, который ставит установщик. Он собирается рядом с `switch.exe` и `switch-ui.exe`, попадает в staged-каталог `%LOCALAPPDATA%\qexSwitcher`, вшивается в пер-юзер MSI, который делает `installer/build.ps1` на WiX v4 (`WixToolset.UI.wixext`), и получает метаданные версии-ресурса через `crates/stub/build.rs`, вызывающий `assets/version-info-build.rs` с `@NAME=stub`.
 
 **Источники раздела**
-- [crates/stub/src/main.rs:1-15](file://crates/stub/src/main.rs#L1-L15)
-- [crates/core/src/action.rs:78-91](file://crates/core/src/action.rs#L78-L91)
-- [installer/product.wxs:45-49](file://installer/product.wxs#L45-L49)
+- [crates/stub/src/main.rs:1-9](file://crates/stub/src/main.rs#L1-L9)
+- [crates/core/src/action.rs:64-77](file://crates/core/src/action.rs#L64-L77)
+- [installer/product.wxs:52-58](file://installer/product.wxs#L52-L58)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
 
 ## Структура проекта
@@ -87,9 +87,9 @@ graph TB
 - [Cargo.toml:1-10](file://Cargo.toml#L1-L10)
 - [crates/stub/Cargo.toml:1-18](file://crates/stub/Cargo.toml#L1-L18)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
-- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
-- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
-- [installer/product.wxs:45-49](file://installer/product.wxs#L45-L49)
+- [assets/version-info-build.rs:1-75](file://assets/version-info-build.rs#L1-L75)
+- [assets/version-info.rc.in:1-46](file://assets/version-info.rc.in#L1-L46)
+- [installer/product.wxs:52-58](file://installer/product.wxs#L52-L58)
 
 **Источники раздела**
 - [crates/stub/Cargo.toml:1-18](file://crates/stub/Cargo.toml#L1-L18)
@@ -112,7 +112,7 @@ graph TB
 Важнейшая поведенческая тонкость — обработка неизвестных аргументов: ошибки они не вызывают. Вместо этого парсер каждый нераспознанный токен дописывает в `note`. В результате `--note`, неизвестные флаги и лишние слова сливаются в одно содержимое note. Если нужна строгая валидация аргументов, добавьте собственную проверку до того, как цикл поглотит `--note`; иначе считайте stub снисходительным, а не отвергающим ввод.
 
 **Источники раздела**
-- [crates/stub/src/main.rs:16-34](file://crates/stub/src/main.rs#L16-L34)
+- [crates/stub/src/main.rs:16-27](file://crates/stub/src/main.rs#L16-L27)
 
 ### API переменных окружения
 
@@ -128,8 +128,8 @@ graph TB
 Так как `env_or` построен на `unwrap_or_else`, fallback вычисляется только при неудаче. Дефолт быстр для корректно выполненных действий и остаётся безопасным при отладке ранних проблем интеграции.
 
 **Источники раздела**
-- [crates/stub/src/main.rs:57-60](file://crates/stub/src/main.rs#L57-L60)
-- [crates/core/src/action.rs:78-91](file://crates/core/src/action.rs#L78-L91)
+- [crates/stub/src/main.rs:59-61](file://crates/stub/src/main.rs#L59-L61)
+- [crates/core/src/action.rs:64-77](file://crates/core/src/action.rs#L64-L77)
 
 ### Работа с файлом журнала
 
@@ -144,7 +144,7 @@ graph TB
 Благодаря этому повторные срабатывания хука накапливают читаемую историю, а не перезаписывают прежние свидетельства. Однако текущая реализация пишет ровно одну строку на запуск процесса. Долгих действий не подразумевается; если stub должен переживать несколько срабатываний, нужна дополнительная логика.
 
 **Источники раздела**
-- [crates/stub/src/main.rs:36-55](file://crates/stub/src/main.rs#L36-L55)
+- [crates/stub/src/main.rs:29-52](file://crates/stub/src/main.rs#L29-L52)
 
 ### Всплывающее окно на Windows
 
@@ -157,8 +157,8 @@ graph TB
 Заголовок — фиксированная человекочитаемая метка: по ней пользователи отличают всплывающие окна stub от посторонних диалогов при проверке поведения хука.
 
 **Источники раздела**
-- [crates/stub/src/main.rs:62-78](file://crates/stub/src/main.rs#L62-L78)
-- [crates/stub/Cargo.toml:11-13](file://crates/stub/Cargo.toml#L11-L13)
+- [crates/stub/src/main.rs:63-80](file://crates/stub/src/main.rs#L63-L80)
+- [crates/stub/Cargo.toml:9-14](file://crates/stub/Cargo.toml#L9-L14)
 
 ## Обзор архитектуры
 
@@ -189,8 +189,8 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [crates/core/src/action.rs:78-99](file://crates/core/src/action.rs#L78-L99)
-- [crates/stub/src/main.rs:16-60](file://crates/stub/src/main.rs#L16-L60)
+- [crates/core/src/action.rs:79-98](file://crates/core/src/action.rs#L79-L98)
+- [crates/stub/src/main.rs:16-61](file://crates/stub/src/main.rs#L16-L61)
 
 ## Подробный разбор компонентов
 
@@ -232,7 +232,7 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [crates/stub/src/main.rs:16-60](file://crates/stub/src/main.rs#L16-L60)
+- [crates/stub/src/main.rs:16-61](file://crates/stub/src/main.rs#L16-L61)
 
 ### Контракт вывода
 
@@ -252,7 +252,7 @@ flowchart TD
 Точный шаблон печатается одним форматным выражением. Токены `pid={}`, `rule={}`, `spec={}`, `keys={}` и `note={}` — стабильные идентификаторы для grep, когда нужно проверить, что настроенное действие действительно выполнилось.
 
 **Источники раздела**
-- [crates/stub/src/main.rs:36-55](file://crates/stub/src/main.rs#L36-L55)
+- [crates/stub/src/main.rs:29-52](file://crates/stub/src/main.rs#L29-L52)
 
 ### Ветки обработки ошибок
 
@@ -271,7 +271,7 @@ Stub сознательно не падает жёстко при типовых
 Сознательное расхождение между Windows и другими целями важно: при кросс-компиляции или удалённой проверке код молча вернётся к stderr вместо показа GUI-диалога. Не путайте это со сломанной опцией всплывающего окна.
 
 **Источники раздела**
-- [crates/stub/src/main.rs:57-78](file://crates/stub/src/main.rs#L57-L78)
+- [crates/stub/src/main.rs:59-85](file://crates/stub/src/main.rs#L59-L85)
 
 ## Анализ зависимостей
 
@@ -351,8 +351,8 @@ flowchart LR
 ```
 
 **Источники диаграммы**
-- [installer/build.ps1:56-115](file://installer/build.ps1#L56-L115)
-- [installer/product.wxs:38-66](file://installer/product.wxs#L38-L66)
+- [installer/build.ps1:55-111](file://installer/build.ps1#L55-L111)
+- [installer/product.wxs:50-79](file://installer/product.wxs#L50-L79)
 
 Собственный build-скрипт stub, `crates/stub/build.rs`, условно подключает `assets/version-info-build.rs` и при сборке под Windows вызывает `embed("stub", "qexSwitcher — заглушка действия по хоткею")`. Генератор читает `CARGO_PKG_VERSION`, отбрасывает суффикс вида `-rcN`, разворачивает версию в числовую четвёрку и строку через точки, подставляет плейсхолдеры в `assets/version-info.rc.in` и передаёт сгенерированный `.rc` файл в `embed_resource::compile(...).manifest_optional()`. Шаблон локально определяет `VOS_NT_WINDOWS32`, `VFT_APP` и `VFT2_UNKNOWN`, чтобы `rc.exe` не требовались заголовки SDK, задаёт русскую культуру строкового файла `0x041904B0`, выставляет `ProductName = qexSwitcher`, `FileDescription`, `FileVersion` и иконочный ресурс `101 ICON "@ICON@"`.
 
@@ -367,11 +367,11 @@ flowchart LR
 
 **Источники раздела**
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
-- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
-- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
-- [installer/build.ps1:56-115](file://installer/build.ps1#L56-L115)
-- [installer/product.wxs:1-20](file://installer/product.wxs#L1-L20)
-- [installer/product.wxs:38-66](file://installer/product.wxs#L38-L66)
+- [assets/version-info-build.rs:1-75](file://assets/version-info-build.rs#L1-L75)
+- [assets/version-info.rc.in:1-46](file://assets/version-info.rc.in#L1-L46)
+- [installer/build.ps1:55-111](file://installer/build.ps1#L55-L111)
+- [installer/product.wxs:1-25](file://installer/product.wxs#L1-L25)
+- [installer/product.wxs:50-79](file://installer/product.wxs#L50-L79)
 
 ## Вопросы производительности
 
@@ -387,8 +387,8 @@ Stub рассчитан на почти нулевую цену события �
 Единственный заметный рост — увеличивающийся файл журнала при включённом `--log`. Это задумано и полезно для отладки частых срабатываний. Не оставляйте `--log` включённым в долгих развёртываниях, если файл не ротируется и не контролируется извне.
 
 **Источники раздела**
-- [crates/core/src/action.rs:91-99](file://crates/core/src/action.rs#L91-L99)
-- [crates/stub/src/main.rs:36-55](file://crates/stub/src/main.rs#L36-L55)
+- [crates/core/src/action.rs:88-98](file://crates/core/src/action.rs#L88-L98)
+- [crates/stub/src/main.rs:29-52](file://crates/stub/src/main.rs#L29-L52)
 
 ## Руководство по устранению неполадок
 
@@ -403,23 +403,23 @@ Stub рассчитан на почти нулевую цену события �
 5. Проверьте, не переопределяет ли `action.env` в конфиге какую-нибудь переменную `QEX_*`.
 
 **Источники раздела**
-- [crates/core/src/action.rs:28-70](file://crates/core/src/action.rs#L28-L70)
-- [crates/core/src/action.rs:78-99](file://crates/core/src/action.rs#L78-L99)
+- [crates/core/src/action.rs:28-77](file://crates/core/src/action.rs#L28-L77)
+- [crates/core/src/action.rs:79-98](file://crates/core/src/action.rs#L79-L98)
 
 ### Появляются только отметка времени и `pid`
 
 Если `rule=`, `spec=`, `keys=` и `note=` по-прежнему показывают `?`, stub не нашёл эти переменные окружения. Обычно это самодельный лаунчер, который не вызывает задокументированную функцию `describe`, или переопределение, убирающее переменные. Считайте `?` свидетельством нарушенного контракта окружения, а не краха.
 
 **Источники раздела**
-- [crates/stub/src/main.rs:36-44](file://crates/stub/src/main.rs#L36-L44)
-- [crates/stub/src/main.rs:57-60](file://crates/stub/src/main.rs#L57-L60)
+- [crates/stub/src/main.rs:29-37](file://crates/stub/src/main.rs#L29-L37)
+- [crates/stub/src/main.rs:59-61](file://crates/stub/src/main.rs#L59-L61)
 
 ### Файл журнала не создан
 
 Если `--log` был задан, проверьте, что целевая директория доступна для записи до старта подсистемы хоткеев. Программа сообщает о неудаче в stderr вместе с испробованным путём, но сама строка всё равно уходит в stdout. Также убедитесь, что случайно не передали другой позиционный аргумент: парсер считает путём токен, стоящий сразу после `--log`.
 
 **Источники раздела**
-- [crates/stub/src/main.rs:36-55](file://crates/stub/src/main.rs#L36-L55)
+- [crates/stub/src/main.rs:29-52](file://crates/stub/src/main.rs#L29-L52)
 - [crates/stub/src/main.rs:18-20](file://crates/stub/src/main.rs#L18-L20)
 
 ### Всплывающее окно не появляется на Linux, macOS или в контейнерной сборке
@@ -427,23 +427,23 @@ Stub рассчитан на почти нулевую цену события �
 Это ожидаемо. Реализация `show_popup` под `#[cfg(not(windows))]` печатает строку в stderr. При кросс-тестах вместо проверки флага наблюдайте за stderr. Чтобы вернуть настоящее диалоговое поведение, соберите под Windows-цель.
 
 **Источники раздела**
-- [crates/stub/src/main.rs:74-78](file://crates/stub/src/main.rs#L74-L78)
+- [crates/stub/src/main.rs:82-85](file://crates/stub/src/main.rs#L82-L85)
 
 ### Поле note содержит лишние токены
 
 Помните: нераспознанные позиционные аргументы дописываются в `note`, а не отвергаются. Если написать `stub --log file.txt arg`, то `arg` станет частью note. Добавьте явную валидацию аргументов, если нужна отвергающая семантика, либо точно задокументируйте соглашение для тех, кто правит `action.args`.
 
 **Источники раздела**
-- [crates/stub/src/main.rs:26-34](file://crates/stub/src/main.rs#L26-L34)
+- [crates/stub/src/main.rs:25-27](file://crates/stub/src/main.rs#L25-L27)
 
 ### Версия не видна в свойствах Explorer или в списке установленных программ
 
 Stub поставляется с вкомпилированным блоком версии, поэтому `explorer.properties` показывает `ProductName = qexSwitcher`, `FileVersion` и `FileDescription`, а Windows Installer подхватывает иконку файла. Если блок отсутствует, вина лежит на `assets/version-info-build.rs`, который не нашёл шаблон или иконку, на `embed_resource`, которому не удалось запустить `rc.exe`, либо на сборке stub-крейта под не-Windows цель, где `build.rs` вообще пропускает встраивание. Проверьте при сборке `CARGO_MANIFEST_DIR`, `OUT_DIR` и `CARGO_PKG_VERSION`.
 
 **Источники раздела**
-- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
+- [assets/version-info-build.rs:1-75](file://assets/version-info-build.rs#L1-L75)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
-- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
+- [assets/version-info.rc.in:1-46](file://assets/version-info.rc.in#L1-L46)
 
 ## Заключение
 
@@ -472,9 +472,9 @@ Stub упакован в пер-юзер MSI, ставится рядом с `sw
 Такая проверка не требует инструментов кроме сгенерированного файла журнала и подтверждает всю цепочку — от перехвата хоткея до выполнения действия.
 
 **Источники раздела**
-- [crates/stub/src/main.rs:36-55](file://crates/stub/src/main.rs#L36-L55)
-- [crates/core/src/action.rs:78-99](file://crates/core/src/action.rs#L78-L99)
-- [installer/product.wxs:38-66](file://installer/product.wxs#L38-L66)
+- [crates/stub/src/main.rs:29-52](file://crates/stub/src/main.rs#L29-L52)
+- [crates/core/src/action.rs:79-98](file://crates/core/src/action.rs#L79-L98)
+- [installer/product.wxs:50-79](file://installer/product.wxs#L50-L79)
 
 ### Точный контракт переменных окружения
 
@@ -488,7 +488,7 @@ Stub упакован в пер-юзер MSI, ставится рядом с `sw
 Считайте эти четыре переменные публичным интерфейсом stub. Всё остальное — служебный механизм, который может измениться без предупреждения.
 
 **Источники раздела**
-- [crates/core/src/action.rs:78-91](file://crates/core/src/action.rs#L78-L91)
+- [crates/core/src/action.rs:64-77](file://crates/core/src/action.rs#L64-L77)
 
 ### Справочник по набору установленных бинарников
 
@@ -502,5 +502,5 @@ MSI кладёт ровно четыре артефакта в `%LOCALAPPDATA%\q
 | `config.json` | Пер-юзер конфигурация хоткеев. | `NeverOverwrite`; переживает ремонт и обновление. |
 
 **Источники раздела**
-- [installer/product.wxs:38-66](file://installer/product.wxs#L38-L66)
-- [installer/build.ps1:66-89](file://installer/build.ps1#L66-L89)
+- [installer/product.wxs:50-79](file://installer/product.wxs#L50-L79)
+- [installer/build.ps1:72-101](file://installer/build.ps1#L72-L101)

@@ -36,7 +36,7 @@ The resources and stampers for product binaries are split across three concerns:
 
 | Concern | Location | Responsibility |
 |---|---|---|
-| Resource template | [assets/version-info.rc.in](file://assets/version-info.rc.in) | Defines `VERSIONINFO`, string-table keys (`FileDescription`, `FileVersion`, `ProductName`, `ProductVersion`, etc.), Russian-language locale block `041904B0`, translation record, and icon ID 1. |
+| Resource template | [assets/version-info.rc.in](file://assets/version-info.rc.in) | Defines `VERSIONINFO`, string-table keys (`FileDescription`, `FileVersion`, `ProductName`, `ProductVersion`, etc.), Russian-language locale block `041904B0`, translation record, icon ID 101, and an `RT_MANIFEST` block (`1 24`) carrying the PerMonitorV2 DPI manifest. |
 | Resource generator | [assets/version-info-build.rs](file://assets/version-info-build.rs) | Reads `CARGO_PKG_VERSION`, converts it to `FILEVERSION` / `PRODUCTVERSION` quadruplets and dotted strings, substitutes template placeholders, writes an output `.rc`, and compiles it via `embed-resource`. |
 | Binary build scripts | [crates/app/build.rs](file://crates/app/build.rs), [crates/stub/build.rs](file://crates/stub/build.rs) | Include the shared generator under `#[cfg(windows)]` and call `embed(name, description)` during Cargo build. |
 | Dependency wiring | [crates/app/Cargo.toml](file://crates/app/Cargo.toml), [crates/stub/Cargo.toml](file://crates/stub/Cargo.toml) | Add `embed-resource` only when targeting Windows so non-Windows builds remain unaffected by missing `rc.exe`. |
@@ -50,6 +50,7 @@ graph TB
     Generator["assets/version-info-build.rs"]
     Template["assets/version-info.rc.in"]
     Icon["crates/ui/icons/icon.ico"]
+    Manifest["assets/app.manifest"]
     RCOut["OUT_DIR/name.rc"]
     Executable["switch.exe / stub.exe"]
 
@@ -59,6 +60,8 @@ graph TB
     StubBuild --> Generator
     Generator --> Template
     Generator --> Icon
+    Generator --> Manifest
+    Manifest --> RCOut
     Generator --> RCOut
     RCOut --> Executable
 ```
@@ -66,17 +69,17 @@ graph TB
 **Diagram sources**
 - [crates/app/build.rs:1-9](file://crates/app/build.rs#L1-L9)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
-- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
-- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
+- [assets/version-info-build.rs:1-75](file://assets/version-info-build.rs#L1-L75)
+- [assets/version-info.rc.in:1-46](file://assets/version-info.rc.in#L1-L46)
 
 **Section sources**
-- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
-- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
+- [assets/version-info-build.rs:1-75](file://assets/version-info-build.rs#L1-L75)
+- [assets/version-info.rc.in:1-46](file://assets/version-info.rc.in#L1-L46)
 - [crates/app/build.rs:1-9](file://crates/app/build.rs#L1-L9)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
 - [crates/app/Cargo.toml:1-25](file://crates/app/Cargo.toml#L1-L25)
 - [crates/stub/Cargo.toml:1-18](file://crates/stub/Cargo.toml#L1-L18)
-- [Cargo.toml:20-40](file://Cargo.toml#L20-L40)
+- [Cargo.toml:18-33](file://Cargo.toml#L18-L33)
 
 ## Core Components
 
@@ -86,7 +89,7 @@ The generator exposes one public function used by every Windows-targeted executa
 1. Register rerun triggers so Cargo rebuilds when the generator, the template, or the application icon change.
 2. Derive the repository root from `CARGO_MANIFEST_DIR` and resolve both the template and the application icon path.
 3. Read `CARGO_PKG_VERSION` and strip pre-release suffixes before converting the base version to four integer components.
-4. Render `@VERQUAD@`, `@VERSTR@`, `@NAME@`, `@DESC@`, and `@ICON@` placeholders inside `assets/version-info.rc.in`.
+4. Render `@VERQUAD@`, `@VERSTR@`, `@NAME@`, `@DESC@`, `@ICON@`, and `@MANIFEST@` placeholders inside `assets/version-info.rc.in`.
 5. Write the generated `.rc` file into Cargo's `OUT_DIR`.
 6. Compile it through `embed_resource::compile(...).manifest_optional()`, failing loudly if `rc.exe` cannot produce the resource object.
 
@@ -98,7 +101,7 @@ flowchart TD
     SetRerun --> ResolvePaths["Resolve crate root, template,<br/>and icon paths"]
     ResolvePaths --> ReadTemplate["Read version-info.rc.in"]
     ReadTemplate --> NormalizeVersion["Normalize CARGO_PKG_VERSION<br/>strip '-' suffix, pad to 4 parts"]
-    NormalizeVersion --> SubstitutePlaceholders["Replace @VERQUAD@, @VERSTR@,<br/>@NAME@, @DESC@, @ICON@"]
+    NormalizeVersion --> SubstitutePlaceholders["Replace @VERQUAD@, @VERSTR@,<br/>@NAME@, @DESC@, @ICON@, @MANIFEST@"]
     SubstitutePlaceholders --> WriteRC["Write OUT_DIR/name.rc"]
     WriteRC --> CompileRC["embed-resource::compile<br/>manifest_optional()"]
     CompileRC --> Success(["Resource compiled and linked"])
@@ -113,10 +116,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [assets/version-info-build.rs:22-51](file://assets/version-info-build.rs#L22-L51)
+- [assets/version-info-build.rs:16-52](file://assets/version-info-build.rs#L16-L52)
 
 **Section sources**
-- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
+- [assets/version-info-build.rs:1-75](file://assets/version-info-build.rs#L1-L75)
 
 ### Version template: `assets/version-info.rc.in`
 The template is a Windows resource definition that replaces common-version-string tokens with values supplied by the generator. Important design points:
@@ -127,6 +130,7 @@ The template is a Windows resource definition that replaces common-version-strin
 - `StringFileInfo` contains `CompanyName`, `FileDescription`, `FileVersion`, `InternalName`, `LegalCopyright`, `OriginalFilename`, `ProductName`, and `ProductVersion`. Both `FileVersion` and `ProductVersion` receive the same dotted representation, which is what Windows Installer surfaces as the installed version.
 - A Russian language block is keyed by `"041904B0"`, with `VarFileInfo` translating to Cyrillic locale `0x0419` and code page `1200`.
 - Icon resource ID `101` references the canonicalized absolute path to `icon.ico`. The comment notes that Explorer prefers the lowest numeric icon ID and treats it as the primary icon.
+- The template closes with an `RT_MANIFEST` block (`1 24 "@MANIFEST@"`) whose text comes from `assets/app.manifest` through the generator's `render_manifest`, which substitutes `@NAME@` and `@VERSTR@` into the `assemblyIdentity`. It supplies the PerMonitorV2 DPI awareness that keeps the tray menu crisp at high display scale; without it the process is treated as DPI-unaware and Windows bitmap-stretches its menus.
 
 ```mermaid
 flowchart TD
@@ -139,14 +143,15 @@ flowchart TD
     StringBlock --> RU["BLOCK \"041904B0\""]
     RU --> VarInfo["VarFileInfo Translation"]
     VarInfo --> IconRes["ID 101 ICON"]
-    IconRes --> TemplateEnd["Generated .rc emitted"]
+    IconRes --> Manifest["1 24 RT_MANIFEST app.manifest"]
+    Manifest --> TemplateEnd["Generated .rc emitted"]
 ```
 
 **Diagram sources**
-- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
+- [assets/version-info.rc.in:1-46](file://assets/version-info.rc.in#L1-L46)
 
 **Section sources**
-- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
+- [assets/version-info.rc.in:1-46](file://assets/version-info.rc.in#L1-L46)
 
 ### Binary build scripts: `crates/app/build.rs` and `crates/stub/build.rs`
 Both scripts follow the same minimal pattern:
@@ -189,7 +194,7 @@ sequenceDiagram
 **Diagram sources**
 - [crates/app/build.rs:1-9](file://crates/app/build.rs#L1-L9)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
-- [assets/version-info-build.rs:45-51](file://assets/version-info-build.rs#L45-L51)
+- [assets/version-info-build.rs:49-51](file://assets/version-info-build.rs#L49-L51)
 
 **Section sources**
 - [crates/app/build.rs:1-9](file://crates/app/build.rs#L1-L9)
@@ -233,11 +238,11 @@ graph LR
 ```
 
 **Diagram sources**
-- [Cargo.toml:10-16](file://Cargo.toml#L10-L16)
+- [Cargo.toml:18-20](file://Cargo.toml#L18-L20)
 - [crates/app/build.rs:1-9](file://crates/app/build.rs#L1-L9)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
-- [assets/version-info-build.rs:22-51](file://assets/version-info-build.rs#L22-L51)
-- [assets/version-info.rc.in:1-39](file://assets/version-info.rc.in#L1-L39)
+- [assets/version-info-build.rs:16-52](file://assets/version-info-build.rs#L16-L52)
+- [assets/version-info.rc.in:1-46](file://assets/version-info.rc.in#L1-L46)
 
 ## Detailed Component Analysis
 
@@ -258,10 +263,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [assets/version-info-build.rs:32-39](file://assets/version-info-build.rs#L32-L39)
+- [assets/version-info-build.rs:27-34](file://assets/version-info-build.rs#L27-L34)
 
 **Section sources**
-- [assets/version-info-build.rs:30-40](file://assets/version-info-build.rs#L30-L40)
+- [assets/version-info-build.rs:36-45](file://assets/version-info-build.rs#L36-L45)
 
 ### Explorer and installer exposure
 The template places both `FileVersion` and `ProductVersion` in the `StringFileInfo` block. That means:
@@ -273,7 +278,7 @@ The template places both `FileVersion` and `ProductVersion` in the `StringFileIn
 The resource also defines `OriginalFilename` from the substituted name plus `.exe`, which can affect file association and installer behavior.
 
 **Section sources**
-- [assets/version-info.rc.in:13-31](file://assets/version-info.rc.in#L13-L31)
+- [assets/version-info.rc.in:11-36](file://assets/version-info.rc.in#L11-L36)
 
 ### LTO and single codegen-unit profile
 The global release profile applies two compiler strategies that directly influence the emitted binaries produced alongside the stamped version resources:
@@ -300,10 +305,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [Cargo.toml:20-36](file://Cargo.toml#L20-L36)
+- [Cargo.toml:31-33](file://Cargo.toml#L31-L33)
 
 **Section sources**
-- [Cargo.toml:20-36](file://Cargo.toml#L20-L36)
+- [Cargo.toml:31-33](file://Cargo.toml#L31-L33)
 
 ### Error handling surface
 The generator uses panics rather than returned errors for conditions that indicate an invalid build environment. This is intentional: a failed resource build should prevent producing a partially configured binary.
@@ -317,7 +322,7 @@ The generator uses panics rather than returned errors for conditions that indica
 | `embed-resource::compile` fails | Panic with binary name and error | `rc.exe` missing, malformed `.rc`, or SDK path issue |
 
 **Section sources**
-- [assets/version-info-build.rs:22-51](file://assets/version-info-build.rs#L22-L51)
+- [assets/version-info-build.rs:16-52](file://assets/version-info-build.rs#L16-L52)
 
 ## Dependency Analysis
 The resource stamping chain depends on four distinct layers: Cargo environment variables, workspace manifests, the shared generator module, and the Windows resource toolchain.
@@ -343,6 +348,7 @@ graph TB
     subgraph "Resource assets"
       Template["assets/version-info.rc.in"]
       Icon["crates/ui/icons/icon.ico"]
+      Manifest["assets/app.manifest"]
     end
 
     subgraph "Toolchain"
@@ -360,15 +366,16 @@ graph TB
     StubBuild --> Generator
     Generator --> Template
     Generator --> Icon
+    Generator --> Manifest
     Generator --> EmbedLib
     EmbedLib --> RC
 ```
 
 **Diagram sources**
-- [Cargo.toml:1-40](file://Cargo.toml#L1-L40)
+- [Cargo.toml:1-33](file://Cargo.toml#L1-L33)
 - [crates/app/Cargo.toml:1-25](file://crates/app/Cargo.toml#L1-L25)
 - [crates/stub/Cargo.toml:1-18](file://crates/stub/Cargo.toml#L1-L18)
-- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
+- [assets/version-info-build.rs:1-75](file://assets/version-info-build.rs#L1-L75)
 
 ### Coupling observations
 - **High cohesion**: All metadata substitution lives in a single generator module; neither build script duplicates version normalization.
@@ -379,7 +386,7 @@ graph TB
 **Section sources**
 - [crates/app/build.rs:1-9](file://crates/app/build.rs#L1-L9)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
-- [assets/version-info-build.rs:1-51](file://assets/version-info-build.rs#L1-L51)
+- [assets/version-info-build.rs:1-75](file://assets/version-info-build.rs#L1-L75)
 
 ## Performance Considerations
 Two independent performance decisions exist in this subsystem.
@@ -410,7 +417,7 @@ Check whether the resource block was successfully embedded:
 - Check that `crates/ui/icons/icon.ico` exists; unreadability causes an early panic rather than a partial resource.
 
 **Section sources**
-- [assets/version-info-build.rs:22-31](file://assets/version-info-build.rs#L22-L31)
+- [assets/version-info-build.rs:17-23](file://assets/version-info-build.rs#L17-L23)
 - [crates/app/build.rs:1-9](file://crates/app/build.rs#L1-L9)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
 
@@ -423,7 +430,7 @@ The generator calls `embed_resource::compile(...)` with `manifest_optional()`. T
 - Invalid literal in the resource template causing `rc.exe` to reject the input.
 
 **Section sources**
-- [assets/version-info-build.rs:45-51](file://assets/version-info-build.rs#L45-L51)
+- [assets/version-info-build.rs:49-51](file://assets/version-info-build.rs#L49-L51)
 
 ### Installed version differs from repository version
 `FileVersion` and `ProductVersion` both derive from the same dotted conversion of `CARGO_PKG_VERSION`, with any pre-release suffix removed. If versions diverge after an MSI install, verify:
@@ -434,15 +441,15 @@ The generator calls `embed_resource::compile(...)` with `manifest_optional()`. T
 - The build command did not select a different crate whose manifest overrides the workspace version.
 
 **Section sources**
-- [assets/version-info-build.rs:32-39](file://assets/version-info-build.rs#L32-L39)
-- [assets/version-info.rc.in:13-31](file://assets/version-info.rc.in#L13-L31)
-- [Cargo.toml:10-16](file://Cargo.toml#L10-L16)
+- [assets/version-info-build.rs:27-34](file://assets/version-info-build.rs#L27-L34)
+- [assets/version-info.rc.in:11-36](file://assets/version-info.rc.in#L11-L36)
+- [Cargo.toml:18-20](file://Cargo.toml#L18-L20)
 
 ### Long release build time
 `lto = "fat"` combined with `codegen-units = 1` is intentionally slower than parallel code generation. Expect longer release builds for `switch.exe` and `stub.exe` compared to incremental development builds.
 
 **Section sources**
-- [Cargo.toml:20-36](file://Cargo.toml#L20-L36)
+- [Cargo.toml:31-33](file://Cargo.toml#L31-L33)
 
 ## Conclusion
 The project centralizes Windows product metadata in one generator and one template, and exposes that metadata to both `switch.exe` and `stub.exe` through identical build scripts. Because `FileVersion` and `ProductVersion` come from the same normalized package version, Explorer and Windows Installer see consistent, editable strings while keeping a single Cargo workspace field as the authoritative source.

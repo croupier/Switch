@@ -35,7 +35,7 @@ The tray implements a dual-UX model driven entirely by which mouse button is pre
 
 Both behaviors are gated behind `#[cfg(windows)]`, because macOS and Linux use completely different tray libraries and no equivalent integration point exists there. The relevant dependency is declared under a conditional block in `crates/app/Cargo.toml`: `tray-icon = "0"`, plus the `windows` crate used for `PostThreadMessageW` / `PostQuitMessage` and for `Shell_NotifyIconW(NIM_MODIFY, NIF_INFO)`.
 
-At its heart, `spawn(journal, engine)` creates a dedicated thread that owns a message-only window whose message pump (`GetMessageW` loop) lets the `tray-icon` crate's window procedure run. A `thread_local` slot stores the `TrayIcon` handle so the global `set_event_handler` callbacks can update it — crucially because `TrayIcon` is built on `Rc` and therefore is not `Send`, so it cannot live behind a `Mutex`. The handler flips the `Arc<Mutex<Engine>>` enabled flag while the hook thread sits blocked in `backend.listen(handler)`, and the whole thing participates in the restart flow via `quit()` / `shutdown()`, which `restart_self()` calls before spawning the new process so a dead icon does not linger above the fresh instance.
+At its heart, `spawn(journal, engine, config)` creates a dedicated thread that owns a message-only window whose message pump (`GetMessageW` loop) lets the `tray-icon` crate's window procedure run. A `thread_local` slot stores the `TrayIcon` handle so the global `set_event_handler` callbacks can update it — crucially because `TrayIcon` is built on `Rc` and therefore is not `Send`, so it cannot live behind a `Mutex`. The handler flips the `Arc<Mutex<Engine>>` enabled flag while the hook thread sits blocked in `backend.listen(handler)`, and the whole thing participates in the restart flow via `quit()` / `shutdown()`, which `restart_self()` calls before spawning the new process so a dead icon does not linger above the fresh instance.
 
 Every visible outcome of tray interaction — successful toggle, a failed settings-window spawn, and a poisoned engine mutex — now fires a balloon confirmation targeting the existing icon; an already-open settings window is raised instead of explained. The implementation captures the icon's `(hWnd, uID)` pair in static atomics (`TRAY_HWND`, `TRAY_UID`) so Win32 `Shell_NotifyIconW(NIM_MODIFY, NIF_INFO)` can target the existing icon without a public API from `tray-icon` 0.28.
 
@@ -97,22 +97,22 @@ graph TB
 **Section sources**
 - [tray.rs:1-60](file://crates/app/src/tray.rs#L1-L60)
 - [main.rs:1-60](file://crates/app/src/main.rs#L1-L60)
-- [Cargo.toml:1-21](file://Cargo.toml#L1-L21)
+- [Cargo.toml:1-25](file://Cargo.toml#L1-L25)
 
 ## Core Components
 
-### `spawn(journal, engine)`
+### `spawn(journal, engine, config)`
 
 `spawn` is the public entry point invoked from `run()` after the `Engine` is constructed but before the low-level keyboard hook starts listening. Its responsibilities are:
 
-1. Build a named thread ("switch-tray") executing `run(journal, engine)`.
-2. Record the resulting `JoinHandle` in the static `WORKER` so `quit()` can wait for it.
+1. Build a named thread ("switch-tray") executing `run(journal, engine, config)`.
+2. Pass the config path to `run()` so `toggle_flag` knows which `config.json` to rewrite; record the resulting `JoinHandle` in the static `WORKER` so `quit()` can wait for it.
 
 Errors during spawn are intentionally dropped — an absent tray icon should never prevent key interception.
 
 **Section sources**
-- [tray.rs:105-115](file://crates/app/src/tray.rs#L105-L115)
-- [main.rs:365-385](file://crates/app/src/main.rs#L365-L385)
+- [tray.rs:315-320](file://crates/app/src/tray.rs#L315-L320)
+- [main.rs:735-740](file://crates/app/src/main.rs#L735-L740)
 
 ### Message-Only Window Pump
 
@@ -130,8 +130,8 @@ The `run()` function constructs the `Menu`, appends the item IDs `SET_HOTKEY` an
 After storing the `TrayIcon` into the `TRAY` `thread_local` slot and registering `THREAD_ID`, the loop dispatches messages until `GetMessageW` returns ≤ 0 (i.e., `WM_QUIT`). This is required because the `tray-icon` crate owns a window procedure, and Windows routes notifications to `GetMessageW` of the thread that created the icon.
 
 **Section sources**
-- [tray.rs:190-320](file://crates/app/src/tray.rs#L190-L320)
-- [tray.rs:201-310](file://crates/app/src/tray.rs#L201-L310)
+- [tray.rs:479-649](file://crates/app/src/tray.rs#L479-L649)
+- [tray.rs:552-628](file://crates/app/src/tray.rs#L552-L628)
 
 ### `quit()` / Shutdown Entry Points
 
@@ -145,15 +145,15 @@ After storing the `TrayIcon` into the `TRAY` `thread_local` slot and registering
 The IPC handler in `main.rs` also invokes `switch_win::stop_listen()` from within the `Reload` branch, letting the hook thread's `listen` loop return so `run()` releases the instance mutex.
 
 **Section sources**
-- [tray.rs:117-135](file://crates/app/src/tray.rs#L117-L135)
-- [main.rs:225-290](file://crates/app/src/main.rs#L225-L290)
-- [lib.rs:40-51](file://crates/win/src/lib.rs#L40-L51)
+- [tray.rs:326-337](file://crates/app/src/tray.rs#L326-L337)
+- [main.rs:264-332](file://crates/app/src/main.rs#L264-L332)
+- [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ### Engine Integration via `Arc<Mutex<Engine>>`
 
 The tray holds an `Arc<Mutex<Engine>>` clone passed from `main.rs`. In `toggle()`, it:
 
-1. Checks and clears the `suppress` atomic flag (double-click guard).
+1. Checks and clears the `suppress` atomic flag (double-click guard) and takes a `TRAY` slot handle.
 2. Acquires the engine lock, reads `is_enabled()`, and calls `set_enabled(!enabled)`.
 3. Builds the new icon via `icon(!enabled)` and calls `tray.set_icon(Some(picture))`.
 4. Refreshes the tooltip via `tray.set_tooltip(Some(tooltip(enabled)))`.
@@ -161,8 +161,8 @@ The tray holds an `Arc<Mutex<Engine>>` clone passed from `main.rs`. In `toggle()
 Because `Engine::set_enabled(on)` zeroes the internal state when turned off (so keys held during the pause don't resurface), the flip happens atomically with respect to the hook thread — even though `backend.listen(handler)` is blocking, the mutex serializes access from both threads. When the engine mutex is poisoned, `toggle()` logs a descriptive error and fires a warning balloon instead of silently ignoring the click.
 
 **Section sources**
-- [tray.rs:322-358](file://crates/app/src/tray.rs#L322-L358)
-- [engine.rs:96-125](file://crates/core/src/engine.rs#L96-L125)
+- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
+- [engine.rs:228-249](file://crates/core/src/engine.rs#L228-L249)
 
 ### Context Menu Entries
 
@@ -182,9 +182,9 @@ The record spawner is deduplicated: it keeps a `static RECORD: Mutex<Option<Chil
 `settings_exe(journal)` looks for `switch-ui.exe` in the directory of the running `switch.exe` and nowhere else; when the file is missing the item logs "tray error: окно настройки не найдено: …", shows a balloon telling the person to build it with `cargo build --release -p switch-ui` and place it beside the listener, and returns without spawning anything — the listener and its checkboxes keep working without the settings window.
 
 **Section sources**
-- [tray.rs:137-188](file://crates/app/src/tray.rs#L137-L188)
-- [tray.rs:201-310](file://crates/app/src/tray.rs#L201-L310)
-- [tray.rs:470-509](file://crates/app/src/tray.rs#L470-L509)
+- [tray.rs:166-190](file://crates/app/src/tray.rs#L166-L190)
+- [tray.rs:552-628](file://crates/app/src/tray.rs#L552-L628)
+- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
 
 ## Architecture Overview
 
@@ -199,7 +199,7 @@ sequenceDiagram
     participant Hook as "backend.listen(handler)"
     participant Shell as "Windows shell balloon"
 
-    Main->>TrayT: spawn(journal, engine)
+    Main->>TrayT: spawn(journal, engine, config)
     TrayT->>TrayT: build Menu + TrayIconBuilder
     TrayT->>Win: message-only window pump
     TrayT->>Engine: store Arc in thread_local TRAY
@@ -236,9 +236,9 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [tray.rs:190-320](file://crates/app/src/tray.rs#L190-L320)
+- [tray.rs:479-649](file://crates/app/src/tray.rs#L479-L649)
 - [main.rs:365-473](file://crates/app/src/main.rs#L365-L473)
-- [engine.rs:96-125](file://crates/core/src/engine.rs#L96-L125)
+- [engine.rs:228-249](file://crates/core/src/engine.rs#L228-L249)
 
 ## Detailed Component Analysis
 
@@ -265,7 +265,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [tray.rs:190-320](file://crates/app/src/tray.rs#L190-L320)
+- [tray.rs:479-649](file://crates/app/src/tray.rs#L479-L649)
 
 ### Component: `toggle()` — State Flip, Redraw, and Balloon Confirmation
 
@@ -294,7 +294,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [tray.rs:470-509](file://crates/app/src/tray.rs#L470-L509)
+- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
 
 ### Component: Asset Pipeline — `tools/make-tray-icons.py`
 
@@ -379,8 +379,8 @@ Key ordering guarantees from the source comments:
 - `DETACHED_PROCESS` = `0x0000_0008` (corrected from `0x0000_0010`, which was `CREATE_NEW_CONSOLE`); combined with `CREATE_NEW_PROCESS_GROUP = 0x0000_0200`.
 
 **Section sources**
-- [main.rs:225-290](file://crates/app/src/main.rs#L225-L290)
-- [tray.rs:117-135](file://crates/app/src/tray.rs#L117-L135)
+- [main.rs:264-332](file://crates/app/src/main.rs#L264-L332)
+- [tray.rs:326-337](file://crates/app/src/tray.rs#L326-L337)
 
 ## Balloon Confirmation UX
 
@@ -428,9 +428,9 @@ Every visible tray-side decision that can surprise the user now emits a balloon 
 On modern Windows the tray icon often lives in the overflow collection, so visual updates may be hidden. The distinction between `NIIF_INFO` and `NIIF_WARNING` is intentional: warnings stand out against info bubbles so a failed action is distinguishable from a status update even without reading the balloon text.
 
 **Section sources**
-- [tray.rs:80-135](file://crates/app/src/tray.rs#L80-L135)
-- [tray.rs:201-310](file://crates/app/src/tray.rs#L201-L310)
-- [tray.rs:470-509](file://crates/app/src/tray.rs#L470-L509)
+- [tray.rs:216-307](file://crates/app/src/tray.rs#L216-L307)
+- [tray.rs:552-628](file://crates/app/src/tray.rs#L552-L628)
+- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
 
 ### Smart replacement and what a checkbox changes
 
@@ -439,9 +439,9 @@ On modern Windows the tray icon often lives in the overflow collection, so visua
 The three check items share one code path (`Flag`, `ALL`, `field()`, `title()`, `read()`, `done_text()`), so adding a fourth checkbox means adding an enum variant and four match arms; the menu builds `items: [CheckMenuItem; 3]` from `ALL` and the event handler compares `event.id` against the field-name constants.
 
 **Section sources**
-- [tray.rs:59-160](file://crates/app/src/tray.rs#L59-L160)
-- [tray.rs:597-660](file://crates/app/src/tray.rs#L597-L660)
-- [tray.rs:664-700](file://crates/app/src/tray.rs#L664-L700)
+- [tray.rs:97-190](file://crates/app/src/tray.rs#L97-L190)
+- [tray.rs:597-648](file://crates/app/src/tray.rs#L597-L648)
+- [tray.rs:664-745](file://crates/app/src/tray.rs#L664-L745)
 - [clipboard.rs:207-330](file://crates/core/src/clipboard.rs#L207-L330)
 
 ## Dependency Analysis
@@ -477,7 +477,7 @@ The root `Cargo.toml` declares the `windows` crate with the `Win32_UI_Shell` fea
 
 **Section sources**
 - [Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
-- [Cargo.toml:1-46](file://Cargo.toml#L1-L46)
+- [Cargo.toml:1-78](file://Cargo.toml#L1-L78)
 - [tray.rs:60-70](file://crates/app/src/tray.rs#L60-L70)
 
 ## Performance Considerations
@@ -492,9 +492,9 @@ The root `Cargo.toml` declares the `windows` crate with the `Win32_UI_Shell` fea
 
 **Section sources**
 - [tray.rs:1-40](file://crates/app/src/tray.rs#L1-L40)
-- [tray.rs:80-135](file://crates/app/src/tray.rs#L80-L135)
-- [tray.rs:137-188](file://crates/app/src/tray.rs#L137-L188)
-- [tray.rs:322-358](file://crates/app/src/tray.rs#L322-L358)
+- [tray.rs:216-307](file://crates/app/src/tray.rs#L216-L307)
+- [tray.rs:166-190](file://crates/app/src/tray.rs#L166-L190)
+- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
 
 ## Troubleshooting Guide
 
@@ -522,10 +522,10 @@ The root `Cargo.toml` declares the `windows` crate with the `Win32_UI_Shell` fea
 | Balloon says "Окно настройки не открыто: ..." | `switch-ui.exe` is missing next to `switch.exe`, or `spawn()` failed | Build it with `cargo build --release -p switch-ui` and place it beside the listener; the raw OS error is in the journal line right before the balloon. `--set-hotkey` in a console still works without the window |
 
 **Section sources**
-- [tray.rs:105-135](file://crates/app/src/tray.rs#L105-L135)
-- [tray.rs:190-320](file://crates/app/src/tray.rs#L190-L320)
-- [tray.rs:201-310](file://crates/app/src/tray.rs#L201-L310)
-- [tray.rs:470-509](file://crates/app/src/tray.rs#L470-L509)
+- [tray.rs:352-431](file://crates/app/src/tray.rs#L352-L431)
+- [tray.rs:479-649](file://crates/app/src/tray.rs#L479-L649)
+- [tray.rs:552-628](file://crates/app/src/tray.rs#L552-L628)
+- [tray.rs:749-818](file://crates/app/src/tray.rs#L749-L818)
 - [make-tray-icons.py:1-35](file://tools/make-tray-icons.py#L1-L35)
 
 ## Conclusion
