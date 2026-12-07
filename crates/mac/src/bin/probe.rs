@@ -19,6 +19,10 @@
 //! сколько стоит вызов. Работает без разблокировки (замер 2026-12-07: передним висит `loginwindow`),
 //! поэтому список запущенных приложений виден целиком, а вот смена переднего плана — нет.
 //!
+//! Режим `switch-mac-probe inject` — впрыск: коды левой и правой клавиши, видит ли
+//! `CGEventSourceKeyState` нашу собственную синтетику, и сколько стоит аккорд. Клавиши выбраны так,
+//! чтобы прогон по SSH ничего не скопировал и не вставил: одиночный правый Shift и `Cmd+Shift+F13`.
+//!
 //! Проверяемое различие двух «глухих» состояний: невыданное право (тап не создаётся) и активный
 //! безопасный ввод (тап создаётся, но обычных клавиш не видит). Первая строка отвечает на первый
 //! вопрос, вторая — на второй.
@@ -45,6 +49,9 @@ fn main() {
     }
     if first.as_deref() == Some("focus") {
         return probe_focus();
+    }
+    if first.as_deref() == Some("inject") {
+        return probe_inject();
     }
     let seconds = first
         .and_then(|arg| arg.parse::<u64>().ok())
@@ -294,6 +301,144 @@ fn probe_focus() {
                 app.bundle.as_deref().unwrap_or("(нет)")
             ),
         }
+    }
+}
+
+/// Впрыск: различаются ли стороны клавиши в кодах, видит ли `CGEventSourceKeyState` нашу
+/// синтетику, и сколько стоит целый аккорд.
+///
+/// Вопрос практический: `wait_for_release` и `force_release` читают ровно то состояние, которым мы
+/// сами помечаем нажатые клавиши. Если собственный key-down остаётся «нажатым», ожидание отпускания
+/// будет ждать нас самих, а `force_release` начнёт гасить то, что уже погасили.
+fn probe_inject() {
+    println!("право «Расширенные возможности»: {}", permissions::trusted());
+    println!("{}", secure::journal_line());
+
+    println!("коды по стороне клавиши:");
+    for (label, pair) in [
+        (
+            "ctrl",
+            [
+                PhysicalKey::new(KeyId::Ctrl, Side::Left),
+                PhysicalKey::new(KeyId::Ctrl, Side::Right),
+            ],
+        ),
+        (
+            "shift",
+            [
+                PhysicalKey::new(KeyId::Shift, Side::Left),
+                PhysicalKey::new(KeyId::Shift, Side::Right),
+            ],
+        ),
+        (
+            "cmd",
+            [
+                PhysicalKey::new(KeyId::Win, Side::Left),
+                PhysicalKey::new(KeyId::Win, Side::Right),
+            ],
+        ),
+    ] {
+        println!(
+            "   {label}: {} → код {}, {} → код {}",
+            pair[0].display(),
+            keycode::encode(pair[0]).map_or_else(|| "?".into(), |c| c.to_string()),
+            pair[1].display(),
+            keycode::encode(pair[1]).map_or_else(|| "?".into(), |c| c.to_string()),
+        );
+    }
+
+    // Состояние проверяем на одиночном правом Shift: он ни в какое системное сочетание не входит,
+    // и прогон не может ничего скопировать или вставить в фокусном окне.
+    let shift = [PhysicalKey::new(KeyId::Shift, Side::Right)];
+    let names = |keys: &[PhysicalKey]| -> String {
+        if keys.is_empty() {
+            "нет".into()
+        } else {
+            keys.iter()
+                .map(|k| k.display())
+                .collect::<Vec<_>>()
+                .join(",")
+        }
+    };
+
+    println!(
+        "до впрыска нажатыми считаются: {}",
+        names(&inject::held_keys(&shift))
+    );
+    let start = Instant::now();
+    inject::send_keys(&shift, true).expect("key-down не отправлен");
+    println!(
+        "key-down правого Shift: {} мс",
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+    for pause_ms in [0u64, 10, 100] {
+        if pause_ms > 0 {
+            std::thread::sleep(Duration::from_millis(pause_ms));
+        }
+        println!(
+            "   через {pause_ms} мс после key-down нажатыми считаются: {}",
+            names(&inject::held_keys(&shift))
+        );
+    }
+
+    let start = Instant::now();
+    inject::send_keys(&shift, false).expect("key-up не отправлен");
+    println!(
+        "key-up правого Shift: {} мс",
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+    for pause_ms in [0u64, 10, 100, 500] {
+        if pause_ms > 0 {
+            std::thread::sleep(Duration::from_millis(pause_ms));
+        }
+        println!(
+            "   через {pause_ms} мс после key-up нажатыми считаются: {}",
+            names(&inject::held_keys(&shift))
+        );
+    }
+
+    let start = Instant::now();
+    let still = inject::wait_for_release(&shift, Duration::from_millis(250));
+    println!(
+        "wait_for_release(250 мс) по отпущенной клавише: {} мс, нажатыми остались: {}",
+        start.elapsed().as_secs_f64() * 1000.0,
+        names(&still)
+    );
+    match inject::force_release(&shift) {
+        Ok(released) => println!("force_release отпустил: {}", names_len(&released)),
+        Err(err) => println!("force_release ошибка: {err:?}"),
+    }
+
+    // Цена настоящего аккорда: `Cmd+Shift+F13` — та же длина, что у `Cmd+C`, но без системного
+    // смысла, поэтому замер не трогает буфер и не вставляет символ в фокусное поле.
+    let chord = [
+        PhysicalKey::new(KeyId::Win, Side::Left),
+        PhysicalKey::new(KeyId::Shift, Side::Right),
+        PhysicalKey::new(KeyId::Function(13), Side::Any),
+    ];
+    let codes = chord
+        .iter()
+        .map(|k| keycode::encode(*k).map_or_else(|| "?".into(), |c| c.to_string()))
+        .collect::<Vec<_>>()
+        .join("+");
+    let start = Instant::now();
+    inject::send_keys(&chord, true).expect("аккорд не отправлен");
+    let down_ms = start.elapsed().as_secs_f64() * 1000.0;
+    std::thread::sleep(Duration::from_millis(40));
+    let start = Instant::now();
+    inject::send_keys(&chord, false).expect("аккорд не отпущен");
+    println!(
+        "аккорд {codes} (коды): key-down {down_ms} мс, key-up {} мс, пауза между ними 40 мс",
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+}
+
+/// Список имён, которые уже готовы к печати (`force_release` отдаёт строки, а не клавиши).
+fn names_len(names: &[String]) -> String {
+    if names.is_empty() {
+        "нет".into()
+    } else {
+        names.join(",")
     }
 }
 
