@@ -30,6 +30,9 @@
 //! Режим `switch-mac-probe letter` — контрольный прогон той же формы, но с буквой вместо второй
 //! клавиши модификатора: он отделяет потерю кейапа от раннего финала по сверке группы.
 //!
+//! Режим `switch-mac-probe keys <комбинация>…` — впрыск любых комбинаций по именам конфига (Tab,
+//! Space, Enter). Нужен, чтобы дойти до кнопки «Сохранить» без человека.
+//!
 //! Проверяемое различие двух «глухих» состояний: невыданное право (тап не создаётся) и активный
 //! безопасный ввод (тап создаётся, но обычных клавиш не видит). Первая строка отвечает на первый
 //! вопрос, вторая — на второй.
@@ -42,7 +45,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use switch_core::clipboard::Clipboard;
-use switch_core::hotkey::{KeyId, PhysicalKey, Side};
+use switch_core::hotkey::{KeyId, PhysicalKey, Side, Spec};
 use switch_core::input::{Control, EventHandler, KeyEvent};
 use switch_mac::{clipboard, focus, inject, keycode, layout, permissions, secure, tap};
 
@@ -65,6 +68,9 @@ fn main() {
     }
     if first.as_deref() == Some("letter") {
         return probe_shift_letter();
+    }
+    if first.as_deref() == Some("keys") {
+        return probe_keys(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     let seconds = first
         .and_then(|arg| arg.parse::<u64>().ok())
@@ -358,6 +364,51 @@ fn probe_shift_letter() {
             ("keyup   LShift", &left, false, 40),
         ],
     );
+}
+
+/// Впрыск по именам из конфига: `switch-mac-probe keys Tab Tab Space`.
+///
+/// Нужен, чтобы проверить весь путь окна без человека: набранную комбинацию ещё надо отправить в
+/// Rust, а «Сохранить» — кнопка, до которой на macOS можно дойти с клавиатуры. Каждый аргумент —
+/// одна комбинация (клавиши внутри неё нажимаются вместе), между комбинациями пауза 60 мс. Имена
+/// разбирает наш же `Spec::parse`, поэтому список не может разъехаться с таблицей кодов.
+fn probe_keys(names: &[String]) {
+    println!("право «Расширенные возможности»: {}", permissions::trusted());
+    println!("{}", secure::journal_line());
+    if names.is_empty() {
+        println!("пусто: передайте комбинации словами, например `keys Tab Tab Space`");
+        return;
+    }
+    let start = Instant::now();
+    for raw in names {
+        let spec = match Spec::parse(raw) {
+            Ok(spec) => spec,
+            Err(err) => {
+                println!("{raw}: НЕ комбинация — {err}");
+                continue;
+            }
+        };
+        let keys: Vec<PhysicalKey> = spec
+            .tokens
+            .iter()
+            .map(|token| PhysicalKey::new(token.id, token.side))
+            .collect();
+        let call = Instant::now();
+        let note = match inject::send_keys(&keys, true)
+            .and_then(|_| {
+                std::thread::sleep(Duration::from_millis(30));
+                inject::send_keys(&keys, false)
+            }) {
+            Ok(()) => "ок".to_string(),
+            Err(err) => format!("ОТКАЗ — {err}"),
+        };
+        println!(
+            "{raw}: {note} ({} мс, +{} мс от старта)",
+            call.elapsed().as_millis(),
+            start.elapsed().as_millis()
+        );
+        std::thread::sleep(Duration::from_millis(60));
+    }
 }
 
 /// Отправить набор клавиш с выдержками и напечатать цену каждого шага.
