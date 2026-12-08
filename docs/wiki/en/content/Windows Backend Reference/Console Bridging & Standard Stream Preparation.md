@@ -68,13 +68,13 @@ graph TB
 ```
 
 **Diagram sources**
-- [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/app/src/main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
+- [main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
+- [main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 **Section sources**
-- [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
+- [main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 ## Core Components
@@ -137,7 +137,7 @@ flowchart TD
 
 **Diagram sources**
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
-- [crates/app/src/main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
+- [main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
 
 ## Detailed Component Analysis
 
@@ -188,11 +188,11 @@ sequenceDiagram
 
 **Diagram sources**
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
-- [crates/app/src/main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
+- [main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
 
 **Section sources**
 - [crates/win/src/console.rs:101-143](file://crates/win/src/console.rs#L101-L143)
-- [crates/app/src/main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
+- [main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
 
 ### `flush_input()` — clearing the console input buffer
 
@@ -224,11 +224,11 @@ flowchart TD
 
 **Diagram sources**
 - [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
-- [crates/app/src/main.rs:882-891](file://crates/app/src/main.rs#L882-L891)
+- [main.rs:882-891](file://crates/app/src/main.rs#L882-L891)
 
 **Section sources**
 - [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
-- [crates/app/src/main.rs:882-891](file://crates/app/src/main.rs#L882-L891)
+- [main.rs:882-891](file://crates/app/src/main.rs#L882-L891)
 
 ### `open_device(name, write)` — opening `CONIN$`, `CONOUT$`, `NUL`
 
@@ -344,7 +344,7 @@ stateDiagram-v2
 
 **Diagram sources**
 - [crates/win/src/console.rs:146-177](file://crates/win/src/console.rs#L146-L177)
-- [crates/app/src/main.rs:166-170](file://crates/app/src/main.rs#L166-L170)
+- [main.rs:166-170](file://crates/app/src/main.rs#L166-L170)
 
 **Section sources**
 - [crates/win/src/console.rs:146-177](file://crates/win/src/console.rs#L146-L177)
@@ -423,9 +423,9 @@ External consumers:
 Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")]` at the top of its translation unit, marking the entire binary as a GUI process. This is what makes [`prepare_stdio()`](#preparestdio--idempotent-stdio-preparation) necessary in the first place.
 
 **Section sources**
-- [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/app/src/main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
-- [crates/app/src/main.rs:882-891](file://crates/app/src/main.rs#L882-L891)
+- [main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
+- [main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
+- [main.rs:882-891](file://crates/app/src/main.rs#L882-L891)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 ## Performance Considerations
@@ -447,8 +447,8 @@ Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")
 **Resolution.** Ensure `prepare_stdio()` is invoked before any logging occurs. In this project it is the first statement in `main` and guarded by `#[cfg(windows)]`. Also verify the build profile targets the `windows` platform so `windows_subsystem = "windows"` is applied.
 
 **Section sources**
-- [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/app/src/main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
+- [main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
+- [main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
 
 ### Symptom: output disappears when `--print-config` is invoked from `cmd`
 
@@ -459,7 +459,7 @@ Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")
 **Resolution.** Confirm that `prepare_stdio()` runs as the very first thing in `main`, before argument parsing and before any `println!`. Note that `--print-config` and `--print-log` branches in `main` execute *after* `prepare_stdio()`, so they are protected. Verify `switch.bat` does not wrap the executable in a way that isolates it from its console (the current script uses plain `%EXE%` invocation, which is correct).
 
 **Section sources**
-- [crates/app/src/main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
+- [main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
 - [crates/win/src/console.rs:76-95](file://crates/win/src/console.rs#L76-L95)
 
 ### Symptom: tests break because stdio was replaced with `NUL`
@@ -493,7 +493,7 @@ Note that `main.rs` applies `#![cfg_attr(windows, windows_subsystem = "windows")
 
 **Section sources**
 - [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
-- [crates/app/src/main.rs:882-891](file://crates/app/src/main.rs#L882-L891)
+- [main.rs:882-891](file://crates/app/src/main.rs#L882-L891)
 
 ## Conclusion
 

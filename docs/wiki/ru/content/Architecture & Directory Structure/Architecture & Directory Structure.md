@@ -50,7 +50,7 @@
 
 **Источники раздела**
 - [crates/core/src/lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
-- [crates/app/src/main.rs:1-54](file://crates/app/src/main.rs#L1-L54)
+- [main.rs:1-54](file://crates/app/src/main.rs#L1-L54)
 - [crates/stub/src/main.rs:1-37](file://crates/stub/src/main.rs#L1-L37)
 
 ## Структура проекта
@@ -358,8 +358,8 @@ flowchart TD
 Заметное ограничение: `main.rs` монолитен — разбор CLI, сборка опций и оркестрация конвейера лежат в одном большом файле вместо более дробных модулей.
 
 **Источники раздела**
-- [crates/app/src/main.rs:156-286](file://crates/app/src/main.rs#L156-L286)
-- [crates/app/src/main.rs:2061-2108](file://crates/app/src/main.rs#L2061-L2108)
+- [main.rs:156-286](file://crates/app/src/main.rs#L156-L286)
+- [main.rs:2079-2126](file://crates/app/src/main.rs#L2079-L2126)
 - [crates/core/src/record.rs:97-274](file://crates/core/src/record.rs#L97-L274)
 
 ### Проверочная заглушка
@@ -450,7 +450,7 @@ QEX Switch разделяет платформенно-нейтральное п
 - [crates/win/src/instance.rs:14-60](file://crates/win/src/instance.rs#L14-L60)
 - [crates/win/src/ipc.rs:49-105](file://crates/win/src/ipc.rs#L49-L105)
 - [crates/core/src/journal.rs:49-124](file://crates/core/src/journal.rs#L49-L124)
-- [crates/app/src/main.rs:1-62](file://crates/app/src/main.rs#L1-L62)
+- [main.rs:1-62](file://crates/app/src/main.rs#L1-L62)
 
 ### Последовательность данных: от нажатия клавиши до перекодировки буфера обмена
 ```mermaid

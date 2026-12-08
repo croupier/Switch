@@ -190,9 +190,9 @@ The help output documents roughly the following flags:
 Flag-name normalization treats different spellings such as `--set-hotkey`, `--SetHotKey`, and `--set_hot_key` as the same key. Several combinations are explicitly rejected rather than silently chosen.
 
 **Section sources**
-- [main.rs:81-138](file://crates/app/src/main.rs#L82-L139)
+- [main.rs:82-139](file://crates/app/src/main.rs#L82-L139)
 - [main.rs:139-179](file://crates/app/src/main.rs#L139-L179)
-- [main.rs:1587-1702](file://crates/app/src/main.rs#L1635-L1750)
+- [main.rs:1653-1768](file://crates/app/src/main.rs#L1653-L1768)
 
 ### Main entry sequence
 
@@ -339,8 +339,8 @@ Validation rejects:
 This design keeps non-invasive inspection tools compatible with a running listener while forcing mutually exclusive modes into explicit errors.
 
 **Section sources**
-- [main.rs:1587-1702](file://crates/app/src/main.rs#L1635-L1750)
-- [main.rs:1783-1851](file://crates/app/src/main.rs#L1831-L1899)
+- [main.rs:1653-1768](file://crates/app/src/main.rs#L1653-L1768)
+- [main.rs:1849-1917](file://crates/app/src/main.rs#L1849-L1917)
 
 ### Main run loop
 
@@ -508,7 +508,7 @@ Important practical behavior:
 
 Design points:
 
-- The icon thread exists because the hook message pump already occupies the main thread’s message processing.
+- The icon thread exists because the main thread does not pump messages at all: it waits for the listener, and the hook message pump lives on a dedicated thread named `tap` (see `run`).
 - The tray thread uses `GetMessageW`, `TranslateMessageW`, and `DispatchMessageW`.
 - Icon images are embedded via `include_bytes!` from generated `.rgba` files.
 - `thread_local!` stores the `TrayIcon` so handlers can update the picture without crossing trait bounds.

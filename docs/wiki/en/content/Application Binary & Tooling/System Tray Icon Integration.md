@@ -112,7 +112,7 @@ Errors during spawn are intentionally dropped — an absent tray icon should nev
 
 **Section sources**
 - [tray.rs:334-339](file://crates/app/src/tray.rs#L334-L339)
-- [main.rs:1060-1064](file://crates/app/src/main.rs#L1108-L1112)
+- [main.rs:1108-1112](file://crates/app/src/main.rs#L1108-L1112)
 
 ### Message-Only Window Pump
 
@@ -203,7 +203,7 @@ The record spawner is deduplicated: it keeps a `static RECORD: Mutex<Option<Chil
 
 ## Architecture Overview
 
-The following diagram maps the runtime interaction between the main thread, the tray thread, and the hook backend, including the balloon notification path.
+The following diagram maps the runtime interaction between the main thread, the tray thread, the listener thread (`tap`) and the hook backend, including the balloon notification path.
 
 ```mermaid
 sequenceDiagram

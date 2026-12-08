@@ -50,7 +50,7 @@ The design centers on one abstraction — `InputBackend` — as the sole hardwar
 
 **Section sources**
 - [crates/core/src/lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
-- [crates/app/src/main.rs:1-54](file://crates/app/src/main.rs#L1-L54)
+- [main.rs:1-54](file://crates/app/src/main.rs#L1-L54)
 - [crates/stub/src/main.rs:1-37](file://crates/stub/src/main.rs#L1-L37)
 
 ## Project Structure
@@ -356,8 +356,8 @@ Because the handler lives in a static, the hook and pump are effectively single-
 A known limitation worth noting: `main.rs` is monolithic, bundling CLI parsing, option wiring, and pipeline orchestration in one large file rather than splitting further modules.
 
 **Section sources**
-- [crates/app/src/main.rs:156-286](file://crates/app/src/main.rs#L156-L286)
-- [crates/app/src/main.rs:2061-2108](file://crates/app/src/main.rs#L2061-L2108)
+- [main.rs:156-286](file://crates/app/src/main.rs#L156-L286)
+- [main.rs:2079-2126](file://crates/app/src/main.rs#L2079-L2126)
 - [crates/core/src/record.rs:97-274](file://crates/core/src/record.rs#L97-L274)
 
 ### Verification Stub
@@ -448,7 +448,7 @@ QEX Switch separates platform-neutral behavior from OS plumbing with a clean ker
 - [crates/win/src/instance.rs:14-60](file://crates/win/src/instance.rs#L14-L60)
 - [crates/win/src/ipc.rs:49-105](file://crates/win/src/ipc.rs#L49-L105)
 - [crates/core/src/journal.rs:49-124](file://crates/core/src/journal.rs#L49-L124)
-- [crates/app/src/main.rs:1-62](file://crates/app/src/main.rs#L1-L62)
+- [main.rs:1-62](file://crates/app/src/main.rs#L1-L62)
 
 ### Data Flow Sequence: Keypress Through to Clipboard Recode
 ```mermaid

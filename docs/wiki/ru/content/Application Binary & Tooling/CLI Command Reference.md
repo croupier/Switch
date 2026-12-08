@@ -191,7 +191,7 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:102](file://crates/app/src/main.rs#L102)
-- [main.rs:1972-2000](file://crates/app/src/main.rs#L2020-L2048)
+- [main.rs:2038-2066](file://crates/app/src/main.rs#L2038-L2066)
 
 #### `--selftest [spec]`
 
@@ -210,7 +210,7 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:103](file://crates/app/src/main.rs#L103)
-- [main.rs:1972-2000](file://crates/app/src/main.rs#L2020-L2048)
+- [main.rs:2038-2066](file://crates/app/src/main.rs#L2038-L2066)
 
 #### `--set-hotkey` / `--set-double-hotkey`
 
@@ -226,7 +226,7 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:105](file://crates/app/src/main.rs#L105)
-- [main.rs:1682-1781](file://crates/app/src/main.rs#L1730-L1829)
+- [main.rs:1748-1847](file://crates/app/src/main.rs#L1748-L1847)
 
 #### `--spy-keys [--spy-ms <ms>]`
 
@@ -243,7 +243,7 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:107-109](file://crates/app/src/main.rs#L107-L109)
-- [main.rs:1803-1868](file://crates/app/src/main.rs#L1851-L1916)
+- [main.rs:1869-1934](file://crates/app/src/main.rs#L1869-L1934)
 
 #### `--consume`
 
@@ -256,7 +256,7 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:112](file://crates/app/src/main.rs#L112)
-- [main.rs:918-923](file://crates/app/src/main.rs#L966-L971)
+- [main.rs:966-971](file://crates/app/src/main.rs#L966-L971)
 
 #### `--count N`
 
@@ -269,7 +269,7 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:120](file://crates/app/src/main.rs#L120)
-- [main.rs:1972-2000](file://crates/app/src/main.rs#L2020-L2048)
+- [main.rs:2038-2066](file://crates/app/src/main.rs#L2038-L2066)
 
 #### `--gap-ms`
 
@@ -281,8 +281,8 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:121](file://crates/app/src/main.rs#L121)
-- [main.rs:2066](file://crates/app/src/main.rs#L2114)
-- [main.rs:1972-2000](file://crates/app/src/main.rs#L2020-L2048)
+- [main.rs:2132](file://crates/app/src/main.rs#L2132)
+- [main.rs:2038-2066](file://crates/app/src/main.rs#L2038-L2066)
 
 #### `--hold-ms`
 
@@ -294,8 +294,8 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:122](file://crates/app/src/main.rs#L122)
-- [main.rs:2067](file://crates/app/src/main.rs#L2115)
-- [main.rs:1181-1201](file://crates/app/src/main.rs#L1229-L1249)
+- [main.rs:2133](file://crates/app/src/main.rs#L2133)
+- [main.rs:1229-1249](file://crates/app/src/main.rs#L1229-L1249)
 
 #### `--linger-ms`
 
@@ -307,8 +307,8 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:123](file://crates/app/src/main.rs#L123)
-- [main.rs:2069](file://crates/app/src/main.rs#L2117)
-- [main.rs:1972-2000](file://crates/app/src/main.rs#L2020-L2048)
+- [main.rs:2135](file://crates/app/src/main.rs#L2135)
+- [main.rs:2038-2066](file://crates/app/src/main.rs#L2038-L2066)
 
 #### `--settle-ms`
 
@@ -320,8 +320,8 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:126](file://crates/app/src/main.rs#L126)
-- [main.rs:2068](file://crates/app/src/main.rs#L2116)
-- [main.rs:1479-1482](file://crates/app/src/main.rs#L1527-L1530)
+- [main.rs:2134](file://crates/app/src/main.rs#L2134)
+- [main.rs:1545-1548](file://crates/app/src/main.rs#L1545-L1548)
 
 #### `--signal reload|takeover|pause|mute|resume`
 
@@ -348,7 +348,7 @@ flowchart TD
 **Источники раздела**
 - [main.rs:115](file://crates/app/src/main.rs#L115)
 - [main.rs:692-708](file://crates/app/src/main.rs#L692-L708)
-- [main.rs:2125-2133](file://crates/app/src/main.rs#L2173-L2181)
+- [main.rs:2191-2199](file://crates/app/src/main.rs#L2191-L2199)
 - [ipc.rs:61-71](file://crates/win/src/ipc.rs#L61-L71)
 - [ipc.rs:78-92](file://crates/win/src/ipc.rs#L78-L92)
 - [ipc.rs:360-384](file://crates/win/src/ipc.rs#L360-L384)
@@ -371,7 +371,7 @@ flowchart TD
 - [main.rs:580-623](file://crates/app/src/main.rs#L580-L623)
 - [main.rs:531-553](file://crates/app/src/main.rs#L531-L553)
 - [main.rs:670-680](file://crates/app/src/main.rs#L670-L680)
-- [main.rs:2137-2144](file://crates/app/src/main.rs#L2185-L2192)
+- [main.rs:2203-2210](file://crates/app/src/main.rs#L2203-L2210)
 
 #### `--print-config`
 
@@ -424,7 +424,7 @@ flowchart TD
 - [main.rs:133](file://crates/app/src/main.rs#L133)
 - [main.rs:241-245](file://crates/app/src/main.rs#L241-L245)
 - [main.rs:722-757](file://crates/app/src/main.rs#L722-L757)
-- [main.rs:2097-2110](file://crates/app/src/main.rs#L2145-L2158)
+- [main.rs:2163-2176](file://crates/app/src/main.rs#L2163-L2176)
 
 #### `--help` / `-h`
 
@@ -436,7 +436,7 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:186-188](file://crates/app/src/main.rs#L186-L188)
-- [main.rs:2149-2265](file://crates/app/src/main.rs#L2197-L2313)
+- [main.rs:2215-2331](file://crates/app/src/main.rs#L2215-L2331)
 
 ### Разбор аргументов (`parse_args`)
 
@@ -462,7 +462,7 @@ flowchart TD
 | Pause только для слушателя | `opts.pause.is_some()` + (`send` / `selftest` / `record` / `spy` / `signal`) | `--pause работает только у слушателя` |
 
 **Источники раздела**
-- [main.rs:2043-2147](file://crates/app/src/main.rs#L2091-L2195)
+- [main.rs:2109-2213](file://crates/app/src/main.rs#L2109-L2213)
 
 ### Путь ошибки при неверных аргументах
 
@@ -478,7 +478,7 @@ switch: <err>
 
 **Источники раздела**
 - [main.rs:179-185](file://crates/app/src/main.rs#L179-L185)
-- [main.rs:2043-2147](file://crates/app/src/main.rs#L2091-L2195)
+- [main.rs:2109-2213](file://crates/app/src/main.rs#L2109-L2213)
 
 ### Машина таймингов инъекции (`start_injector` и `tap`)
 
@@ -505,13 +505,13 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [main.rs:1972-2000](file://crates/app/src/main.rs#L2020-L2048)
-- [main.rs:2003-2013](file://crates/app/src/main.rs#L2051-L2061)
+- [main.rs:2038-2066](file://crates/app/src/main.rs#L2038-L2066)
+- [main.rs:2069-2079](file://crates/app/src/main.rs#L2069-L2079)
 
 `tap(backend, keys, hold_ms)` нажимает клавиши в порядке объявления, спит `hold_ms`, затем отпускает их в обратном порядке. Клавиши конкретизируются, чтобы стороны модификаторов стали точными (`Side::Any` разрешается в `Left`).
 
 **Источники раздела**
-- [main.rs:1972-2013](file://crates/app/src/main.rs#L2020-L2061)
+- [main.rs:2038-2079](file://crates/app/src/main.rs#L2038-L2079)
 
 ### Текст `usage()`
 
@@ -524,7 +524,7 @@ flowchart TD
 Ветка справки печатает её дословно через `print!(usage())`. Ветка ошибки встраивает её под `switch: <err>\n\n`.
 
 **Источники раздела**
-- [main.rs:2149-2265](file://crates/app/src/main.rs#L2197-L2313)
+- [main.rs:2215-2331](file://crates/app/src/main.rs#L2215-L2331)
 
 ## Анализ зависимостей
 
@@ -616,9 +616,9 @@ graph LR
 **Источники раздела**
 - [main.rs:179-185](file://crates/app/src/main.rs#L179-L185)
 - [main.rs:692-708](file://crates/app/src/main.rs#L692-L708)
-- [main.rs:918-923](file://crates/app/src/main.rs#L966-L971)
-- [main.rs:1803-1868](file://crates/app/src/main.rs#L1851-L1916)
-- [main.rs:1972-2000](file://crates/app/src/main.rs#L2020-L2048)
+- [main.rs:966-971](file://crates/app/src/main.rs#L966-L971)
+- [main.rs:1869-1934](file://crates/app/src/main.rs#L1869-L1934)
+- [main.rs:2038-2066](file://crates/app/src/main.rs#L2038-L2066)
 
 ## Заключение
 

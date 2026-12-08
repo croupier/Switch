@@ -74,7 +74,7 @@ graph TB
 
 **Источники диаграммы**  
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [crates/app/src/main.rs:454-900](file://crates/app/src/main.rs#L454-L900)
+- [main.rs:454-900](file://crates/app/src/main.rs#L454-L900)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 
 **Источники раздела**  
@@ -147,7 +147,7 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**  
-- [crates/app/src/main.rs:454-900](file://crates/app/src/main.rs#L454-L900)
+- [main.rs:454-900](file://crates/app/src/main.rs#L454-L900)
 - [crates/win/src/hook.rs:40-121](file://crates/win/src/hook.rs#L40-L121)
 - [crates/win/src/focus.rs:88-115](file://crates/win/src/focus.rs#L88-L115)
 
@@ -208,11 +208,11 @@ flowchart TD
   а не молчание.
 
 **Ссылки на раздел**
-- [crates/app/src/main.rs:82-93](file://crates/app/src/main.rs#L82-L93)
-- [crates/app/src/main.rs:1104-1108](file://crates/app/src/main.rs#L1104-L1108)
-- [crates/app/src/main.rs:1163-1173](file://crates/app/src/main.rs#L1163-L1173)
-- [crates/app/src/main.rs:1210-1229](file://crates/app/src/main.rs#L1210-L1229)
-- [crates/app/src/main.rs:1264-1272](file://crates/app/src/main.rs#L1264-L1272)
+- [main.rs:82-93](file://crates/app/src/main.rs#L82-L93)
+- [main.rs:1104-1108](file://crates/app/src/main.rs#L1104-L1108)
+- [main.rs:1163-1173](file://crates/app/src/main.rs#L1163-L1173)
+- [main.rs:1210-1229](file://crates/app/src/main.rs#L1210-L1229)
+- [main.rs:1264-1290](file://crates/app/src/main.rs#L1264-L1290)
 - [crates/core/src/engine.rs:531-542](file://crates/core/src/engine.rs#L531-L542)
 
 ## Подробный разбор компонентов
@@ -414,7 +414,7 @@ sequenceDiagram
 
 **Источники раздела**  
 - [crates/win/src/ipc.rs:1-251](file://crates/win/src/ipc.rs#L1-L251)
-- [crates/app/src/main.rs:947-1165](file://crates/app/src/main.rs#L947-L1165)
+- [main.rs:947-1165](file://crates/app/src/main.rs#L947-L1165)
 
 ### `instance.rs` — единственный экземпляр через именованный мьютекс
 
@@ -440,7 +440,7 @@ sequenceDiagram
 
 **Источники раздела**  
 - [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
-- [crates/app/src/main.rs:454-490](file://crates/app/src/main.rs#L454-L490)
+- [main.rs:454-490](file://crates/app/src/main.rs#L454-L490)
 
 ### `console.rs` — подключение stdio для бинарника с `windows_subsystem = "windows"`
 
@@ -466,7 +466,7 @@ sequenceDiagram
 
 **Источники раздела**  
 - [crates/win/src/console.rs:1-187](file://crates/win/src/console.rs#L1-L187)
-- [crates/app/src/main.rs:87-126](file://crates/app/src/main.rs#L87-L126)
+- [main.rs:87-126](file://crates/app/src/main.rs#L87-L126)
 
 ### `focus.rs` — отслеживание окна фокуса и фильтр консоли
 
@@ -500,7 +500,7 @@ flowchart TD
 
 **Источники диаграммы**  
 - [crates/win/src/focus.rs:1-200](file://crates/win/src/focus.rs#L1-L200)
-- [crates/app/src/main.rs:673-851](file://crates/app/src/main.rs#L673-L851)
+- [main.rs:673-851](file://crates/app/src/main.rs#L673-L851)
 
 **Источники раздела**  
 - [crates/win/src/focus.rs:1-200](file://crates/win/src/focus.rs#L1-L200)
@@ -596,7 +596,7 @@ graph LR
 - [crates/win/src/hook.rs:1-18](file://crates/win/src/hook.rs#L1-L18)
 - [crates/win/src/inject.rs:1-18](file://crates/win/src/inject.rs#L1-L18)
 - [crates/win/src/clipboard.rs:1-40](file://crates/win/src/clipboard.rs#L1-L40)
-- [crates/app/src/main.rs:454-900](file://crates/app/src/main.rs#L454-L900)
+- [main.rs:454-900](file://crates/app/src/main.rs#L454-L900)
 
 Сводка связности:
 
@@ -659,7 +659,7 @@ graph LR
 - [crates/win/src/clipboard.rs:1-40](file://crates/win/src/clipboard.rs#L1-L40)
 - [crates/win/src/ipc.rs:190-251](file://crates/win/src/ipc.rs#L190-L251)
 - [crates/win/src/hook.rs:40-90](file://crates/win/src/hook.rs#L40-L90)
-- [crates/app/src/main.rs:1023-1083](file://crates/app/src/main.rs#L1023-L1083)
+- [main.rs:1023-1083](file://crates/app/src/main.rs#L1023-L1083)
 
 ## Заключение
 

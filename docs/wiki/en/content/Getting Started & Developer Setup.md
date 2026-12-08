@@ -133,11 +133,11 @@ flowchart TD
 
 **Diagram sources **
 - [switch.bat:1-118](file://switch.bat#L1-L118)
-- [crates/app/src/main.rs:174-196](file://crates/app/src/main.rs#L174-L196)
+- [main.rs:174-196](file://crates/app/src/main.rs#L174-L196)
 
 **Section sources**
 - [switch.bat:9-77](file://switch.bat#L9-L77)
-- [crates/app/src/main.rs:156-164](file://crates/app/src/main.rs#L156-L164)
+- [main.rs:156-164](file://crates/app/src/main.rs#L156-L164)
 
 ## The Seven Menu Options Walkthrough
 Each option below corresponds to a branch inside `switch.bat`. Option 7 differs only by prefixing `--consume` to the listener invocation.
@@ -208,7 +208,7 @@ The log filename comes from `config.log_file` (defaults to `switch.log`). The ba
 **Section sources**
 - [crates/core/src/config.rs:39-124](file://crates/core/src/config.rs#L39-L124)
 - [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
-- [crates/app/src/main.rs:185-196](file://crates/app/src/main.rs#L185-L196)
+- [main.rs:185-196](file://crates/app/src/main.rs#L185-L196)
 
 ## How the Batch Wrapper Queries Paths Programmatically
 Rather than concatenating paths from `%~dp0`, the wrapper executes the built binary and reads its standard output. This guarantees the wrapper and the app agree on what counts as "the config".
@@ -243,12 +243,12 @@ sequenceDiagram
 
 **Diagram sources **
 - [switch.bat:27-39](file://switch.bat#L27-L39)
-- [crates/app/src/main.rs:174-196](file://crates/app/src/main.rs#L174-L196)
+- [main.rs:174-196](file://crates/app/src/main.rs#L174-L196)
 - [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
 
 **Section sources**
 - [switch.bat:27-39](file://switch.bat#L27-L39)
-- [crates/app/src/main.rs:2079-2090](file://crates/app/src/main.rs#L2079-L2090)
+- [main.rs:2097-2108](file://crates/app/src/main.rs#L2097-L2108)
 - [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
 
 ## Minimal config.json Reference
@@ -296,8 +296,8 @@ A helpful diagnostic trick: after changing `consume_hotkey` between `true` and `
 **Section sources**
 - [crates/core/src/record.rs:1-24](file://crates/core/src/record.rs#L1-L24)
 - [crates/core/src/config.rs:96-124](file://crates/core/src/config.rs#L96-L124)
-- [crates/app/src/main.rs:1700-1802](file://crates/app/src/main.rs#L1700-L1802)
-- [crates/app/src/main.rs:627-634](file://crates/app/src/main.rs#L627-L634)
+- [main.rs:1718-1820](file://crates/app/src/main.rs#L1718-L1820)
+- [main.rs:627-634](file://crates/app/src/main.rs#L627-L634)
 
 ## Troubleshooting Guide
 
@@ -336,7 +336,7 @@ A helpful diagnostic trick: after changing `consume_hotkey` between `true` and `
 
 **Section sources**
 - [switch.bat:9-39](file://switch.bat#L9-L39)
-- [crates/app/src/main.rs:439-513](file://crates/app/src/main.rs#L439-L513)
+- [main.rs:439-513](file://crates/app/src/main.rs#L439-L513)
 - [crates/core/src/config.rs:200-217](file://crates/core/src/config.rs#L200-L217)
 
 ## Architecture Overview
@@ -388,7 +388,7 @@ graph TB
 ```
 
 **Diagram sources **
-- [crates/app/src/main.rs:8-54](file://crates/app/src/main.rs#L8-L54)
+- [main.rs:8-54](file://crates/app/src/main.rs#L8-L54)
 - [crates/core/src/record.rs:1-24](file://crates/core/src/record.rs#L1-L24)
 - [crates/core/src/config.rs:171-227](file://crates/core/src/config.rs#L171-L227)
 - [crates/stub/src/main.rs:1-37](file://crates/stub/src/main.rs#L1-L37)
@@ -400,8 +400,8 @@ A few important design details worth noting up front:
 - On Windows, a global `RESTART` flag combined with `restart_self` allows a clean reload: the old process shuts down IPC and tray, then spawns a copy of itself with the same arguments, releasing the mutex in between.
 
 **Section sources**
-- [crates/app/src/main.rs:1-14](file://crates/app/src/main.rs#L1-L14)
-- [crates/app/src/main.rs:56-62](file://crates/app/src/main.rs#L56-L62)
+- [main.rs:1-14](file://crates/app/src/main.rs#L1-L14)
+- [main.rs:56-62](file://crates/app/src/main.rs#L56-L62)
 - [crates/core/src/record.rs:622-636](file://crates/core/src/record.rs#L622-L636)
 
 ## Conclusion

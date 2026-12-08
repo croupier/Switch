@@ -60,7 +60,7 @@ graph TB
 - [journal.rs:21-142](file://crates/core/src/journal.rs#L21-L142)
 - [config.rs:59-65](file://crates/core/src/config.rs#L59-L65)
 - [main.rs:253-270](file://crates/app/src/main.rs#L253-L270)
-- [main.rs:830-862](file://crates/app/src/main.rs#L878-L910)
+- [main.rs:878-910](file://crates/app/src/main.rs#L878-L910)
 
 **Section sources**
 - [journal.rs:21-142](file://crates/core/src/journal.rs#L21-L142)
@@ -139,7 +139,7 @@ sequenceDiagram
 **Diagram sources**
 - [journal.rs:49-81](file://crates/core/src/journal.rs#L49-L81)
 - [main.rs:253-270](file://crates/app/src/main.rs#L253-L270)
-- [main.rs:1280-1348](file://crates/app/src/main.rs#L1328-L1396)
+- [main.rs:1346-1414](file://crates/app/src/main.rs#L1346-L1414)
 
 **Section sources**
 - [journal.rs:49-124](file://crates/core/src/journal.rs#L49-L124)
@@ -220,7 +220,7 @@ Lifecycle writes also occur around restart handling: the process prints the comm
 **Section sources**
 - [main.rs:253-270](file://crates/app/src/main.rs#L253-L270)
 - [main.rs:325-372](file://crates/app/src/main.rs#L325-L372)
-- [main.rs:830-862](file://crates/app/src/main.rs#L878-L910)
+- [main.rs:878-910](file://crates/app/src/main.rs#L878-L910)
 
 ### Integration Point 3 — Rule Match Writes (`deliver()` in `main.rs`)
 
@@ -229,7 +229,7 @@ Engine rules themselves do not call the journal directly. Instead, `engine.rs::o
 The `consume` field is resolved by the rule engine itself — decisions are made on key release, when held keys can finally be hidden retroactively — and is propagated into the `Fire` that reaches `deliver`. Consequently, a single matched rule produces exactly one `fired:` line whose `keys=` column lists every physical key involved, together with timestamps around recode and action phases. There is no per-completion firing loop; the journal reflects one emission per rule that actually fired.
 
 **Section sources**
-- [main.rs:1280-1348](file://crates/app/src/main.rs#L1328-L1396)
+- [main.rs:1346-1414](file://crates/app/src/main.rs#L1346-L1414)
 - [engine.rs:55-106](file://crates/core/src/engine.rs#L55-L106)
 - [engine.rs:441-466](file://crates/core/src/engine.rs#L441-L466)
 
@@ -239,7 +239,7 @@ The `consume` field is resolved by the rule engine itself — decisions are made
 
 **Section sources**
 - [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)
-- [main.rs:1339-1347](file://crates/app/src/main.rs#L1387-L1395)
+- [main.rs:1405-1413](file://crates/app/src/main.rs#L1405-L1413)
 
 ### `--print-log` Display
 
@@ -266,7 +266,7 @@ Every `fired:` line corresponds to exactly one matched rule, and the decision ab
 
 **Section sources**
 - [journal.rs:109-124](file://crates/core/src/journal.rs#L109-L124)
-- [main.rs:1280-1348](file://crates/app/src/main.rs#L1328-L1396)
+- [main.rs:1346-1414](file://crates/app/src/main.rs#L1346-L1414)
 
 ## Dependency Analysis
 
@@ -338,7 +338,7 @@ Several characteristics follow directly from the implementation.
 
 **Section sources**
 - [journal.rs:54-81](file://crates/core/src/journal.rs#L54-L81)
-- [main.rs:830-862](file://crates/app/src/main.rs#L878-L910)
+- [main.rs:878-910](file://crates/app/src/main.rs#L878-L910)
 
 ## Troubleshooting Guide
 
@@ -353,9 +353,9 @@ Common symptoms and their origins:
 
 **Section sources**
 - [journal.rs:102-107](file://crates/core/src/journal.rs#L102-L107)
-- [main.rs:1280-1348](file://crates/app/src/main.rs#L1328-L1396)
-- [main.rs:860-862](file://crates/app/src/main.rs#L908-L910)
-- [main.rs:1824-1839](file://crates/app/src/main.rs#L1872-L1887)
+- [main.rs:1346-1414](file://crates/app/src/main.rs#L1346-L1414)
+- [main.rs:908-910](file://crates/app/src/main.rs#L908-L910)
+- [main.rs:1890-1905](file://crates/app/src/main.rs#L1890-L1905)
 - [main.rs:194-199](file://crates/app/src/main.rs#L194-L199)
 
 ## Conclusion

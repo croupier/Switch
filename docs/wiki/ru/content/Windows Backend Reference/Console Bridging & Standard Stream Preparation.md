@@ -68,13 +68,13 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/app/src/main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
+- [main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
+- [main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 **Источники раздела**
-- [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
+- [main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 ## Основные компоненты
@@ -137,7 +137,7 @@ flowchart TD
 
 **Источники диаграммы**
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
-- [crates/app/src/main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
+- [main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
 
 ## Подробный анализ компонентов
 
@@ -188,11 +188,11 @@ sequenceDiagram
 
 **Источники диаграммы**
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
-- [crates/app/src/main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
+- [main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
 
 **Источники раздела**
 - [crates/win/src/console.rs:101-143](file://crates/win/src/console.rs#L101-L143)
-- [crates/app/src/main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
+- [main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
 
 ### `flush_input()` — очистка буфера ввода консоли
 
@@ -224,11 +224,11 @@ flowchart TD
 
 **Источники диаграммы**
 - [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
-- [crates/app/src/main.rs:882-891](file://crates/app/src/main.rs#L882-L891)
+- [main.rs:882-891](file://crates/app/src/main.rs#L882-L891)
 
 **Источники раздела**
 - [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
-- [crates/app/src/main.rs:882-891](file://crates/app/src/main.rs#L882-L891)
+- [main.rs:882-891](file://crates/app/src/main.rs#L882-L891)
 
 ### `open_device(name, write)` — открытие `CONIN$`, `CONOUT$`, `NUL`
 
@@ -344,7 +344,7 @@ stateDiagram-v2
 
 **Источники диаграммы**
 - [crates/win/src/console.rs:146-177](file://crates/win/src/console.rs#L146-L177)
-- [crates/app/src/main.rs:166-170](file://crates/app/src/main.rs#L166-L170)
+- [main.rs:166-170](file://crates/app/src/main.rs#L166-L170)
 
 **Источники раздела**
 - [crates/win/src/console.rs:146-177](file://crates/win/src/console.rs#L146-L177)
@@ -423,9 +423,9 @@ graph LR
 Заметьте: `main.rs` в начале единицы трансляции применяет `#![cfg_attr(windows, windows_subsystem = "windows")]`, помечая весь бинарник GUI-процессом. Именно поэтому [`prepare_stdio()`](#prepare_stdio--идемпотентная-подготовка-stdio) вообще оказалась нужна.
 
 **Источники раздела**
-- [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/app/src/main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
-- [crates/app/src/main.rs:882-891](file://crates/app/src/main.rs#L882-L891)
+- [main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
+- [main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
+- [main.rs:882-891](file://crates/app/src/main.rs#L882-L891)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 ## Соображения по производительности
@@ -447,8 +447,8 @@ graph LR
 **Решение.** Убедитесь, что `prepare_stdio()` вызвана до первого логирования. В этом проекте это первая инструкция `main` под защитой `#[cfg(windows)]`. Проверьте также, что профиль сборки нацелен на платформу `windows`, чтобы `windows_subsystem = "windows"` применялся.
 
 **Источники раздела**
-- [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [crates/app/src/main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
+- [main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
+- [main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
 
 ### Симптом: вывод пропадает при запуске `--print-config` из `cmd`
 
@@ -459,7 +459,7 @@ graph LR
 **Решение.** Убедитесь, что `prepare_stdio()` отрабатывает в `main` самым первым — до разбора аргументов и до любого `println!`. Ветки `--print-config` и `--print-log` в `main` исполняются *после* `prepare_stdio()`, так что они под защитой. Проверьте, что `switch.bat` не оборачивает исполняемый файл так, что тот изолируется от своей консоли (текущий скрипт использует прямой вызов `%EXE%` — это правильно).
 
 **Источники раздела**
-- [crates/app/src/main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
+- [main.rs:156-169](file://crates/app/src/main.rs#L156-L169)
 - [crates/win/src/console.rs:76-95](file://crates/win/src/console.rs#L76-L95)
 
 ### Симптом: тесты ломаются, потому что stdio заменён на `NUL`
@@ -493,7 +493,7 @@ graph LR
 
 **Источники раздела**
 - [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
-- [crates/app/src/main.rs:882-891](file://crates/app/src/main.rs#L882-L891)
+- [main.rs:882-891](file://crates/app/src/main.rs#L882-L891)
 
 ## Заключение
 
