@@ -16,7 +16,9 @@
 use std::iter::once;
 use std::sync::OnceLock;
 
-use windows::Win32::Foundation::{GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{
+    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, FindWindowW, GA_ROOT, GetAncestor,
@@ -24,10 +26,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, ShowWindow, WINDOW_STYLE, WNDCLASSW,
 };
 use windows::core::PCWSTR;
-
-/// «Имя класса уже занято» — единственный отказ регистрации, при котором окно всё равно создастся:
-/// класс в процессе есть, просто зарегистрирован не этим вызовом.
-const CLASS_ALREADY_EXISTS: u32 = 1410;
 
 /// Имя класса и заголовок: оба видны только в инспекторе окон, но должны быть узнаваемы.
 const CLASS_NAME: &str = "QEX.Switch.ClipboardOwner";
@@ -141,15 +139,16 @@ fn register_class() -> Result<(), String> {
                 return Ok(());
             }
             // SAFETY: код Win32 читаем сразу за отказом и в том же потоке.
-            let code = unsafe { GetLastError().0 };
-            if code == CLASS_ALREADY_EXISTS {
+            let code = unsafe { GetLastError() };
+            if code == ERROR_CLASS_ALREADY_EXISTS {
                 // Имя в процессе уже занято — значит класс зарегистрирован, и окно создастся.
                 // Свои сообщения мы всё равно не разбираем (см. [`wnd_proc`]), поэтому чужая
                 // процедура здесь не мешает.
                 return Ok(());
             }
             Err(format!(
-                "RegisterClassW для {CLASS_NAME} отказался (Windows {code})"
+                "RegisterClassW для {CLASS_NAME} отказался (Windows {})",
+                code.0
             ))
         })
         .clone()
