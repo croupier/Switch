@@ -1074,6 +1074,53 @@ mod tests {
         assert_eq!(e.on_key(up(LCTRL, STALE_GAP_MS + 25)).fires.len(), 1);
     }
 
+    /// Потерянное отпускание БУКВЫ держит «руки занятыми»: серия одиночного правила не закрывается,
+    /// и пока человек печатает непрерывно — с паузами короче `STALE_GAP_MS` — срабатываний нет
+    /// вовсе. Сброс по простою единственный рычаг: после него та же комбинация работает.
+    ///
+    /// Потерянное отпускание и честное удержание без состояния ОС неразличимы (автоповтор в хуке не
+    /// помечен, а модификаторы повторяться не обязаны), поэтому поведение зафиксировано тестом, а не
+    /// исправлено — правка требует сверки с состоянием клавиатуры в платформенном слое
+    /// (пункт 2.5 аудита 2026-12-08).
+    #[test]
+    fn a_lost_letter_release_blocks_the_hotkey_until_a_pause() {
+        let mut e = single("lctrl+lshift");
+        e.on_key(down(Q, 0));
+        // Отпускание Q потеряно. Дальше — обычная комбинация без единой паузы дольше STALE_GAP_MS.
+        e.on_key(down(LCTRL, 1000));
+        e.on_key(down(LSHIFT, 1010));
+        assert!(
+            e.on_key(up(LSHIFT, 1060)).fires.is_empty(),
+            "ctrl и потерянная q ещё в руках"
+        );
+        assert!(
+            e.on_key(up(LCTRL, 1070)).fires.is_empty(),
+            "серия не закрылась: руки не пусты"
+        );
+
+        // Контроль: та же комбинация без потерянной клавиши срабатывает сразу.
+        let mut clean = single("lctrl+lshift");
+        assert_eq!(
+            press_and_release(&mut clean, 1000, &[LCTRL, LSHIFT])
+                .fires
+                .len(),
+            1
+        );
+
+        // Простой дольше STALE_GAP_MS сбрасывает состояние, и комбинация снова работает.
+        let after = 1070 + STALE_GAP_MS + 1;
+        e.on_key(down(LCTRL, after));
+        e.on_key(down(LSHIFT, after + 10));
+        assert!(e.on_key(up(LSHIFT, after + 50)).fires.is_empty());
+        let fired = e.on_key(up(LCTRL, after + 60));
+        assert_eq!(
+            fired.fires.len(),
+            1,
+            "после простоя срабатывание обязано быть"
+        );
+        assert_eq!(fired.fires[0].at_ms, after + 60);
+    }
+
     #[test]
     fn injected_events_are_skipped_by_default() {
         let injected = KeyEvent {
@@ -1367,6 +1414,86 @@ mod tests {
             out.caps,
             Some(CapsPress::Hold),
             "таймер идёт от первого «вниз»"
+        );
+    }
+
+    /// Инвариант ветки автоповтора Caps: открытое нажатие существует, только пока сама Caps лежит в
+    /// `held`. Проверен на смешанной последовательности (переключатель поверх модификатора, поверх
+    /// буквы, автоповторы, отпускания) — если бы состояние рассинхронизировалось, следующий короткий
+    /// тап ушёл бы в автоповтор без нового решения. Пункт 2.6 аудита 2026-12-08 опасался именно
+    /// такого расхождения; замера его нет, поэтому вместо проверки «клавиша реально в руках» здесь
+    /// стоит фиксация инварианта.
+    #[test]
+    fn an_open_caps_press_always_has_the_key_in_held() {
+        let mut e = caps(Vec::new(), 400);
+        let events = [
+            down(CAPS, 0),
+            up(CAPS, 50),
+            down(LCTRL, 100),
+            down(CAPS, 110),
+            up(CAPS, 160),
+            up(LCTRL, 200),
+            down(CAPS, 300),
+            down(CAPS, 330),
+            down(CAPS, 360),
+            up(CAPS, 400),
+            down(Q, 500),
+            down(CAPS, 510),
+            up(CAPS, 560),
+            up(Q, 600),
+            down(CAPS, 700),
+            up(CAPS, 750),
+        ];
+        for ev in events {
+            e.on_key(ev);
+            assert!(
+                e.caps_press.is_none() || e.held.iter().any(|h| h.key == CAPS),
+                "открытое нажатие Caps осталось без самой Caps в руках"
+            );
+        }
+    }
+
+    /// Потерянное отпускание Caps: движок не знает, что клавиша ушла, и следующий короткий тап
+    /// попадает в ветку автоповтора. Порог «долгого» меряется от ПЕРВОГО нажатия, поэтому тап
+    /// получает `Hold` (рабочий поток включает toggle синтетикой) вместо `Switch`.
+    ///
+    /// Отличить такой тап от честного удержания нечем, поэтому поведение зафиксировано, а не
+    /// исправлено (пункт 2.6 аудита 2026-12-08). Граница вреда — `STALE_GAP_MS`: тап через простой
+    /// дольше него приходит уже на сброшенное состояние и снова даёт `Switch`.
+    #[test]
+    fn a_lost_caps_release_turns_the_next_tap_into_a_hold() {
+        let mut e = caps(Vec::new(), 400);
+        assert!(e.on_key(down(CAPS, 0)).consume, "нажатие спрятано");
+        // Отпускание потеряно: событий нет, открытое нажатие закрытым не считается.
+        assert!(
+            e.on_key(down(CAPS, 2000)).consume,
+            "тап ушёл в автоповтор открытого нажатия"
+        );
+        let out = e.on_key(up(CAPS, 2050));
+        assert_eq!(
+            out.caps,
+            Some(CapsPress::Hold),
+            "порог меряется от первого нажатия"
+        );
+        assert!(
+            out.consume,
+            "отпускание прячем: своего нажатия приложения не видели"
+        );
+
+        // Контроль 1: те же два тапа с видимыми отпусканиями — оба Switch.
+        let mut ok = caps(Vec::new(), 400);
+        assert_eq!(press_caps(&mut ok, 0, 50).caps, Some(CapsPress::Switch));
+        assert_eq!(press_caps(&mut ok, 5000, 50).caps, Some(CapsPress::Switch));
+
+        // Контроль 2: та же потеря, но тап через простой дольше STALE_GAP_MS — состояние сброшено,
+        // нажатие новое, и переключение раскладки на месте.
+        let mut healed = caps(Vec::new(), 400);
+        assert!(healed.on_key(down(CAPS, 0)).consume);
+        assert!(healed.on_key(down(CAPS, STALE_GAP_MS + 100)).consume);
+        assert_eq!(
+            healed.on_key(up(CAPS, STALE_GAP_MS + 150)).caps,
+            Some(CapsPress::Switch),
+            "простой сбрасывает открытое нажатие Caps"
         );
     }
 
