@@ -89,13 +89,13 @@ graph TB
 
 **Diagram sources**
 - [Cargo.toml:1-42](file://Cargo.toml#L1-L42)
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 
 **Section sources**
 - [Cargo.toml:1-42](file://Cargo.toml#L1-L42)
 - [.gitignore:1-4](file://.gitignore#L1-L4)
 - [.gitattributes:1-4](file://.gitattributes#L1-L4)
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 
 ## Core Components
 
@@ -428,7 +428,7 @@ graph LR
 - [Cargo.toml:1-42](file://Cargo.toml#L1-L42)
 - [.gitignore:1-4](file://.gitignore#L1-L4)
 - [.gitattributes:1-4](file://.gitattributes#L1-L4)
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 - [main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
 
 ## Performance Considerations
@@ -454,7 +454,7 @@ Common build/launch issues and their causes, drawn from the actual configuration
 5. **Console not visible when double-clicking** — expected behavior. `windows_subsystem = "windows"` removes the console; use `switch.bat` to get a console shell, or run from an existing terminal.
 
 **Section sources**
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
 - [main.rs:1-139](file://crates/app/src/main.rs#L1-L139)
 

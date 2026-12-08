@@ -91,13 +91,13 @@ graph TB
 
 **Источники схемы**
 - [Cargo.toml:1-42](file://Cargo.toml#L1-L42)
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 
 **Источники раздела**
 - [Cargo.toml:1-42](file://Cargo.toml#L1-L42)
 - [.gitignore:1-4](file://.gitignore#L1-L4)
 - [.gitattributes:1-4](file://.gitattributes#L1-L4)
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 
 ## Основные компоненты
 
@@ -431,7 +431,7 @@ graph LR
 - [Cargo.toml:1-42](file://Cargo.toml#L1-L42)
 - [.gitignore:1-4](file://.gitignore#L1-L4)
 - [.gitattributes:1-4](file://.gitattributes#L1-L4)
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 - [main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
 
 ## Вопросы производительности
@@ -457,7 +457,7 @@ graph LR
 5. **Консоль не видна при двойном клике** — ожидаемое поведение. `windows_subsystem = "windows"` убирает консоль; берите её через `switch.bat` или запускайте из уже открытого терминала.
 
 **Источники раздела**
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
 - [main.rs:1-139](file://crates/app/src/main.rs#L1-L139)
 

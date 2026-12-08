@@ -293,10 +293,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hook.rs (hook_proc):182-206](file://crates/win/src/hook.rs#L182-L206)
+- [hook.rs (hook_proc):141-162](file://crates/win/src/hook.rs#L141-L162)
 
 **Section sources**
-- [hook.rs (hook_proc):182-206](file://crates/win/src/hook.rs#L182-L206)
+- [hook.rs (hook_proc):141-162](file://crates/win/src/hook.rs#L141-L162)
 
 ### Consumer verification: stub
 `crates/stub/src/main.rs` is the consumer that verifies the resulting keystroke arrived in a target process. It writes a line containing timestamp, pid, rule, spec, keys, and note either to stdout or to a file given via `--log`. In this project, the synthetic input path feeds the same channel of environment variables that the stub consumes, so the presence of a stub log line confirms the synthetic `Ctrl+C` reached the target process.

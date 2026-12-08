@@ -99,7 +99,7 @@ graph TB
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 - [crates/app/Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
 - [crates/stub/Cargo.toml:1-14](file://crates/stub/Cargo.toml#L1-L14)
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 
 `crates/core` deliberately avoids Windows dependencies. Its package depends only on `serde`, `serde_json`, `thiserror`, and `chrono`. In contrast, `crates/win` directly depends on `switch-core` and the `windows` crate, while `crates/app` pulls in `switch-win` under a Windows target configuration and `crates/stub` pulls in `windows` only when targeting Windows. The core design contract is `InputBackend`; everything below that layer may vary by platform, and everything above can call back into the kernel through `Engine` and `Config`.
 
@@ -386,7 +386,7 @@ Important operational characteristics include:
 **Section sources**
 - [main.rs:1-219](file://crates/app/src/main.rs#L1-L219)
 - [crates/app/Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 
 ### Stub Action
 
@@ -469,7 +469,7 @@ Common situations and how the project explains them internally:
 The launcher script is a practical diagnostic surface. It prints the detected executable, asks the running binary for configuration and log paths, opens Notepad++ for editable inspection, kills any previous listener before starting a new one, and offers manual options including spy mode, recording, self-test, and quit.
 
 **Section sources**
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 - [crates/win/src/lib.rs:33-51](file://crates/win/src/lib.rs#L33-L51)
 - [crates/core/src/journal.rs:17-54](file://crates/core/src/journal.rs#L17-L54)
 - [crates/core/src/recode.rs:160-243](file://crates/core/src/recode.rs#L160-L243)

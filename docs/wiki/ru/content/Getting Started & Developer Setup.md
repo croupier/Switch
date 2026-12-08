@@ -132,7 +132,7 @@ flowchart TD
 ```
 
 **Источники схемы **
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 - [main.rs:164-186](file://crates/app/src/main.rs#L164-L186)
 
 **Источники раздела**

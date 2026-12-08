@@ -298,7 +298,7 @@ graph TB
 - [main.rs:219-578](file://crates/app/src/main.rs#L219-L578)
 - [record.rs:60-150](file://crates/core/src/record.rs#L60-L150)
 - [tray.rs:101-261](file://crates/app/src/tray.rs#L101-L261)
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 
 ## Подробный разбор компонентов
 
@@ -637,7 +637,7 @@ flowchart TD
 Самое важное правило эксплуатации: зависших слушателей убивают до запуска нового. Это предотвращает двойные действия, когда несколько процессов одновременно владеют хуками ввода.
 
 **Источники раздела**
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 
 ### Программа-заглушка для подтверждения хука
 
@@ -765,7 +765,7 @@ graph TB
 - [main.rs:125-219](file://crates/app/src/main.rs#L125-L219)
 - [main.rs:302-578](file://crates/app/src/main.rs#L302-L578)
 - [tray.rs:101-261](file://crates/app/src/tray.rs#L101-L261)
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 - [make-tray-icons.py:1-97](file://tools/make-tray-icons.py#L1-L97)
 
 ## Заключение

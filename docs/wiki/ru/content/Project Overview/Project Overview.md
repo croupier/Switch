@@ -99,7 +99,7 @@ graph TB
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 - [crates/app/Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
 - [crates/stub/Cargo.toml:1-14](file://crates/stub/Cargo.toml#L1-L14)
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 
 `crates/core` сознательно обходится без зависимостей от Windows. Его пакет зависит только на `serde`, `serde_json`, `thiserror` и `chrono`. Напротив, `crates/win` напрямую зависит от `switch-core` и крейта `windows`, `crates/app` подтягивает `switch-win` в конфигурации под цель Windows, а `crates/stub` подтягивает `windows` только при сборке под Windows. Главный контракт дизайна — `InputBackend`: всё ниже этого слоя может различаться по платформам, а всё выше обращается в ядро через `Engine` и `Config`.
 
@@ -386,7 +386,7 @@ sequenceDiagram
 **Источники раздела**
 - [main.rs:1-219](file://crates/app/src/main.rs#L1-L219)
 - [crates/app/Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 
 ### Действие-заглушка
 
@@ -469,7 +469,7 @@ graph TB
 Запускатель — практичный диагностический слой. Он печатает найденный исполняемый файл, спрашивает у работающего бинарника пути к конфигурации и журналу, открывает Notepad++ для редактирования, убивает предыдущий слушатель перед новым запуском и предлагает ручные варианты: режим spy, запись, самотестирование и выход.
 
 **Источники раздела**
-- [switch.bat:1-118](file://switch.bat#L1-L118)
+- [switch.bat:1-142](file://switch.bat#L1-L142)
 - [crates/win/src/lib.rs:33-51](file://crates/win/src/lib.rs#L33-L51)
 - [crates/core/src/journal.rs:17-54](file://crates/core/src/journal.rs#L17-L54)
 - [crates/core/src/recode.rs:160-243](file://crates/core/src/recode.rs#L160-L243)

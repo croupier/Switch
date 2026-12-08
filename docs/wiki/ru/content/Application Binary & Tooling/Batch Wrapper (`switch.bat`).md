@@ -49,13 +49,13 @@ graph TB
 
 **Источники диаграммы**
 - [switch.bat:1-142](file://switch.bat#L1-L142)
-- [main.rs:1-2343](file://crates/app/src/main.rs#L1-L2343)
+- [main.rs:1-2530](file://crates/app/src/main.rs#L1-L2530)
 
 В обёртке нет логики хоткеев, ввода, хуков, действий, буфера обмена, окон и экземпляров — всё поведение делегировано `switch.exe`. Поэтому она остаётся маленькой, стабильной и независимой от артефактов пересборки, кроме пути найденного исполняемого файла.
 
 **Источники раздела**
 - [switch.bat:1-142](file://switch.bat#L1-L142)
-- [main.rs:1-2343](file://crates/app/src/main.rs#L1-L2343)
+- [main.rs:1-2530](file://crates/app/src/main.rs#L1-L2530)
 
 ## Основные компоненты
 Обёртка решает четыре связанные задачи.
@@ -120,7 +120,7 @@ flowchart TD
 
 **Источники диаграммы**
 - [switch.bat:1-142](file://switch.bat#L1-L142)
-- [main.rs:1-2343](file://crates/app/src/main.rs#L1-L2343)
+- [main.rs:1-2530](file://crates/app/src/main.rs#L1-L2530)
 
 ## Подробный анализ компонентов
 

@@ -49,13 +49,13 @@ graph TB
 
 **Diagram sources**
 - [switch.bat:1-142](file://switch.bat#L1-L142)
-- [main.rs:1-2343](file://crates/app/src/main.rs#L1-L2343)
+- [main.rs:1-2530](file://crates/app/src/main.rs#L1-L2530)
 
 The wrapper does not contain hotkey, input, hook, action, clipboard, window, or instance logic; it delegates all behavior to `switch.exe`. It therefore stays small, stable, and independent from rebuild artifacts except for the discovered executable path.
 
 **Section sources**
 - [switch.bat:1-142](file://switch.bat#L1-L142)
-- [main.rs:1-2343](file://crates/app/src/main.rs#L1-L2343)
+- [main.rs:1-2530](file://crates/app/src/main.rs#L1-L2530)
 
 ## Core Components
 The wrapper exposes four cooperating responsibilities.
@@ -120,7 +120,7 @@ flowchart TD
 
 **Diagram sources**
 - [switch.bat:1-142](file://switch.bat#L1-L142)
-- [main.rs:1-2343](file://crates/app/src/main.rs#L1-L2343)
+- [main.rs:1-2530](file://crates/app/src/main.rs#L1-L2530)
 
 ## Detailed Component Analysis
 
