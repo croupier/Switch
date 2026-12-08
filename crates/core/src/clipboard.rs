@@ -12,7 +12,7 @@
 use std::time::Duration;
 
 use crate::input::BackendError;
-use crate::recode::{recode, recode_smart};
+use crate::recode::{head_of, is_boundary, last_token, recode, recode_smart};
 
 /// Тип содержимого буфера. Его снимают по перечню форматов **до** снимка байт: от типа зависит,
 /// что вообще имеет смысл копировать и чем потом восстанавливать буфер. Ядро тип не вычисляет —
@@ -212,55 +212,6 @@ const WORD_RETRY_PAUSE: Duration = Duration::from_millis(120);
 /// добрав слово: «моя k.,jdm » перекодалось бы в «моя k.,овь » вместо «моя любовь ».
 fn has_word_gap(text: &str) -> bool {
     head_of(text).chars().any(is_boundary)
-}
-
-/// Символы нулевой ширины, которые Chromium ставит на концах строк в редактируемых полях:
-/// U+200B Zero Width Space в конце каждой строки contenteditable, U+200C/U+200D джойнеры,
-/// U+2060 Word Joiner и U+FEFF BOM. `char::is_whitespace` их НЕ считает пробелами: по Unicode
-/// у них White_Space = No, хотя на экране это пустота.
-///
-/// Из-за этого на новой строке тап приносил «ыфвф \r\n\u{200b}»: хвост не обрезался, «последним
-/// словом» оказывался сам невидимка, перекодировка от него отказывалась, и человек видел растущее
-/// выделение без замены (замер `app/switch.log` 2026-12-08 05:02:42–05:03:32, поле чата Qoder).
-fn is_zero_width(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{2060}' | '\u{feff}'
-    )
-}
-
-/// Граница слова: обычный пробел, перевод строки или невидимка.
-fn is_boundary(ch: char) -> bool {
-    ch.is_whitespace() || is_zero_width(ch)
-}
-
-/// Набранное без хвостовых пробелов и невидимок. Хвост не идёт ни в поиск слова, ни в
-/// перекодировку, но при вставке обязан вернуться байт в байт: пробел после слова человек
-/// поставил сам, а невидимку поставило приложение.
-fn head_of(text: &str) -> &str {
-    text.trim_end_matches(is_boundary)
-}
-
-/// Границы `[начало, конец)` последнего слова в набранном. Хвостовые пробелы и невидимки в слово
-/// не входят: иначе перекодировка получила бы пустой кусок и молча ничего не сделала бы. `None` —
-/// текст состоит из одних пробелов и невидимок.
-fn last_token(text: &str) -> Option<(usize, usize)> {
-    let mut done: Option<(usize, usize)> = None;
-    let mut start: Option<usize> = None;
-    for (i, ch) in text.char_indices() {
-        if is_boundary(ch) {
-            // Присваиваем только когда слово реально закрылось: второй пробел подряд обнулил бы
-            // уже найденное слово, и «a  » осталось бы без токена.
-            if let Some(s) = start.take() {
-                done = Some((s, i));
-            }
-        } else if start.is_none() {
-            start = Some(i);
-        }
-    }
-    // Незакрытый токен на момент конца строки и есть последний: проверять его ПЕРВЫМ, иначе `or`
-    // вернёт `done` — слово, которое закончилось на первом пробеле слева.
-    start.map(|s| (s, text.len())).or(done)
 }
 
 /// Полная схема: снимок → Ctrl+C → дождаться изменения → перекодировать → положить текст →
@@ -489,10 +440,10 @@ fn recode_pass(
 #[cfg(test)]
 mod tests {
     use super::{
-        Backup, BufferKind, Clipboard, Hotkeys, Outcome, Peek, has_word_gap, head_of, last_token,
-        recode_selection,
+        Backup, BufferKind, Clipboard, Hotkeys, Outcome, Peek, has_word_gap, recode_selection,
     };
     use crate::input::BackendError;
+    use crate::recode::{head_of, last_token};
     use std::time::Duration;
 
     /// Сколько ждать между вставкой и возвратом снимка в тестах: тут нет настоящего приложения,
