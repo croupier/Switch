@@ -22,6 +22,20 @@
   версию в ресурсе). Во-вторых, меняющийся от сборки к сборке Guid заставил бы Windows считать
   компоненты разными: старая версия не снималась бы, и в «Установка и удаление программ» копилась бы
   мёртвая запись.
+
+  Автозапуск MSI НЕ включает и не предлагает включить галкой: значение
+  `HKCU\...\Run\qexSwitcher` принадлежит программе — его пишут трей и ключ autostart, и человек снимает
+  его сам. Если бы строку авторствовал MSI, любое «Восстановление» вернуло бы запись обратно: у
+  REINSTALLMODE по умолчанию («omus») стоит бит «u», а он означает «записать заново все значения
+  HKEY_CURRENT_USER из таблицы Registry» (https://learn.microsoft.com/windows/win32/msi/reinstallmode).
+  Поэтому установка оставляет значение в покое, а удаление запускает положенный switch.exe с ключом
+  autostart off: единственным владельцем значения остаётся программа, и ремонт его не трогает.
+  На последней странице мастера человек читает, где включить автозапуск (WIXUI_EXITDIALOGOPTIONALTEXT).
+
+  Замеры 2026-12-08 (WiX 7.0.1): тихая установка — записи в Run нет; GUI-установка — подсказка на финальной
+  странице видна, галка декоративна (см. выше); «Восстановление» — запись не возвращается; мажорное
+  обновление с 0.2.0 — работает, но снимает config.json; полное удаление — запись снимается действием.
+  Подробности на странице вики «Windows Installer (WiX + MSI)».
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <!-- UpgradeCode вечный: он опознаёт продукт между версиями. ProductCode WiX генерирует сам на
@@ -47,12 +61,24 @@
 
     <MediaTemplate EmbedCab="yes" />
 
+    <!-- WiX v4 подставляет MajorUpgrade сам (замер: в декомпиле строка 562), но сообщение о попытке
+         поставить старую версию остаётся английским. Фраза русская, потому что Language=1049 и весь
+         мастер русский: «более новая версия уже установлена» человек читает как отказ, а не как сбой
+         установщика. -->
+    <MajorUpgrade DowngradeErrorMessage="Более новая версия [ProductName] уже установлена." />
+
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="AppFolder" Name="qexSwitcher">
         <Component Id="Application" Bitness="always64" Guid="{0E326697-16E5-44DC-A0A6-286B3B417715}">
-          <File Source="$(var.Stage)\switch.exe" KeyPath="yes" />
+          <!-- Id нужен действию автозапуска: FileRef ссылается на строку таблицы File, и MSI раскрывает
+               этот путь сам в момент выполнения действия, уже с учётом выбранной папки. -->
+          <File Id="SwitchExe" Source="$(var.Stage)\switch.exe" KeyPath="yes" />
           <File Source="$(var.Stage)\switch-ui.exe" />
           <File Source="$(var.Stage)\stub.exe" />
+          <!-- RemoveFolder закрывает ICE64: без него %LOCALAPPDATA%\qexSwitcher остаётся пустой папкой
+               после удаления. Каталог снимается только пустым, поэтому журнал и правленный человеком
+               config.json установка не сносит. -->
+          <RemoveFolder Id="RemoveAppFolder" Directory="AppFolder" On="uninstall" />
           <!-- NeverOverwrite: при ремонте и мажорном обновлении файл не трогается, если он уже есть.
                Именно поэтому config.json нельзя класть в ту же компоненту, что бинарники. -->
         </Component>
@@ -83,6 +109,59 @@
       <ComponentRef Id="Config" />
       <ComponentRef Id="Shortcut" />
     </Feature>
+
+    <!-- Подсказка на последней странице: штатный контрол OptionalText диалога ExitDialog из wixlib, его
+         текст — это свойство. ShowCondition контрола содержит NOT Installed, поэтому при ремонте и при
+         изменении состава строка не показывается.
+
+         Галки здесь сознательно нет. Штатная галка ExitDialog (WIXUI_EXITDIALOGOPTIONALCHECKBOX)
+         управляет только своим свойством, а событие на кнопку «Готово» wixlib не публикует — замер
+         декомпила: Finish => только EndDialog Return. Действие же, запланированное после InstallFinalize,
+         выполняется ДО показа этой страницы, поэтому состояние галки на него повлиять не может. Замер
+         2026-12-08 это и показал: значение Run уже лежало в реестре при открытой финальной странице,
+         снятие галки (BM_GETCHECK 1 => 0) и «Готово» его оставили. Обойти нельзя: прикрепить Publish к
+         чужому диалогу WiX v4 не даёт (Control в DialogRef — error WIX0005, Publish в DialogRef —
+         error WIX0005, копия ExitDialog — error WIX0091 Duplicate Dialog), а запланировать действие
+         после ExitDialog — error WIX0177: это служебное действие завершения с отрицательным номером в
+         последовательности. Настоящая галка требует своего интерфейса — burn-установщика (.exe) или
+         собственной страницы мастера; записано в бэклог. -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT"
+              Value="Автозапуск при входе в систему включается галкой в значке в трее или командой switch.exe --autostart on" />
+
+    <!-- Тип действия 1: исполняемый файл берётся из строки таблицы File (FileRef), а ExeCommand — только
+         параметры. Без cmd.exe и без окна: switch.exe собран GUI-подсистемой, а ветка autostart трогает
+         только реестр. Return=ignore: снятие записи — пожелание, а не условие работоспособности, и
+         неудача действия не должна откатывать удаление.
+
+         Путь именно из FileRef, а не текстом в команде: wix msi validate отвергает форматированные
+         ссылки на каталог в колонке Target (ICE03: invalid format string на [&AppFolder]), а ссылку на
+         файл Windows Installer раскрывает сам в момент Execute — уже с учётом папки, выбранной
+         человеком в диалоге. -->
+    <CustomAction Id="AutostartOff" FileRef="SwitchExe" ExeCommand="--autostart off"
+                  Execute="immediate" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <!-- Before RemoveFiles: иначе switch.exe исчезнет раньше, чем успеет снять свою запись. Условие —
+           REMOVE, а не ACTION="UNINSTALL": замер 2026-12-08 (msiexec /x, /l*v) показал ACTION=INSTALL и
+           REMOVE=ALL, поэтому с ACTION в условии действие не выполнялось вовсе, а запись Run переживала
+           удаление. UPGRADINGPRODUCTCODE исключён, чтобы мажорное обновление не глушило автозапуск между
+           снятием старой версии и установкой новой: путь не меняется, запись переживает его сама. -->
+      <Custom Action="AutostartOff" Before="RemoveFiles"
+              Condition="REMOVE AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+    <!-- Страница лицензии приезжает из wixlib, и по умолчанию в ней текст-заглушка: замер 2026-12-08 —
+         в собранном msi контрол LicenseText диалога LicenseAgreementDlg содержит «Lorem ipsum dolor sit
+         amet». WixUILicenseRtf подставляет наш файл, и мастер перестаёт требовать согласие с пустяком.
+         Формат — RTF, а не txt: ScrollableText читает Rich Text, кириллица в нём unicode-эскейпами. -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.RepoRoot)\installer\license-ru.rtf" />
+
+    <!-- Графика мастера тоже приезжает из wixlib своей: замер GUI-установки 2026-12-08 — на финальной
+         странице красное поле с логотипом WiX. Свои BMP (8 бит, палитра лендинга: графит #10171C,
+         мята #7CE7B2, знак из crates/ui/icons) стоят дешевле чужого бренда — человек видит тот же
+         рисунок, что в трее и на сайте. -->
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.RepoRoot)\installer\bitmap\banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.RepoRoot)\installer\bitmap\dialog.bmp" />
 
     <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="AppFolder" />
   </Package>
