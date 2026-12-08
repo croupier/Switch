@@ -82,7 +82,7 @@ graph TB
 - [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [crates/win/src/vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
-- [crates/app/src/main.rs:1119-1224](file://crates/app/src/main.rs#L1119-L1224)
+- [main.rs:1137-1242](file://crates/app/src/main.rs#L1137-L1242)
 
 The crate declares four dependencies in its manifest: `switch-core` for the platform-neutral API surface, `thiserror` for error formatting, `windows` for all Win32 bindings, and an implicit dependency on the process's own executable module handle, which every message-loop component uses.
 
@@ -105,7 +105,7 @@ The default `inject` makes unsupported platforms compile cleanly — the app lay
 
 **Section sources**
 - [crates/core/src/input.rs:28-53](file://crates/core/src/input.rs#L28-L53)
-- [crates/app/src/main.rs:1159-1179](file://crates/app/src/main.rs#L1159-L1179)
+- [main.rs:1177-1197](file://crates/app/src/main.rs#L1177-L1197)
 
 ### `WindowsBackend`
 
@@ -135,7 +135,7 @@ That solves the exact problem described in the function’s documentation commen
 **Section sources**
 - [crates/win/src/lib.rs:47-51](file://crates/win/src/lib.rs#L47-L51)
 - [crates/win/src/hook.rs:25-53](file://crates/win/src/hook.rs#L25-L53)
-- [crates/app/src/main.rs:1139-1154](file://crates/app/src/main.rs#L1139-L1154)
+- [main.rs:1157-1172](file://crates/app/src/main.rs#L1157-L1172)
 
 ## Architecture Overview
 
@@ -321,7 +321,7 @@ A third possibility worth naming comes from the higher layer: if the injector wa
 
 **Section sources**
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
-- [crates/app/src/main.rs:1171-1197](file://crates/app/src/main.rs#L1171-L1197)
+- [main.rs:1189-1215](file://crates/app/src/main.rs#L1189-L1215)
 
 #### Poison Lock Errors Are Treated as Unrecoverable
 
@@ -413,7 +413,7 @@ The only outward dependency of the backend proper is on `switch-core`; the rever
 
 **Section sources**
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
-- [crates/app/src/main.rs:1119-1179](file://crates/app/src/main.rs#L1119-L1179)
+- [main.rs:1137-1197](file://crates/app/src/main.rs#L1137-L1197)
 
 ## Performance Considerations
 

@@ -192,7 +192,7 @@ graph LR
 **Источники раздела**
 - [main.rs:55-109](file://crates/app/src/main.rs#L55-L109)
 - [main.rs:110-149](file://crates/app/src/main.rs#L110-L149)
-- [main.rs:1234-1349](file://crates/app/src/main.rs#L1234-L1349)
+- [main.rs:1252-1367](file://crates/app/src/main.rs#L1252-L1367)
 
 ### Последовательность входа
 
@@ -339,8 +339,8 @@ graph TB
 Такой дизайн сохраняет совместимость неинвазивных инструментов просмотра с работающим слушателем и одновременно приводит взаимоисключающие режимы к явным ошибкам.
 
 **Источники раздела**
-- [main.rs:1234-1349](file://crates/app/src/main.rs#L1234-L1349)
-- [main.rs:1430-1498](file://crates/app/src/main.rs#L1430-L1498)
+- [main.rs:1252-1367](file://crates/app/src/main.rs#L1252-L1367)
+- [main.rs:1448-1516](file://crates/app/src/main.rs#L1448-L1516)
 
 ### Основной рабочий цикл
 
