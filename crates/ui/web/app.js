@@ -20,8 +20,8 @@ const TAB_IDS = {
 
 /* Подсказка отличается: двойной хоткей — это одна клавиша, а не сочетание. */
 const HINTS = {
-  hotkey: 'нажмите «Записать», затем клавишу или сочетание клавиш',
-  "double-hotkey": 'нажмите «Записать», затем клавишу, которую будете нажимать дважды',
+  hotkey: 'нажмите «Записать хоткей», затем клавишу или сочетание клавиш',
+  "double-hotkey": 'нажмите «Записать хоткей», затем клавишу, которую будете нажимать дважды',
 };
 
 /* Текст, пока страница слушает нажатия. Про «держите» — способ добавить клавишу именно такой. */
@@ -240,7 +240,7 @@ async function onFlagChange(name) {
 
 function renderActions() {
   const recording = armed !== null;
-  nodes.record.textContent = recording ? "Отмена" : "Записать";
+  nodes.record.textContent = recording ? "Отмена" : "Записать хоткей";
   nodes.record.title = recording
     ? "прервать запись — набранное не сохраняется"
     : "начать запись: страница слушает клавиши, пока комбинация не готова";
@@ -283,7 +283,7 @@ function detachKeys() {
   window.removeEventListener("focus", onFocus);
 }
 
-/* Кнопка «Записать» / «Отмена» и клик по индикатору. */
+/* Кнопка «Записать хоткей» / «Отмена» и клик по индикатору. */
 function toggleRecording() {
   if (armed !== null) return cancelRecording("кнопка «Отмена»");
   armed = tab;
