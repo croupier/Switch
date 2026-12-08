@@ -63,6 +63,32 @@
       <p class="status" id="status" role="status"></p>
     </main>
 
+    <!--
+      Галочки трея, продублированные в окне: три поля config.json и автозапуск из реестра.
+      Применяются сразу по клику — отдельной кнопки «Сохранить» у них нет, иначе закрытие окна
+      после клика потеряло бы настройку. Подписи совпадают с меню трея слово в слово.
+    -->
+    <section class="flags" aria-label="Настройки">
+      <label class="flag" title="Тап по Caps Lock меняет раскладку, долгое нажатие включает Caps Lock">
+        <input type="checkbox" id="flag-caps" data-flag="caps_switches_layout" />
+        <span>Менять раскладку по Caps</span>
+      </label>
+      <label class="flag" title="После перекодировки раскладка меняется так же, как у Punto Switcher">
+        <input type="checkbox" id="flag-recode" data-flag="recode_switches_layout" />
+        <span>Менять раскладку при перекодировке</span>
+      </label>
+      <label class="flag" title="Расширять выделение до пробела и править только латинские куски">
+        <input type="checkbox" id="flag-smart" data-flag="smart_replace" />
+        <span>Умная замена</span>
+      </label>
+      <label class="flag" title="Запись в HKCU\...\CurrentVersion\Run: слушатель поднимется при входе в систему">
+        <input type="checkbox" id="flag-autostart" data-flag="autostart" />
+        <span>Запускать при входе в систему</span>
+        <span class="flag-note" id="autostart-note" hidden></span>
+      </label>
+      <p class="flags-status" id="flags-status" role="status"></p>
+    </section>
+
     <footer class="actions">
       <button class="btn record" type="button" id="record">Записать</button>
       <button class="btn primary" type="button" id="save" disabled>Сохранить</button>

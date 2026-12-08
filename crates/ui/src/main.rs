@@ -167,6 +167,24 @@ struct Snapshot {
     auto_record: bool,
     /// Замечания `Config::validate`: например, что одиночный и двойной хоткеи совпадают.
     warnings: Vec<String>,
+    /// Галочки трея, продублированные в окне: три поля конфига и автозапуск из реестра.
+    flags: Flags,
+}
+
+/// Состояние галочек для кадра окна.
+///
+/// Три поля живут в `config.json`, автозапуск — в `HKCU\...\CurrentVersion\Run`, поэтому источник у
+/// них разные и читать их надо раздельно: конфиг уже прочитан снимком, реестр опрашивается отдельно.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Flags {
+    caps_switches_layout: bool,
+    recode_switches_layout: bool,
+    smart_replace: bool,
+    /// `None` — галку рисовать нечем: сборка не Windows либо реестр не ответил. Причина лежит в
+    /// `autostart_note`, и страница показывает её вместо молчаливого скрытия.
+    autostart: Option<bool>,
+    autostart_note: Option<String>,
 }
 
 /// Строка конфига → то, что видно человеку. Парсим не молча: окно должно отличать «пусто» от
@@ -205,9 +223,45 @@ fn explicit_path() -> Option<&'static Path> {
     CONFIG_PATH.get().and_then(|p| p.as_deref())
 }
 
+/// Путь к слушателю, а не к себе: автозапуск поднимает `switch.exe`, а окно — `switch-ui.exe` из той
+/// же папки. Записать в `Run` собственный путь означало бы открывать окно настройки при каждом входе.
+#[cfg(windows)]
+fn listener_exe() -> Result<PathBuf, String> {
+    let here = std::env::current_exe().map_err(|err| format!("не узнать путь к себе: {err}"))?;
+    Ok(here.with_file_name("switch.exe"))
+}
+
+/// Галочки для кадра: три поля из уже прочитанного конфига и автозапуск из реестра.
+///
+/// Отказ реестра не роняет снимок: хоткеи человек править сможет, а про автозапуск окно честно
+/// скажет, что не знает его состояния. Молча нарисовать «выключено» опаснее — так же рассуждает трей.
+fn flags(loaded: &config::LoadedConfig) -> Flags {
+    let mut out = Flags {
+        caps_switches_layout: loaded.config.caps_switches_layout,
+        recode_switches_layout: loaded.config.recode_switches_layout,
+        smart_replace: loaded.config.smart_replace,
+        autostart: None,
+        autostart_note: None,
+    };
+    #[cfg(windows)]
+    {
+        use switch_win::autostart;
+        match listener_exe().and_then(|exe| autostart::state(&exe).map(|st| st.registered())) {
+            Ok(on) => out.autostart = Some(on),
+            Err(err) => out.autostart_note = Some(format!("автозапуск не проверить: {err}")),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        out.autostart_note = Some("автозапуск поддерживает только сборка Windows".to_string());
+    }
+    out
+}
+
 /// Прочитать конфиг и отдать окно всё нужное для кадра.
 fn snapshot() -> Result<Snapshot, String> {
     let loaded = config::load(explicit_path()).map_err(|err| err.to_string())?;
+    let flags = flags(&loaded);
     Ok(Snapshot {
         tab: TAB.get().copied().unwrap_or(Tab::Single).as_str(),
         path: loaded.path.display().to_string(),
@@ -215,6 +269,7 @@ fn snapshot() -> Result<Snapshot, String> {
         double_hotkey: field(&loaded.config.double_hotkey),
         auto_record: AUTO_RECORD.get().copied().unwrap_or(false),
         warnings: loaded.warnings,
+        flags,
     })
 }
 
@@ -321,6 +376,82 @@ fn save(ui: State<'_, Ui>, kind: String, spec: String) -> Result<Saved, String> 
         applied,
         advice: advice(tab, &parsed),
     })
+}
+
+/// Поля конфига, которые окно вправе править галочкой. Список белый, а не «любое имя»: `set_flag`
+/// в ядре принимает любое поле (пункт 2.3 аудита 2026-12-08), и опечатка в странице записала бы
+/// конфиг, который слушатель больше не прочитает.
+const FLAG_FIELDS: [&str; 3] = [
+    "caps_switches_layout",
+    "recode_switches_layout",
+    "smart_replace",
+];
+
+/// Клик по галке поля конфига: записать и разбудить слушателя, как это делает трей.
+///
+/// Отдельной кнопки «Сохранить» у галочек нет: они применяются сразу, а «Сохранить» относится к
+/// набираемой комбинации. Иначе человек, закрывший окно после клика по галке, потерял бы настройку.
+#[tauri::command]
+fn set_flag(ui: State<'_, Ui>, name: String, value: bool) -> Result<Saved, String> {
+    if !FLAG_FIELDS.contains(&name.as_str()) {
+        return Err(format!("неизвестная галка: {name}"));
+    }
+    say(&ui, &format!("ui: set_flag: {name} = {value}"));
+    let loaded = config::load(explicit_path()).map_err(|err| err.to_string())?;
+    config::set_flag(&loaded.path, &name, value).map_err(|err| err.to_string())?;
+    let snapshot = snapshot()?;
+    let applied = notify_reload(&loaded.path);
+    say(
+        &ui,
+        &format!("ui: set_flag: {name} записано в {} → {applied}", loaded.path.display()),
+    );
+    Ok(Saved {
+        snapshot,
+        applied,
+        advice: None,
+    })
+}
+
+/// Клик по галке автозапуска: правит `HKCU\...\CurrentVersion\Run`, а не конфиг.
+///
+/// Слушателя не будим: автозапуск описывает следующий вход в систему и в работающем движке не
+/// меняет ничего — тот же довод, что у трея. Направление решаем по факту в реестре: устаревшая
+/// запись (путь другой копии) показана включённой, и клик по ней обязан снять мёртвое значение,
+/// а не добавить второе.
+#[tauri::command]
+fn set_autostart(ui: State<'_, Ui>, on: bool) -> Result<Saved, String> {
+    say(&ui, &format!("ui: set_autostart: {on}"));
+    #[cfg(windows)]
+    {
+        use switch_win::autostart::{self, State as RunState};
+        let exe = listener_exe()?;
+        let before = autostart::state(&exe)?;
+        if on {
+            if matches!(before, RunState::Stale(_)) {
+                autostart::erase()?;
+            }
+            autostart::write(&exe)?;
+        } else {
+            autostart::erase()?;
+        }
+        let snapshot = snapshot()?;
+        let applied = if on {
+            format!("автозапуск включён: {}", autostart::value_for(&exe))
+        } else {
+            "автозапуск выключен: запись снята".to_string()
+        };
+        say(&ui, &format!("ui: set_autostart: {applied}"));
+        return Ok(Saved {
+            snapshot,
+            applied,
+            advice: None,
+        });
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = &ui;
+        Err("автозапуск поддерживает только сборка Windows".to_string())
+    }
 }
 
 /// То же предупреждение, что печатает консольная запись: оно касается смысла правила, а не оболочки.
@@ -505,6 +636,8 @@ fn main() {
             codes_to_spec,
             key_trace,
             save,
+            set_flag,
+            set_autostart,
             quit
         ])
         .setup(|app| {

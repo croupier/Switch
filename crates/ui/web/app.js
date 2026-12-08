@@ -42,7 +42,26 @@ const nodes = {
   confirm: el("confirm"),
   stay: el("stay"),
   leave: el("leave"),
+  flagsStatus: el("flags-status"),
+  autostartNote: el("autostart-note"),
 };
+
+/*
+  Галочки: имя поля конфига → идентификатор разметки и ключ снимка (Rust отдаёт camelCase).
+  Автозапуск стоит особняком: он живёт в реестре, а не в конфиге, и своей командой.
+*/
+const FLAGS = {
+  caps_switches_layout: { id: "flag-caps", key: "capsSwitchesLayout" },
+  recode_switches_layout: { id: "flag-recode", key: "recodeSwitchesLayout" },
+  smart_replace: { id: "flag-smart", key: "smartReplace" },
+  autostart: { id: "flag-autostart", key: "autostart" },
+};
+const flagInputs = Object.fromEntries(
+  Object.entries(FLAGS).map(([name, spec]) => [name, el(spec.id)]),
+);
+
+/* Галки, чей запрос ещё в полёте: повторный клик не должен обогнать первый ответ. */
+const flagPending = new Set();
 
 /* Снимок конфига из Rust: { tab, path, hotkey, doubleHotkey, warnings }. */
 let state = null;
@@ -167,6 +186,58 @@ function setStatus(text, warning = false) {
   nodes.status.classList.toggle("warn", warning);
 }
 
+function setFlagsStatus(text, warning = false) {
+  nodes.flagsStatus.textContent = text;
+  nodes.flagsStatus.classList.toggle("warn", warning);
+}
+
+/*
+  Галочки рисуем по снимку, а не по памяти страницы: конфиг мог поменять трей или консоль, пока
+  окно открыто. Автозапуск с `null` рисовать нечем — сборка не Windows или реестр не ответил;
+  такую галку блокируем и показываем причину, а не врём «выключено».
+*/
+function renderFlags() {
+  const flags = state?.flags ?? null;
+  for (const [name, input] of Object.entries(flagInputs)) {
+    const spec = FLAGS[name];
+    const value = flags ? flags[spec.key] : null;
+    const known = value !== null && value !== undefined;
+    input.checked = known ? Boolean(value) : false;
+    input.disabled = !known || flagPending.has(name);
+    input.closest(".flag").classList.toggle("muted", !known);
+  }
+  const note = flags?.autostartNote ?? "";
+  nodes.autostartNote.textContent = note;
+  nodes.autostartNote.hidden = note === "";
+}
+
+/*
+  Клик по галке применяется сразу: своей кнопки «Сохранить» у них нет. После ответа перечитываем
+  диск — показать несохранённое состояние как сохранённое нельзя, а отказ ядра обязан вернуть
+  галку в то, что действительно лежит в файле.
+*/
+async function onFlagChange(name) {
+  const input = flagInputs[name];
+  const want = input.checked;
+  flagPending.add(name);
+  renderFlags();
+  setFlagsStatus("сохраняю…");
+  try {
+    const result =
+      name === "autostart"
+        ? await invoke("set_autostart", { on: want })
+        : await invoke("set_flag", { name, value: want });
+    state = result.snapshot;
+    render();
+    setFlagsStatus(result.applied, result.applied.startsWith("на лету"));
+  } catch (error) {
+    setFlagsStatus(String(error), true);
+  } finally {
+    flagPending.delete(name);
+    await refreshState();
+  }
+}
+
 function renderActions() {
   const recording = armed !== null;
   nodes.record.textContent = recording ? "Отмена" : "Записать";
@@ -190,6 +261,7 @@ function render() {
   renderCurrent();
   renderCaps();
   renderActions();
+  renderFlags();
 }
 
 function selectTab(next) {
@@ -434,6 +506,9 @@ async function boot() {
     }
   });
   nodes.save.addEventListener("click", save);
+  for (const [name, input] of Object.entries(flagInputs)) {
+    input.addEventListener("change", () => onFlagChange(name));
+  }
   // Конфиг перечитываем каждый раз, когда окно снова у фокуса, — см. [`refreshState`].
   window.addEventListener("focus", refreshState);
   nodes.close.addEventListener("click", () => (dirty() ? showConfirm(true) : invoke("quit")));
