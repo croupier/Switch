@@ -724,20 +724,32 @@ The `.sandbox/msi-cycle.ps1` cycle (report `.sandbox/msi-cycle.txt`, packages 0.
 
 Before the reboot the same steps took 918 / 365 / 999 ms, and uninstalls alternated between 30–58 s and 1.1–1.3 s. The cycle ceiling was raised to 90 s, a pause >10 s is recorded as a note, and the invariants remain mandatory.
 
-#### The 15–21 s Uninstall Pause: What Was Refuted and What Reproduces
+#### The 15–58 s Uninstall Pause: Refuted Candidates and the Verdict
 
 The signature is a silent gap between two `Note: 1: 2727` lines inside `InstallValidate` (`.sandbox/msi-c4.log`: 30 154 ms before the reboot, 15 573 ms after). Refuted by measurement:
 
 - **a live listener** — `--stop-listener` removes it before `InstallValidate`, the pause remains;
 - **Restart Manager** — `MSIRESTARTMANAGERCONTROL=Disable` gives 20 101 / 20 819 / 17 302 ms, no better;
-- **an unresponsive window** — Nahimic3 did not answer WM_NULL in 38/38 pause measurements, but killing it did not remove the pause (15 624 ms); after it was gone every window answered and the pause stayed;
+- **an unresponsive window** — Nahimic3 did not answer WM_NULL in 38/38 pause measurements, but killing it did not remove the pause (15 624 ms); after it was gone every window answered and the pause stayed (see “Pause measurement traps” below for how the reply must be read);
 - **network drives** — root listing and the volume API (`DriveInfo`) across C, D, M, N, Y, Z ≤ 572 ms;
 - **a handle scan or CPU work** — the total handle count is stable (~126 thousand), and during the pause msiexec, MsMpEng, SearchIndexer and SearchProtocolHost accrue +0 ms of CPU;
 - **network activity of msiexec/MsMpEng themselves** — not a single TCP connection during the pause.
 
-The reproducible trigger is **a binary with a hash new to the machine**: three different stub.exe hashes (`RUSTFLAGS="-C metadata=…"`) gave 15 533 / 15 208 / 15 448 ms, known bytes gave 625 / 652 / 655 ms. Hash novelty is sufficient but not necessary: the 22:29–22:38 interval was slow even on known bytes, and after the reboot the pattern changed from alternating to stable — machine state (availability of the cloud reputation check/proxy) participates, not package logic.
+The candidate offered at 22:40–22:43 — **a binary with a hash new to the machine** — was **withdrawn** by the overnight run 23:12–23:16. Three different stub.exe hashes (`RUSTFLAGS="-C metadata=…"`) had given 15 533 / 15 208 / 15 448 ms against 625 / 652 / 655 ms on known bytes, but the same recipe failed to repeat: packages 0.3.905 (switch.exe `480446B4D52123AABF4925766D870934`, stub `879FE9C42578673C5EC74F265B351F76`), 0.3.906 (identical bytes, a new `ProductCode`) and 0.3.907 (switch.exe `FB01B155A46FDC1141DB81E9A713A9C7`, stub `2FE3E58E12F4844E078EEFD0FCCA32C8`) uninstalled in 685 / 803 / 1 318 ms. Hash novelty is not confirmed as the cause: at 22:40–22:43 it merely coincided with a generally “slow” machine mode. A plausible but unproven common denominator of the whole 22:29–22:43 interval is the parallel load the machine was under from these very test runs.
 
-The audit's conclusion: a wait inside a system file check (minifilter/reputation). This is a hypothesis consistent with the measurements, not a proven cause: the owner of the wait cannot be caught without an elevated trace (procmon/ETW require UAC). Queued: a trace with the user present; the mitigation candidate is signing the binaries with Authenticode.
+The same run (23:07–23:16, `.sandbox/msi-trace*.txt`) refuted the remaining candidates:
+
+- **a cold installer service** — `Stop-Service msiserver` plus an uninstall against the stopped service: 696 ms against 690 ms with the service already running; `Start-Service msiserver` itself takes 276 ms;
+- **a busy environment** — a live stand listener and an open `switch-ui.exe` window: the uninstall took 1 318 ms;
+- **re-removing a known package** — 0.3.901 after its first cycle: 764 ms.
+
+The verdict: the 15–58 s pause inside `InstallValidate` remains unfound and no longer reproduces after 23:08 — not on fresh hashes, not on a busy machine, not with a stopped `msiserver`; install, reinstall and upgrade always stay ≤ 1.1 s. What is left is the assumption of a wait inside a system file check (minifilter/reputation) — a hypothesis consistent with the measurements, not a proven cause. The owner of the wait was not caught: the ETL of the slow run was lost to a race between two workers using the same ETW session name. The tracing infrastructure is ready for the next occurrence (`.sandbox/msi-trace5.ps1`, provider selectors `.sandbox/prov-list.txt` and `.sandbox/prov-sec.txt`, parsing `.sandbox/msi-etl-sel.xml`), but capturing it requires UAC, so the trace stays queued for a run with the user present. The mitigation candidate is unchanged — Authenticode signing of the binaries.
+
+##### Pause measurement traps
+
+- `logman create trace` accepts `-p` exactly once: the provider list goes through a `-pf` file, and this build rejects the `-MinBuffers` and `-MaxBuffers` switches.
+- “The window is hung” from `SendMessageTimeoutW(WM_NULL, SMTO_ABORTIFHUNG)` is decided by the function's return code, not by the message result: for `WM_NULL` the result is always 0, otherwise the census of “hung windows” turns out to be a parsing artifact.
+- An ETL trace at this configuration grows by roughly 16 MB/s, so the session must be time-bounded and uniquely named: two workers with the same name lose the file.
 
 **Section sources**
 - [audit-2026-12-08.md §8](file://docs/audit-2026-12-08.md)
