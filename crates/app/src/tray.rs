@@ -8,9 +8,10 @@
 //! Трей нужен не «для красоты», а потому что с пререлиза программа стартует без окна: без
 //! иконки её нельзя ни выключить на время, ни остановить, только `taskkill`-ом.
 //!
-//! Галочки раскладки живут здесь, а не в окне настройки, по той же причине: окно — следующий этап,
-//! а переключателем по Caps человек хочет воспользоваться сегодня. Состояние галочки — это поле
-//! `config.json`, ничего своего поток трея не помнит (см. [`toggle_flag`]).
+//! Те же четыре галочки продублированы в окне настройки (`switch-ui`): трей остаётся быстрым путём
+//! «поправил и пошёл дальше», а окно показывает их рядом с хоткеями. Состояние галочки — это поле
+//! `config.json`, ничего своего поток трея не помнит (см. [`toggle_flag`]); автозапуск живёт в
+//! реестре, и обе поверхности читают его оттуда, а не из памяти процесса.
 //!
 //! Почему отдельный поток. Иконку в Windows держит оконная процедура, а сообщения этой процедуры
 //! разбирает цикл `GetMessageW` того потока, который иконку создал. Основной поток уже занят
@@ -349,13 +350,16 @@ fn icon(off: bool) -> Result<Icon, String> {
 ///
 /// `config` — путь, который этот слушатель реально прочитал: окно обязано править тот же файл,
 /// иначе после «Сохранить» человек увидит в логе `reload: перечитываю`, а настройки там не те.
-pub fn spawn(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
+///
+/// `first_run` — человек ещё ни разу не открывал окно настройки (`settings_seen` в конфиге
+/// выставлен в `false`). По нему трей поднимает окно сразу после иконки (см. [`run`]).
+pub fn spawn(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf, first_run: bool) {
     // Поднимаем иконку заново — запрос на выход, поданный прежней нити трея, к этой отношения не
     // имеет: иначе новая иконка погасла бы, не отработав и цикла.
     QUIT_REQUESTED.store(false, Ordering::SeqCst);
     let worker = thread::Builder::new()
         .name("switch-tray".into())
-        .spawn(move || run(journal, engine, config));
+        .spawn(move || run(journal, engine, config, first_run));
     *WORKER.lock().expect("worker lock poisoned") = worker.ok();
 }
 
@@ -486,7 +490,9 @@ fn to_wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Открыть окно настройки (`switch-ui.exe`) на нужной вкладке.
+/// Открыть окно настройки (`switch-ui.exe`) на нужной вкладке. `true` — окно живо или поднято,
+/// `false` — человек уже предупреждён почему нет (нужно вызову при первом запуске: пока окно не
+/// открылось, флаг «побывал в настройках» не ставим).
 ///
 /// Почему не консоль с `--set-hotkey`, как было: окно консоли человек не видит (его поднимает
 /// Windows Terminal, и в нём же `pause` ждёт Enter), а назначаемая комбинация в этот момент уходит
@@ -499,7 +505,7 @@ fn to_wide(s: &str) -> Vec<u16> {
 ///
 /// Окно ищется в папке самого `switch.exe`, а не по `PATH`: иначе из собранного стенда открылась бы
 /// копия программы из другого места, с другим конфигом.
-fn open_settings(tab: &str, config: &Path, journal: &Journal) {
+fn open_settings(tab: &str, config: &Path, journal: &Journal) -> bool {
     let mut slot = RECORD.lock().expect("record child lock poisoned");
     if let Some(child) = slot.as_mut() {
         // `Some(child)` ниже по функции появляется только после удачного spawn, поэтому дождаться
@@ -521,7 +527,7 @@ fn open_settings(tab: &str, config: &Path, journal: &Journal) {
                     "tray: окно настройки уже открыто (вкладка {tab}, pid {pid}) — поднимаю его: \
                      окно найдено {raised}, право на передний план выдано {allowed}"
                 ));
-                return;
+                return true;
             }
             Ok(_) => *slot = None,
             Err(err) => {
@@ -534,7 +540,7 @@ fn open_settings(tab: &str, config: &Path, journal: &Journal) {
     }
     let exe = match settings_exe(journal) {
         Some(exe) => exe,
-        None => return,
+        None => return false,
     };
     // Аргументы передаём по одному: `std` сам берет в кавычки путь, если в нём есть пробел.
     // `--config` обязателен: окно правит ровно тот файл, который читает этот слушатель, а не
@@ -567,6 +573,7 @@ fn open_settings(tab: &str, config: &Path, journal: &Journal) {
                 journal,
             );
             *slot = Some(child);
+            true
         }
         Err(err) => {
             journal.line(&format!("tray error: окно настройки не открыто: {err}"));
@@ -576,6 +583,7 @@ fn open_settings(tab: &str, config: &Path, journal: &Journal) {
                 true,
                 journal,
             );
+            false
         }
     }
 }
@@ -626,7 +634,7 @@ fn settings_exe(journal: &Journal) -> Option<PathBuf> {
     Some(ui)
 }
 
-fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
+fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf, first_run: bool) {
     // Файл, в который галочки пишут своё состояние, — тот же, что реально прочитал слушатель:
     // аргумент пришёл из `main`, поэтому `--config` и поиск рядом с exe уже учтены.
     let menu = Menu::new();
@@ -739,6 +747,28 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
     // приходят в этот же поток, но номер держим в атомарной переменной, чтобы не зависеть от
     // этого факта.
     TRAY_HWND.store(tray.window_handle() as isize, Ordering::SeqCst);
+
+    // Первый запуск (обычно сразу после установки): человек ещё ни разу не был в окне настройки, и
+    // это единственный момент, когда ему не нужно ничего искать руками. Окно открываем ПОСЛЕ
+    // иконки: подтверждение уходит balloon-ом, а он адресуется именно окну значка, и до этой строки
+    // `balloon()` пишет отказ.
+    //
+    // Признак живёт в конфиге (`settings_seen`), а не в инсталлере и не в факте «файла не было»:
+    // MSI кладёт config.json в пакет, поэтому «файла нет» отличает только удаление с последующей
+    // переустановкой. На macOS и Linux инсталлеры другие, а это поле — общее для всех платформ.
+    //
+    // Флаг пишем только при удачном открытии: отказ (нет `switch-ui.exe` рядом) должен повториться
+    // при следующем старте, иначе человек остаётся без окна навсегда.
+    if first_run {
+        journal.line("tray: окна настройки ещё не открывали — это первый запуск");
+        if open_settings(TAB_SINGLE, &config, &journal) {
+            if let Err(err) = config::set_flag(&config, "settings_seen", true) {
+                journal.line(&format!(
+                    "tray error: флаг первого запуска не записать: {err}"
+                ));
+            }
+        }
+    }
 
     // Флаг «проигнорировать следующий левый вверх». Двойной клик Windows даёт
     // «вниз, вверх, двойной, вверх»: без флага состояние переключилось бы дважды, и человек

@@ -81,6 +81,8 @@ This section enumerates every hard-coded constant declared in the file, its deci
 | `CF_DSPMETAFILEPICT` | `0x83` = 131 | Display-palette metafile picture variant. |
 | `CF_DSPENHMETAFILE` | `0x8E` = 142 | Display-palette enhanced metafile variant. |
 
+Discrepancy with the SDK (2026-12-08 audit, item 1.2, critical): the code has `CF_TIFF = 19`, while `WinUser.h` (SDK 10.0.22621.0) defines `CF_TIFF = 6`. A real TIFF with id 6 reaches neither `is_content_format` nor `buffer_kind`: a clipboard holding TIFF counts as “empty”, the pipeline does not block on content loss and overwrites the user's picture. The tables on this page describe the constants as written in the code; fixing the constant and a cheap unit test against the standard ids 1…18 from `WinUser.h` are queue 2 of the audit roadmap ([docs/audit-2026-12-08.md](file://docs/audit-2026-12-08.md)).
+
 **Section sources**
 - [clipboard.rs:28-66](file://crates/win/src/clipboard.rs#L28-L66)
 
@@ -114,6 +116,8 @@ Note that `CF_LOCALE` and `CF_NULL` do **not** satisfy this predicate — they a
 #### `is_object_handle(id, name)`
 
 Returns `true` for handles that are Windows objects or OLE pointers rather than `HGLOBAL` blocks, so `GlobalLock`/`GlobalSize` must not be applied. The id path catches `CF_BITMAP` and `CF_ENHMETAFILE`; the name path catches `"DataObject"` and `"Ole Private Data"`. Applying `GlobalLock` to these corrupts the process heap; measurements taken 2026-12-05 recorded `STATUS_HEAP_CORRUPTION` when attempting to write them back via `SetClipboardData`.
+
+The 2026-12-08 audit (item 1.3, critical): `CF_PALETTE` (9 per `WinUser.h`) is also an object handle (`HPALETTE`, not an `HGLOBAL`), but it is not in `is_object_handle`. `copy_block` calls `GlobalLock`/`GlobalSize` for it — the same failure class measured on 2026-12-05 for `CF_BITMAP`: `0xc0000374`, process death without a panic.
 
 #### `is_line_copy_marker(name)`
 
@@ -379,7 +383,7 @@ Classification is intentionally cheap: `is_text_format`, `is_content_format`, `i
 
 **Symptom:** the process aborts immediately after switching, often with an `Application Error` dialog and an `0xc0000374` exception rooted in `ntdll.dll`.
 
-**Cause:** the clipboard contains a format whose handle is not a global-memory block — typically `"DataObject"`, `"Ole Private Data"`, `CF_BITMAP`, or `CF_ENHMETAFILE`. Writing such a handle back through `SetClipboardData` corrupts the heap. Observations from 2026-12-05 attribute this to screenshots placed by .NET applications via `System.Drawing.Bitmap` combined with `CF_BITMAP`.
+**Cause:** the clipboard contains a format whose handle is not a global-memory block — typically `"DataObject"`, `"Ole Private Data"`, `CF_BITMAP`, or `CF_ENHMETAFILE`. Writing such a handle back through `SetClipboardData` corrupts the heap. Observations from 2026-12-05 attribute this to screenshots placed by .NET applications via `System.Drawing.Bitmap` combined with `CF_BITMAP`. The 2026-12-08 audit (item 1.3) added `CF_PALETTE` (9) to the list of dangerous handles: it is not covered by `is_object_handle`, so until fixed it remains a possible route to the same failure.
 
 **Resolution:** ensure `is_object_handle(id, name)` is checked **before** any attempt to restore a format, and that the corresponding entry is skipped from the `SetClipboardData` pass. Also confirm that `is_content_format` rejects `CF_LOCALE` and `CF_NULL`, and that line-copy markers are ignored entirely so they never reach restoration.
 
@@ -388,6 +392,8 @@ Classification is intentionally cheap: `is_text_format`, `is_content_format`, `i
 2. Verify the restoration filter excludes `is_object_handle` entries.
 3. Ensure line-copy markers are filtered by `is_line_copy_marker` and are not classified as content.
 4. Re-run with the in-file probes (`clip/probe.rs`, editor live logs) to capture the exact id that triggered the failure.
+
+The audit's priority test (§6, item 3): the standard-format table — `is_content_format`/`is_object_handle`/`buffer_kind` for ids 1…18 from `WinUser.h`. A cheap unit catches any future typo in a constant, including `CF_TIFF = 19` instead of 6.
 
 **Section sources**
 - [clipboard.rs:103-115](file://crates/win/src/clipboard.rs#L103-L115)

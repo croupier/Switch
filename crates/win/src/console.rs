@@ -15,7 +15,9 @@
 //! * руки уже заняты (вывод в трубу: `for /f` в батнике, перехват `cargo test`) → ничего не
 //!   трогаем, иначе сломался бы сбор текста.
 
-use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, HANDLE, WIN32_ERROR};
+use windows::Win32::Foundation::{
+    GENERIC_READ, GENERIC_WRITE, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WIN32_ERROR,
+};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_CREATION_DISPOSITION, FILE_SHARE_MODE,
     FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TYPE_CHAR, FILE_TYPE_DISK, FILE_TYPE_PIPE,
@@ -139,6 +141,36 @@ pub fn prepare_stdio() {
         windows::Win32::Foundation::SetLastError(WIN32_ERROR(0));
         (attached, replaced)
     });
+}
+
+/// Снять признак наследования со стандартных ручек ЭТОГО процесса.
+///
+/// Зачем это нужно перед отсоединённым запуском: `CreateProcessW` с `STARTF_USESTDHANDLES` обязан
+/// ставить `bInheritHandles = TRUE`, а тогда ребёнок наследует ВСЕ наследуемые ручки родителя —
+/// включая трубу, в которую оболочка собирает наш вывод (`& switch.exe … | Out-String`, лог
+/// msiexec). Вечный слушатель держал бы её открытой, и вызывающий не дождался бы конца вывода.
+/// Замер 2026-12-08 21:39 и 21:42: `--start-listener` поднимал слушателя, но и захват вывода, и
+/// `Start-Process -Wait` не возвращались, пока слушатель жил.
+///
+/// Меняется только флаг в нашей таблице ручек: сами ручки живы, вывод этого процесса не страдает.
+pub fn uninherit_std_handles() {
+    for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: GetStdHandle только читает ручку потока; SetHandleInformation меняет её флаг
+        // наследования и ничего не закрывает. Невалидную ручку (GUI без консоли) пропускаем.
+        unsafe {
+            let Ok(handle) = GetStdHandle(which) else {
+                continue;
+            };
+            if handle.is_invalid() || handle.0.is_null() {
+                continue;
+            }
+            let _ = SetHandleInformation(
+                handle,
+                HANDLE_FLAG_INHERIT.0,
+                windows::Win32::Foundation::HANDLE_FLAGS(0),
+            );
+        }
+    }
 }
 
 /// Временная диагностика (пререлиз, 2026-12-05): что видит процесс после [`prepare_stdio`].

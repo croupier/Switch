@@ -150,6 +150,15 @@ struct Options {
     /// Автозапуск: `on`, `off` или `status`. Отдельный режим — клавиатуру не слушает, конфиг не
     /// трогает, работает только со значением `HKCU\...\CurrentVersion\Run`.
     autostart: Option<String>,
+    /// Поднять слушателя отсоединённой копией себя и выйти сразу. Режим для установщика: MSI
+    /// дожидается прямого ребёнка даже с `Return="ignore"`, поэтому вечный слушатель вешал бы
+    /// транзакцию (замер 2026-12-08, `.sandbox/msi-c1.log`).
+    start_listener: bool,
+    /// Снять работающего слушателя и выйти только когда процесса уже нет. Режим для установщика:
+    /// MSI зовёт его до `InstallValidate`, а Restart Manager опрашивает живые процессы, держащие
+    /// файлы; слушатель, зависший на выходе, растягивал удаление до ~57 с (замер 2026-12-08,
+    /// `.sandbox/msi-rm-probe3.txt`). Вежливая просьба и принудительное снятие — в одном действии.
+    stop_listener: bool,
 }
 
 impl Default for Options {
@@ -175,6 +184,8 @@ impl Default for Options {
             print_log: false,
             init: false,
             autostart: None,
+            start_listener: false,
+            stop_listener: false,
         }
     }
 }
@@ -236,6 +247,34 @@ pub fn main() -> ExitCode {
     // журнал ему не нужны — выводим и выходим до всего остального.
     if let Some(mode) = &opts.autostart {
         return match autostart_cmd(mode) {
+            Ok(text) => {
+                println!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("switch: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    // --start-listener: поднять слушателя отсоединённо и выйти сразу. Конфиг и журнал этому
+    // режиму не нужны: ребёнок откроет их сам, а MSI ждёт только этот короткий процесс.
+    if opts.start_listener {
+        return match start_listener_cmd(&opts) {
+            Ok(text) => {
+                println!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("switch: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    // --stop-listener: снять слушателя и дождаться, пока процесс исчезнет. Установщику нужен
+    // именно этот инвариант: дальше пойдёт InstallValidate, и живой держатель файлов вешает его.
+    if opts.stop_listener {
+        return match stop_listener_cmd() {
             Ok(text) => {
                 println!("{text}");
                 ExitCode::SUCCESS
@@ -697,6 +736,19 @@ fn autostart_cmd(mode: &str) -> Result<String, String> {
                 Ok(format!("автозапуск выключен: снято устаревшее {old}"))
             }
         },
+        // Режим для установщика: снять запись, только если она указывает на ЭТОТ exe. Иначе
+        // удаление MSI-копии выключило бы автозапуск портативной копии из другой папки — имя
+        // значения одно на все копии, а `off` снимает и чужой путь (см. выше).
+        "off-mine" => match autostart::state(&exe)? {
+            State::Off => Ok("автозапуск: значения в реестре нет".to_string()),
+            State::On => {
+                autostart::erase()?;
+                Ok(format!("автозапуск снят: {here}"))
+            }
+            State::Stale(old) => Ok(format!(
+                "автозапуск оставлен: запись указывает на другой файл ({old}), а не на эту копию"
+            )),
+        },
         _ => Ok(match autostart::state(&exe)? {
             State::Off => format!("автозапуск выключен · было бы: {here}"),
             State::On => format!("автозапуск включён: {here}"),
@@ -712,6 +764,95 @@ fn autostart_cmd(mode: &str) -> Result<String, String> {
 fn autostart_cmd(mode: &str) -> Result<String, String> {
     let _ = mode;
     Err("автозапуск через реестр умеет только Windows".into())
+}
+
+/// Поднять слушателя и выйти, не дожидаясь его. Режим для установщика.
+///
+/// Зачем отдельный ключ, а не просто запуск `switch.exe`: Windows Installer ждёт завершения
+/// прямого ребёнка CustomAction даже с `Return="ignore"` (тип 82 — синхронное ожидание, замер
+/// 2026-12-08: msiexec не возвращал управление, пока жил запущенный слушатель). Поэтому здесь
+/// поднимается ОТСОЕДИНЁННАЯ копия себя, а этот процесс живёт миллисекунды.
+///
+/// Занятое имя слушателя — не ошибка: установщик просит «чтобы программа работала», а не «вытесни
+/// работающую копию». Вытеснение делает обычный запуск, и ему для этого есть `acquire_listener`.
+fn start_listener_cmd(opts: &Options) -> Result<String, String> {
+    use std::process::Stdio;
+
+    #[cfg(windows)]
+    if switch_win::instance::acquire(switch_win::instance::LISTENER).is_err() {
+        return Ok("слушатель уже работает — второй экземпляр не поднимаем".to_string());
+    }
+    let exe = std::env::current_exe().map_err(|err| format!("не узнать путь к себе: {err}"))?;
+    let mut cmd = std::process::Command::new(&exe);
+    // Явный конфиг передаём ребёнку: установщик мог выбрать папку, а рядом с exe файла ещё нет.
+    if let Some(path) = &opts.config {
+        cmd.arg("--config").arg(path);
+    }
+    // Ни одна ручка не наследуется: у MSI-действия stdout — это журнал установки, и живой
+    // слушатель держал бы его открытым до конца транзакции.
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        // Без этого шага слушатель унаследовал бы трубу вывода оболочки/установщика и держал бы
+        // её открытой: вызывающий не дождался бы конца нашего вывода (замер 2026-12-08 21:39).
+        switch_win::console::uninherit_std_handles();
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    }
+    let child = cmd
+        .spawn()
+        .map_err(|err| format!("{}: {err}", exe.display()))?;
+    Ok(format!("слушатель поднят (pid {})", child.id()))
+}
+
+/// Снять работающего слушателя: вежливая просьба, затем принудительно, и выйти только когда
+/// процесса уже нет.
+///
+/// Зачем не `--signal takeover`: тот лишь постит сообщение и возвращается, а слушатель дописывает
+/// журнал и снимает иконку уже после. Установщику это безразлично только пока процесс успевает
+/// уйти до `InstallValidate`; замер 2026-12-08 показал обратное — удаление висело 52–58 с, пока
+/// Restart Manager ждал держателя файлов (`.sandbox/msi-rm-probe3.txt`, фазы C и D). Поэтому
+/// действие само дожидается конца: 2 с на штатный выход, дальше `terminate` и ещё секунда.
+///
+/// Снимаем только тот pid, которому писали: окно слушателя одно, но между постом и проверкой
+/// могла родиться новая копия — её трогать нельзя.
+fn stop_listener_cmd() -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        const STEP: Duration = Duration::from_millis(50);
+        const POLITE_TRIES: u32 = 40;
+        const FORCE_TRIES: u32 = 20;
+
+        let pid = match switch_win::ipc::post(switch_win::ipc::Signal::Takeover) {
+            Ok(pid) => pid,
+            Err(_) => return Ok("слушатель не работает — снимать некого".to_string()),
+        };
+        for _ in 0..POLITE_TRIES {
+            if !switch_win::process::alive(pid) {
+                return Ok(format!("слушатель pid {pid} вышел штатно"));
+            }
+            thread::sleep(STEP);
+        }
+        if switch_win::ipc::owner() != Some(pid) {
+            return Ok(format!("слушатель pid {pid} уже сменился — снимаю не его"));
+        }
+        switch_win::process::terminate(pid)?;
+        for _ in 0..FORCE_TRIES {
+            if !switch_win::process::alive(pid) {
+                return Ok(format!("слушатель pid {pid} снят принудительно"));
+            }
+            thread::sleep(STEP);
+        }
+        Err(format!("слушатель pid {pid} не снят за 3 с"))
+    }
+    #[cfg(not(windows))]
+    {
+        Err("снятие слушателя поддерживает только сборка Windows".to_string())
+    }
 }
 
 /// Сказать работающему слушателю, что конфиг перезаписан, и вернуть человеку, что из этого вышло.
@@ -924,12 +1065,16 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     //
     // В --selftest иконки не будет: этот режим живёт секунду и завершается сам, а иконка,
     // мелькнувшая и пропавшая, выглядит как сбой трея.
+    //
+    // `settings_seen` передаём не зря: пока человек ни разу не был в окне настройки, трей сам его
+    // открывает (см. ветку `first_run` в `tray::run`).
     #[cfg(windows)]
     if opts.selftest.is_none() {
         tray::spawn(
             Arc::clone(journal),
             Arc::clone(&engine),
             loaded.path.clone(),
+            !loaded.config.settings_seen,
         );
         // Приёмник сигналов — там же, где и всё остальное, что видно без окна: режим записи
         // комбинации после сохранения конфига стучится именно сюда.
@@ -1123,9 +1268,11 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
                         });
                     }
                     Task::LatchCaps => {
-                        guarded(&worker_journal, "включение Caps Lock", || {
-                            deliver_latch(&worker_journal)
-                        });
+                        guarded(
+                            &worker_journal,
+                            "переключение Caps Lock",
+                            || deliver_latch(&worker_journal),
+                        );
                     }
                     Task::Skipped(reason) => {
                         worker_journal.line(&format!("gate: пропуск срабатывания — {reason}"));
@@ -1490,11 +1637,12 @@ fn deliver_caps(journal: &Journal, fire: Fire) {
     journal.line(&format!("caps: {note}"));
 }
 
-/// Долгое нажатие Caps: включить Caps Lock синтетическим тапом.
+/// Долгое нажатие Caps: перевернуть Caps Lock синтетическим тапом.
 ///
-/// Тап нужен именно от нас, потому что нажатие человек реально делал, но хук его спрятал — иначе
-/// гашение включившегося регистра превращалось бы в гонку с устаревшим чтением состояния (см.
-/// `switch_win::layout::latch_caps`).
+/// Тап нужен именно от нас, потому что нажатие человек реально делал, но хук его спрятал. Итог
+/// тапа рабочий поток проверяет чтением состояния (`switch_win::layout::caps_state`) и пишет в
+/// журнал «переключён» или «НЕ перевернулся»: чужой глобальный хук умеет съесть синтетическую Caps,
+/// и по замеру 2026-12-08 на стенде с Punto Switcher это происходило молча.
 fn deliver_latch(journal: &Journal) {
     #[cfg(windows)]
     let note = switch_win::layout::latch_caps();
@@ -2145,6 +2293,8 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
             "printlog" => opts.print_log = true,
             "init" => opts.init = true,
             "autostart" => opts.autostart = Some(value(&arg)?.to_ascii_lowercase()),
+            "startlistener" => opts.start_listener = true,
+            "stoplistener" => opts.stop_listener = true,
             "help" | "h" => opts.help = true,
             "sethotkey" => opts.record = Some(RuleKind::Hotkey),
             "setdoublehotkey" => opts.record = Some(RuleKind::DoubleHotkey),
@@ -2210,11 +2360,44 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
         return Err("--autostart не совмещается ни с одним другим действием".into());
     }
     if let Some(mode) = &opts.autostart
-        && !matches!(mode.as_str(), "on" | "off" | "status")
+        && !matches!(mode.as_str(), "on" | "off" | "off-mine" | "status")
     {
         return Err(format!(
-            "--autostart: нужно on, off или status, получено {mode:?}"
+            "--autostart: нужно on, off, off-mine или status, получено {mode:?}"
         ));
+    }
+    // --start-listener — одноразовый лаунчер: ни слушать, ни писать, ни стучаться в чужое окно в
+    // этом запуске нечего, а молча проигнорированный второй ключ выглядел бы как выполненное дело.
+    if opts.start_listener
+        && (opts.send.is_some()
+            || opts.selftest.is_some()
+            || opts.record.is_some()
+            || opts.spy
+            || opts.signal.is_some()
+            || opts.autostart.is_some()
+            || opts.init
+            || opts.consume
+            || opts.pause.is_some()
+            || opts.restarts > 0)
+    {
+        return Err("--start-listener не совмещается ни с одним другим действием".into());
+    }
+    // --stop-listener — одноразовое снятие чужого процесса: свой запуск в том же вызове означал бы
+    // «снял и поднял», а установщик зовёт ровно одно действие за раз.
+    if opts.stop_listener
+        && (opts.send.is_some()
+            || opts.selftest.is_some()
+            || opts.record.is_some()
+            || opts.spy
+            || opts.signal.is_some()
+            || opts.autostart.is_some()
+            || opts.init
+            || opts.consume
+            || opts.pause.is_some()
+            || opts.restarts > 0
+            || opts.start_listener)
+    {
+        return Err("--stop-listener не совмещается ни с одним другим действием".into());
     }
     // --pause имеет смысл только слушателю: наблюдатель и отправщик живут секунду и сами ни перед
     // кем замирать не должны, а молча проигнорированный pid окна выглядел бы как «мы в паузе».
@@ -2248,6 +2431,11 @@ qexSwitcher — переключатель раскладки по горячи�
 
 Использование:
   switch [--config <файл>]                 слушать клавиши
+  switch --help                            эта справка
+  switch --start-listener                  поднять слушателя отсоединённо и выйти сразу (для
+                                           установщика: MSI ждёт завершения прямого ребёнка)
+  switch --stop-listener                   снять работающего слушателя и выйти только когда
+                                           процесса уже нет (для установщика: до InstallValidate)
   switch --set-hotkey                      записать одинарную комбинацию и сохранить в конфиг
   switch --set-double-hotkey               записать клавишу для двойного нажатия
   switch --signal reload                   сказать работающему слушателю перечитать конфиг
@@ -2274,8 +2462,13 @@ qexSwitcher — переключатель раскладки по горячи�
   switch --autostart status                  показать значение автозапуска в реестре
   switch --autostart on                      запускать ЭТУ копию при входе в систему
   switch --autostart off                     снять запись автозапуска
+  switch --autostart off-mine                снять запись, только если она указывает на ЭТУ копию;
+                                             чужой путь (портативная копия) остаётся — этим ключом
+                                             пользуется установщик при удалении
 
 Регистр и вид ключа не важны: --set-hotkey, --SetHotKey и --set_hotkey — один ключ.
+Ключ --config <файл> принимают все режимы: без него конфиг ищется рядом с exe.
+Служебные --pause <pid> и --restarts <n> программа подставляет себе сама при перезапуске.
 
 Запись (--set-hotkey): программа показывает каждую нажатую клавишу, затем просит подтвердить
 сохранение. Меняется только одно поле файла, остальные настройки и порядок ключей остаются.
@@ -2367,6 +2560,9 @@ f1-f24, num0-num9, space, enter, numenter, tab, esc, стрелки и проч�
                          пробела (или до начала строки), а переписывается только ПОСЛЕДНЕЕ слово — всё
                          слева от пробела возвращается байт в байт, поэтому «моя k.,jdm» → «моя любовь»
                          и «ghbdtn kjrfkmyj» → «ghbdtn локально» (по умолчанию true)
+  settings_seen          отметка «окно настройки уже показывали»: пока false, первый запуск после
+                         установки открывает его сам, а трей ставит true сразу после открытия
+                         (по умолчанию false)
   action / double_action program + args + env, запускается по срабатыванию
 "
 }
@@ -2490,9 +2686,9 @@ mod tests {
     }
 
     #[test]
-    fn autostart_takes_one_of_three_words() {
-        // Значение человек набирает руками, поэтому режим принимает ровно три слова и приводит их
-        // к нижнему регистру: «ON» и «on» — одна команда.
+    fn autostart_takes_one_of_four_words() {
+        // Значение человек набирает руками, поэтому режим принимает ровно четыре слова и приводит
+        // их к нижнему регистру: «ON» и «on» — одна команда.
         assert_eq!(
             flags(&["--autostart", "ON"]).autostart.as_deref(),
             Some("on")
@@ -2500,6 +2696,11 @@ mod tests {
         assert_eq!(
             flags(&["--autostart", "status"]).autostart.as_deref(),
             Some("status")
+        );
+        // off-mine — режим установщика: снять только свою запись, чужую не трогать.
+        assert_eq!(
+            flags(&["--autostart", "OFF-MINE"]).autostart.as_deref(),
+            Some("off-mine")
         );
         let err = parse_args(["--autostart"].iter().map(|s| s.to_string()))
             .err()
@@ -2533,6 +2734,51 @@ mod tests {
                 .err()
                 .unwrap_or_else(|| panic!("{args:?} должны отклоняться"));
             assert!(err.contains("--init"), "сообщение про {args:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn start_listener_is_a_one_shot_launcher() {
+        // Ключ установщика: поднимает слушателя и выходит сразу. Второй смысл в том же запуске
+        // был бы молча проигнорирован, а MSI дожидается ровно этот короткий процесс.
+        assert!(flags(&["--start-listener"]).start_listener);
+        assert!(flags(&["--Start_Listener"]).start_listener);
+        for extra in [
+            ["--send", "ctrl+shift"].as_slice(),
+            ["--signal", "reload"].as_slice(),
+            ["--autostart", "on"].as_slice(),
+            ["--set-hotkey"].as_slice(),
+            ["--pause", "123"].as_slice(),
+        ] {
+            let mut args = vec!["--start-listener"];
+            args.extend_from_slice(extra);
+            let err = parse_args(args.iter().map(|s| s.to_string()))
+                .err()
+                .unwrap_or_else(|| panic!("{args:?} должны отклоняться"));
+            assert!(err.contains("--start-listener"), "сообщение про {args:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn stop_listener_is_a_one_shot_stopper() {
+        // Ключ установщика: снимает слушателя и ждёт конца процесса. Второй смысл в том же
+        // запуске был бы молча проигнорирован, а MSI зовёт ровно одно действие за раз.
+        assert!(flags(&["--stop-listener"]).stop_listener);
+        assert!(flags(&["--Stop_Listener"]).stop_listener);
+        for extra in [
+            ["--send", "ctrl+shift"].as_slice(),
+            ["--signal", "takeover"].as_slice(),
+            ["--autostart", "off-mine"].as_slice(),
+            ["--start-listener"].as_slice(),
+            ["--set-hotkey"].as_slice(),
+            ["--pause", "123"].as_slice(),
+        ] {
+            let mut args = vec!["--stop-listener"];
+            args.extend_from_slice(extra);
+            let err = parse_args(args.iter().map(|s| s.to_string()))
+                .err()
+                .unwrap_or_else(|| panic!("{args:?} должны отклоняться"));
+            assert!(err.contains("--stop-listener"), "сообщение про {args:?}: {err}");
         }
     }
 

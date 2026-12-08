@@ -226,6 +226,68 @@ body {
   color: var(--danger);
 }
 
+/* Галочки трея в окне: применяются сразу, поэтому отделены от кнопок записи своей рамкой. */
+.flags {
+  border: 1px solid var(--graphite-line);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+}
+
+.flag {
+  align-items: center;
+  border-radius: 7px;
+  cursor: pointer;
+  display: flex;
+  gap: 8px;
+  min-height: 22px;
+  padding: 1px 4px;
+}
+
+.flag:hover {
+  background: var(--graphite-soft);
+}
+
+.flag input {
+  accent-color: var(--mint);
+  cursor: pointer;
+  height: 15px;
+  margin: 0;
+  width: 15px;
+}
+
+.flag input:disabled {
+  cursor: default;
+}
+
+/* Нечем рисовать (не Windows или реестр не ответил): строка видна, но неактивна. */
+.flag.muted {
+  color: var(--muted);
+  cursor: default;
+}
+
+.flag.muted:hover {
+  background: transparent;
+}
+
+.flag-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.flags-status {
+  color: var(--mint);
+  font-size: 12px;
+  margin: 2px 4px 0;
+  min-height: 17px;
+}
+
+.flags-status.warn {
+  color: var(--danger);
+}
+
 .actions {
   display: flex;
   gap: 8px;

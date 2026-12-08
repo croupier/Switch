@@ -91,6 +91,18 @@ pub struct Config {
     /// печатает фразу целиком в чужой раскладке, видит «исправлена последняя буква». Выключенная
     /// галочка возвращает прежнее поведение Punto Switcher — один проход по выделению или слову.
     pub smart_replace: bool,
+    /// Отметка «человек уже видел окно настройки». По ней поток трея решает, поднимать ли окно
+    /// само при запуске (первый запуск после установки).
+    ///
+    /// Почему это поле, а не «файла конфига не было»: MSI кладёт `config.json` в пакет, поэтому при
+    /// установке файл существует до первого запуска, и признак отсутствия отличает от обновления
+    /// только удаление с последующей переустановкой. Поле же одинаково работает на Windows, macOS и
+    /// Linux — ни один установщик ничего не решает.
+    ///
+    /// Пишет его сам слушатель сразу после удачного открытия окна; при отказе флаг остаётся
+    /// `false`, чтобы попытка повторилась при следующем старте. По умолчанию `false`: в конфиге,
+    /// написанном до этой отметки, окна настройки ещё не показывали.
+    pub settings_seen: bool,
 }
 
 impl Default for Config {
@@ -119,6 +131,8 @@ impl Default for Config {
             caps_hold_ms: DEFAULT_CAPS_HOLD_MS,
             recode_switches_layout: true,
             smart_replace: true,
+            // Окно настройки ещё ни разу не открывали: первый запуск обязан его показать.
+            settings_seen: false,
         }
     }
 }
@@ -772,6 +786,8 @@ mod tests {
         assert_eq!(value["caps_switches_layout"], serde_json::json!(false));
         assert_eq!(value["recode_switches_layout"], serde_json::json!(true));
         assert_eq!(value["caps_hold_ms"], serde_json::json!(400));
+        // Свежий конфиг помечен «окна ещё не видели»: по этому признаку первый запуск его покажет.
+        assert_eq!(value["settings_seen"], serde_json::json!(false));
         fs::remove_file(&path).ok();
     }
 
@@ -792,6 +808,9 @@ mod tests {
         assert!(!loaded.config.caps_switches_layout);
         assert!(loaded.config.recode_switches_layout);
         assert_eq!(loaded.config.caps_hold_ms, DEFAULT_CAPS_HOLD_MS);
+        // Конфиг до отметки первого запуска: окно настройки человек ещё не видел, и первый запуск
+        // его покажет. Это ожидаемое поведение, а не потеря настроек.
+        assert!(!loaded.config.settings_seen);
         fs::remove_file(&path).ok();
     }
 
@@ -831,6 +850,29 @@ mod tests {
         let loaded = load(Some(&path)).expect("перечитывается");
         assert!(loaded.config.caps_switches_layout);
         assert!(!loaded.config.recode_switches_layout);
+        fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn settings_seen_flag_survives_a_rewrite() {
+        // Первый запуск: трей открыл окно и ставит отметку. После записи файл обязан читаться,
+        // отметка — остаться `true`, а порядок ключей — не съехать: по нему человек читает свой
+        // конфиг глазами (тот же критерий, что у `set_flag_writes_a_bool_and_keeps_the_rest`).
+        let path = temp_config(
+            r#"{
+  "hotkey": "lctrl+lshift",
+  "double_hotkey": "rctrl",
+  "settings_seen": false
+}
+"#,
+        );
+        set_flag(&path, "settings_seen", true).expect("set_flag");
+        let loaded = load(Some(&path)).expect("перечитывается");
+        assert!(loaded.config.settings_seen);
+        let raw = fs::read_to_string(&path).expect("read back");
+        let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        let keys: Vec<&String> = value.as_object().unwrap().keys().collect();
+        assert_eq!(keys, vec!["hotkey", "double_hotkey", "settings_seen"]);
         fs::remove_file(&path).ok();
     }
 

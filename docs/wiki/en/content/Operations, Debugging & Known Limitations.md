@@ -22,7 +22,8 @@
 6. [Dependency Analysis](#dependency-analysis)
 7. [Performance Considerations](#performance-considerations)
 8. [Troubleshooting Guide](#troubleshooting-guide)
-9. [Conclusion](#conclusion)
+9. [2026-12-08 Audit](#2026-12-08-audit)
+10. [Conclusion](#conclusion)
 
 ## Introduction
 
@@ -158,6 +159,8 @@ The distinction matters for operations because `--settle-ms` controls how long t
 
 An important operational detail: when running `--selftest`, `ignore_injected` is forcibly disabled, otherwise the listener would ignore its own `SendInput`-generated events and the test would appear broken.
 
+A critical caveat from the 2026-12-08 audit (item 1.4): `--selftest` goes through `acquire_listener`, so with a live listener it sends `Takeover` and displaces it, and the injector thread ends with `std::process::exit(0)` — after the self-test no listener is left at all, and hotkeys silently stop working. Until the defect is fixed (roadmap queue 3: the mode must refuse to run while the mutex is held, or run without `Takeover`), run `--selftest` only instead of a listener, and start the listener again after the check.
+
 **Section sources**
 - [main.rs:716-740](file://crates/app/src/main.rs#L716-L740)
 - [main.rs:1884-1885](file://crates/app/src/main.rs#L1884-L1885)
@@ -240,6 +243,8 @@ Two components are specifically designed to be deterministic and free of OS depe
 - `recode::skipped()`: returns the explicit list of `(vk, en_char, ru_char)` triples that are deliberately excluded from swapping. It has dedicated tests asserting that each ambiguous pair remains unchanged under `recode()`. Together, these two cover the highest-risk surfaces: accidental triggering and accidental loss of punctuation keys.
 
 There is no virtual-input backend: the trait's default `InputBackend::inject` answers `BackendError::Unsupported`, and only the Windows listener overrides it with real `SendInput`. That is why `--selftest` exercises the live injection path and depends on hook availability and on `ignore_injected` being disabled for the test instance.
+
+Coverage as of 2026-12-08 (audit, §6): 202 `#[test]` — core 156, win 35, app 11, ui 0, stub 0; 3 of them `#[ignore]`. Zero tests in `win/{hook,ipc,inject,window,vk}.rs`, `ui/src/main.rs` and the whole `ui/web`; there is not a single integration-test directory `crates/*/tests`, and CI (`.github/workflows/pages.yml`) builds neither `switch-ui` nor the MSI. The priority tests, each catching a specific audit defect, are listed in [docs/audit-2026-12-08.md](file://docs/audit-2026-12-08.md).
 
 ```mermaid
 classDiagram
@@ -345,6 +350,8 @@ Diagnostic steps:
 2. Enable verbose observation temporarily: run `--spy-keys` in a separate window and type the same combination. If spy sees keys while the listener does not, the hook is filtering events before the application surface.
 3. Inspect the journal for initialization warnings and reload messages. An unopenable journal file is not fatal: `Journal::with_max` keeps `None` instead of a handle, `file_failed()` reports the situation, and the app warns that the journal lives only in the console — so a missing `switch.log` normally means an empty `log_file` or an unwritable path, not a listener that never started.
 
+Caveat from the 2026-12-08 audit: step 1 displaces a live listener (item 1.4, see [Self-Test Verification](#self-test-verification)) — start the listener again after `--selftest`.
+
 **Section sources**
 - [engine.rs:272-278](file://crates/core/src/engine.rs#L272-L278)
 - [journal.rs:54-81](file://crates/core/src/journal.rs#L54-L81)
@@ -425,6 +432,85 @@ Start with the four lines prefixed with `приоритет:` that the listener 
 **Section sources**
 - [hook.rs (raise_priority):89-143](file://crates/win/src/hook.rs#L89-L143)
 - [main.rs (tap thread):1141-1155](file://crates/app/src/main.rs#L1141-L1155)
+
+## 2026-12-08 Audit
+
+The full text is [docs/audit-2026-12-08.md](file://docs/audit-2026-12-08.md) (branch `feat/installer-update-and-first-run`). The audit continues the 2026-12-06 review and covers four layers — `app`, `win`, `core`, `ui` together with the installer: 4 critical defects, 24 important ones, trivia, platform-code leaks into the core, auto-test gaps, optimizations and a 12-queue roadmap. Every major finding was cross-checked against the code or live measurements; one critical finding of the layer reviews was refuted (see below).
+
+### Critical defects
+
+| № | Location | Defect | Consequence |
+|---|---|---|---|
+| 1.1 | installer, `StartApp` action (working build of the installer cycle) | exe CustomAction with `Return="ignore"` is type 82, a synchronous wait for the direct child; `switch.exe` lives forever | `/i` and `/qn` never return a code, other MSIs get 1618; killing msiexec = rollback with a listener already alive [measured; closed by `fcc28fd`/`41d745a`: `StartApp` calls the short-lived `--start-listener` launcher, `StopListener` removes the listener before `InstallValidate`] |
+| 1.2 | `win/clipboard.rs:59` | `CF_TIFF = 19` instead of 6 (`WinUser.h`, SDK 10.0.22621.0) | format 6 reaches neither `is_content_format` nor `buffer_kind`: a TIFF in the clipboard counts as “empty”, the pipeline does not block on content loss and overwrites the user's picture [SDK measurement] |
+| 1.3 | `win/clipboard.rs:113-115` | `CF_PALETTE` (9) is not in `is_object_handle` | `HPALETTE` is an object, not an `HGLOBAL`; `copy_block` calls `GlobalLock`/`GlobalSize`: the same failure class measured on 2026-12-05 for `CF_BITMAP` — `0xc0000374`, process death without a panic |
+| 1.4 | `app/main.rs:816`, `:500`, `:2075` | `--selftest` goes through `acquire_listener`, sends `Takeover`, and the injector thread ends with `std::process::exit(0)` | diagnostics silently kill the working product and leave nobody behind: hotkeys stop working without a single line shown to the user |
+
+### Important: 24 items by layer
+
+- **Core (2.1–2.6):** on a failed `rename` in `rotate()` the descriptor is already closed and no new one is opened — the journal silently dies until restart; `set_field` writes `config.json` directly, without temp+rename or locking, so a parallel read-modify-write from the tray and the window loses an update; `set_flag` accepts any field name and can write a config the program will no longer read; two word-boundary definitions (`is_whitespace()` vs `is_boundary()`) — inside `recode_smart` a ZWSP glues words together; a lost key-up keeps the key in `held` until the `STALE_GAP_MS` idle; the Caps branch does not check that the key is actually in `held`, so a short tap after a lost release is treated as auto-repeat.
+- **Windows layer (2.7–2.14):** a failed snapshot leaves “taken, empty”, and the next `restore()` wipes the user's clipboard and reports success; an empty enumeration on the second attempt is accepted as truth; the value “0” (the switch turned off in the Windows panel) maps to `None`, and the program injects the fallback Alt+Shift; a partial `SendInput` acceptance does not release the already-accepted key-downs; the `RegisterWindowMessageW` result is unchecked (on failure id = 0 = `WM_NULL`); `quit()` reads `HOOK_THREAD` without a guard flag; a genuine `RegisterClassW` failure is indistinguishable from “no class”; a panic inside a callback unwinds through `extern "system"` — an abort at the nounwind boundary.
+- **Application and settings window (2.15–2.20):** `restart_self` does not carry the tray checkbox state — what the user turned off comes back on after a Reload restart; `usage()` does not describe `--help`, `--config`, `--restarts`, `--pause` although the parser accepts them; a second `switch-ui` instance raises the open window and exits before `read_args()` — `--record` is lost; a `Resume` failure is rolled back and not retried, so recoding stays dead while the window is open; on a core failure the page pops the last code instead of the offending one; the “armed”/`save()` races and `state = null` break the page without a message.
+- **Installer (2.21–2.24):** `config.json` was removed on a full uninstall; rebuilding the same version multiplied ARP registrations; uninstalling the MSI copy cleared the portable copy's autostart; the manifest comments contradicted the measurements and themselves. **All four items are closed** by commit `41d745a` (`Permanent`, `AllowSameVersionUpgrades`, `off-mine`, comments aligned with the measurements). Details and the cycle measurements are in the “2026-12-08 Audit” section of the “Windows Installer (WiX + MSI)” page.
+
+### Auto-tests: the gaps
+
+202 `#[test]`: core 156, win 35, app 11, ui 0, stub 0; 3 `#[ignore]`. Zero tests in `win/{hook,ipc,inject,window,vk}.rs`, `ui/src/main.rs` and the whole `ui/web`; no integration directories `crates/*/tests`; CI (`.github/workflows/pages.yml`) builds neither `switch-ui` nor the MSI. Priorities (§6 of the audit): IPC integration in `switch-app`; `hook::quit()` before the id is published; the standard-format table for ids 1…18 from `WinUser.h`; `restore()` after a failed `snapshot()`; `rotate()` with a busy file; config atomicity; word-boundary consistency; stray key-up and lost Caps in the engine; `switch-ui` units; cross-checking `MAX_KEYS` (JS) against `MAX_TOKENS` (core); MSI smoke in CI; a page smoke test via Playwright/WebDriver.
+
+### Platform leaks into the core
+
+For the ports (Linux/macOS), audit §5 lists: the recode table is bound to Windows VK codes and the Windows RU layout; the `program: "stub.exe"` default; `with_extension("exe")` without a `cfg`; `#[cfg(windows)]` + `CREATE_NO_WINDOW` inside the core; `spawn` without `wait`/reaper (zombies on Unix); the “Windows flips the toggle on press” semantics, `LowLevelHooksTimeout` and the `GetKeyState` delay; the names `CF_UNICODETEXT`/`CF_DIB`/`MSDEVLineSelect` in docs and the mock. This does not break port compilation, but it encodes behavior that will be wrong on X11/Quartz.
+
+### Hot-path optimizations
+
+The first four rows of §7 sit on the path of every trigger: two full copies of the snapshot (`clone` instead of `mem::take`, ~2× traffic); `format_name()` is called 2–3 times per format; `wait_change` raises `OpenClipboard` + enumeration + names 16 times although only `CF_UNICODETEXT` is needed (hundreds of system calls and ≈320 ms); a `sleep` both after the last attempt and on first-attempt success. The hook callback limit on the measurement machine is 3 000 ms: there is headroom, but the latency is felt by the user.
+
+### Refuted
+
+The layer reviews' claim that “`FindWindowExW(None, None, …)` does not find a message-only window, so `--signal reload`, `Pause` and `Takeover` do not work” (labelled critical) was refuted by a live measurement: at 21:33:19 the signal arrived — the journal shows «ipc: пришёл сигнал Reload от pid 26712», and listener 28112 restarted as 35856. On this Windows the search with a `NULL` parent does find the window. Also withdrawn: “the `quit` flag in `ipc.rs` is never reset” (the “one `spawn` per process” contract is documented; the spot gets a test), “`tab_of` silently writes the wrong field for an unknown `kind`” (the page sends only two constants), and “`--autostart off` removes a foreign `Stale` path” as a CLI defect (a deliberate decision with a comment; the defect is only the call from the MSI).
+
+### Roadmap: 12 queues
+
+The order is by risk to the user, not by development convenience; each step = a separate branch from `master` (the installer already has its own), acceptance criteria are given in §9 of the audit.
+
+| Queue | Work |
+|---|---|
+| 1 | ~~Installer cycle~~ — done (`fcc28fd`, `41d745a`): the cycle is green on all invariants (one ARP entry, config survives uninstall); the uninstall pause is time-bounded, its cause is unfound and it no longer reproduces after 23:08 — the trace and binary signing remain in store for a repeat |
+| 2 | Clipboard: constants and snapshot (1.2, 1.3, 2.7, 2.8) |
+| 3 | `--selftest` must not touch a live listener (1.4) |
+| 4 | Journal and config: write survivability (2.1–2.3) |
+| 5 | Word-boundary consistency + engine (2.4–2.6) |
+| 6 | Windows layer: false success and sticking (2.9–2.14) |
+| 7 | Settings window: races and the second instance (2.15–2.20) |
+| 8 | ~~Checkboxes in the settings window~~ — done (`8e7badc`): `caps_switches_layout`, `recode_switches_layout`, `smart_replace`, autostart; commands `set_flag`/`set_autostart`, field whitelist, Reload after `set_flag` |
+| 9 | Hot-path optimizations (§7, first four rows) |
+| 10 | Tests and CI (§6): `switch-ui` and the MSI built in CI, IPC integration and MSI smoke green |
+| 11 | Documentation and wiki: test counts agree everywhere |
+| 12 | Port: move platform code out of the core (§5), cross-check with `docs/plan-linux.md` |
+
+Deliberately deferred (not in the roadmap): a hook liveness watchdog, UIA selection confirmation, the manifest and the MSI autostart checkbox from the old release plan, macOS stages 6.2–6.4.
+
+### Installer cycle: done, measurements and the uninstall pause
+
+Queue 1 is closed by commits `fcc28fd` and `41d745a`, queue 8 by commit `8e7badc` (branch `feat/installer-update-and-first-run`). Listener lifecycle in the installer: `--start-listener` is a short-lived launcher that spawns a detached grandchild and exits in ~50 ms (`Return="ignore"` waits for the direct child, so the action calls the launcher, not the listener itself); `--stop-listener` posts Takeover, waits 2 s politely for the exit, then terminates forcibly, and returns only once the process is gone. `StopListener` sits before `InstallValidate`, `StartApp` after `InstallFinalize`. The config component is `NeverOverwrite` + `Permanent` — it survives repair, major upgrade and full uninstall; `AllowSameVersionUpgrades="yes"` stops a rebuilt same-version MSI from multiplying ARP registrations; uninstall clears autostart with the `off-mine` key — a foreign Run path is left alone.
+
+The `.sandbox/msi-cycle.ps1` cycle (run after reboot, 22:29–22:30, packages 0.3.900/0.3.901) is green on every invariant:
+
+| Step | Time | Invariants |
+|---|---|---|
+| fresh install 0.3.900 | 1 081 ms | listener alive, one ARP entry (HKLM), config created |
+| reinstall with the same file (repair) | 410 ms | one entry, config md5 `3F97831D…` untouched |
+| major upgrade 0.3.900 → 0.3.901 | 852 ms | one entry, listener alive, config intact |
+| uninstall after `--autostart on` | 16 334 ms (note) | ARP 0, own Run cleared, config survived the uninstall |
+| reinstall + a foreign path in Run | 806 ms | the foreign Run was replaced by the portable copy |
+| uninstall with the foreign Run | 16 777 ms (note) | the foreign Run survived, ARP 0 |
+
+The 15–58 s uninstall pause inside `InstallValidate` was investigated (audit §8). Refuted by measurements: the live listener (removed before `InstallValidate`, the pause remains), Restart Manager (`Disable` gives 20 101 / 20 819 / 17 302 ms — no better), the unresponsive Nahimic window (removing it did not remove the pause), network drives (≤ 572 ms), the handle scan and CPU (+0 ms for msiexec/MsMpEng/SearchIndexer/SearchProtocolHost during the pause), the network (not a single TCP connection). The candidate “a binary hash new to the machine”, offered at 22:40–22:43 (three stub.exe hashes gave 15 533 / 15 208 / 15 448 ms against 625 / 652 / 655 ms on known bytes), was withdrawn by the overnight run 23:12–23:16: packages 0.3.905, 0.3.906 (identical bytes, a new `ProductCode`) and 0.3.907, all with fresh switch.exe and stub.exe hashes, uninstalled in 685 / 803 / 1 318 ms. A cold installer service is refuted too: `Stop-Service msiserver` plus an uninstall gave 696 ms against 690 ms with the service already running (`Start-Service msiserver` alone takes 276 ms), and a busy environment (live listener + an open `switch-ui.exe` window) did not reproduce the pause either. Since 23:08 the pause no longer reproduces, while install, reinstall and upgrade always stay ≤ 1.1 s. The owner of the wait was not caught (the ETL of the slow run was lost to a race between two workers sharing an ETW session name), so what remains is the system file check hypothesis and the mitigation candidate — Authenticode signing of the binaries. The tracing infrastructure is ready (`.sandbox/msi-trace5.ps1`, provider selectors), but capturing requires UAC. The cycle ceiling was raised to 90 s, a pause >10 s is written as a note, the invariants are mandatory.
+
+Details — the “2026-12-08 Audit” section of the “Windows Installer (WiX + MSI)” page and [docs/audit-2026-12-08.md §8](file://docs/audit-2026-12-08.md).
+
+**Section sources**
+- [audit-2026-12-08.md](file://docs/audit-2026-12-08.md)
 
 ## Conclusion
 
