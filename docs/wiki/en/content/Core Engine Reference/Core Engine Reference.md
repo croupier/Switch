@@ -96,7 +96,7 @@ Configuration resolution flows through `locate` / `load`, which feed `Config::ru
 
 **Section sources**
 - [lib.rs:10-23](file://crates/core/src/lib.rs#L10-L23)
-- [config.rs:155-276](file://crates/core/src/config.rs#L155-L276)
+- [config.rs:155-296](file://crates/core/src/config.rs#L155-L296)
 
 ## Core Components
 
@@ -119,12 +119,12 @@ Configuration resolution flows through `locate` / `load`, which feed `Config::ru
 
 `validate()` produces human-readable warnings when both rules are empty, when `double_press_window_ms == 0` with a non-empty double spec, or — most importantly — when `double_hotkey` shares any token with `hotkey`, because such a shared key would fire twice.
 
-`rules()` converts the spec strings into `Vec<Rule>`. Choosing between `action` and `double_action` belongs to the application layer: `prepare_actions` builds both at startup ([main.rs:1742-1756](file://crates/app/src/main.rs#L1742-L1756)) and `Actions::for_kind` selects by rule kind ([main.rs:1139-1148](file://crates/app/src/main.rs#L1139-L1148)).
+`rules()` converts the spec strings into `Vec<Rule>`. Choosing between `action` and `double_action` belongs to the application layer: `prepare_actions` builds both at startup ([main.rs:1963-1977](file://crates/app/src/main.rs#L1963-L1977)) and `Actions::for_kind` selects by rule kind ([main.rs:1358-1370](file://crates/app/src/main.rs#L1358-L1370)).
 
 **Section sources**
 - [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
-- [config.rs:155-276](file://crates/core/src/config.rs#L155-L276)
-- [config.rs:334-487](file://crates/core/src/config.rs#L334-L487)
+- [config.rs:155-296](file://crates/core/src/config.rs#L155-L296)
+- [config.rs:356-509](file://crates/core/src/config.rs#L356-L509)
 
 ### `Rule`, `RuleKind`, `Fire`, `Outcome`
 
@@ -331,7 +331,7 @@ flowchart TD
 Beyond loading, `config.rs` offers `set_hotkey(path, kind, spec)`, which reads the JSON, mutates exactly one key under the object, and writes back pretty-printed — preserving ordering and unchanged fields, confirmed by tests. `log_path(explicit)` returns the journal location without touching disk, reading `log_file` from an existing config or falling back to the default, resolving relative names against the config directory.
 
 **Section sources**
-- [config.rs:194-333](file://crates/core/src/config.rs#L194-L333)
+- [config.rs:194-355](file://crates/core/src/config.rs#L194-L355)
 
 ## Dependency Analysis
 
@@ -389,7 +389,7 @@ Common failure modes surfaced by explicit errors:
 **Section sources**
 - [hotkey.rs:249-294](file://crates/core/src/hotkey.rs#L249-L294)
 - [config.rs:126-166](file://crates/core/src/config.rs#L126-L166)
-- [config.rs:411-487](file://crates/core/src/config.rs#L411-L487)
+- [config.rs:433-509](file://crates/core/src/config.rs#L433-L509)
 - [action.rs:10-20](file://crates/core/src/action.rs#L10-L20)
 - [input.rs:30-52](file://crates/core/src/input.rs#L30-L52)
 
@@ -476,6 +476,6 @@ graph TB
 ```
 
 **Diagram sources**
-- [config.rs:173-403](file://crates/core/src/config.rs#L173-L403)
+- [config.rs:173-425](file://crates/core/src/config.rs#L173-L425)
 - [engine.rs:92-197](file://crates/core/src/engine.rs#L92-L197)
 - [action.rs:69-104](file://crates/core/src/action.rs#L69-L104)

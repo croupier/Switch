@@ -224,11 +224,11 @@ flowchart TD
 
 **Источники диаграммы**
 - [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
-- [main.rs:611-620](file://crates/app/src/main.rs#L611-L620)
+- [main.rs:623-632](file://crates/app/src/main.rs#L623-L632)
 
 **Источники раздела**
 - [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
-- [main.rs:611-620](file://crates/app/src/main.rs#L611-L620)
+- [main.rs:623-632](file://crates/app/src/main.rs#L623-L632)
 
 ### `open_device(name, write)` — открытие `CONIN$`, `CONOUT$`, `NUL`
 
@@ -425,7 +425,7 @@ graph LR
 **Источники раздела**
 - [main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
 - [main.rs:147-159](file://crates/app/src/main.rs#L147-L159)
-- [main.rs:611-620](file://crates/app/src/main.rs#L611-L620)
+- [main.rs:623-632](file://crates/app/src/main.rs#L623-L632)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 ## Соображения по производительности
@@ -493,7 +493,7 @@ graph LR
 
 **Источники раздела**
 - [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
-- [main.rs:611-620](file://crates/app/src/main.rs#L611-L620)
+- [main.rs:623-632](file://crates/app/src/main.rs#L623-L632)
 
 ## Заключение
 

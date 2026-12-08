@@ -74,7 +74,7 @@ graph TB
 
 **Diagram sources**  
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [main.rs:384-670](file://crates/app/src/main.rs#L384-L670)
+- [main.rs:396-682](file://crates/app/src/main.rs#L396-L682)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 
 **Section sources**  
@@ -147,7 +147,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**  
-- [main.rs:384-670](file://crates/app/src/main.rs#L384-L670)
+- [main.rs:396-682](file://crates/app/src/main.rs#L396-L682)
 - [crates/win/src/hook.rs:35-78](file://crates/win/src/hook.rs#L35-L78)
 - [crates/win/src/focus.rs:88-115](file://crates/win/src/focus.rs#L88-L115)
 
@@ -211,16 +211,16 @@ Two consequences of raising the flag inside the hook thread:
 A panicking task no longer takes the worker down: the `Task::Deliver`, `Task::Caps` and
 `Task::LatchCaps` bodies run inside `guarded`, which logs `worker: паника в задаче «…» — поток жив`,
 while the process-wide panic hook adds `panic: …` with file and line
-([main.rs:1028-1125](file://crates/app/src/main.rs#L1028-L1125)). If the thread really dies, a refused
+([main.rs:1040-1137](file://crates/app/src/main.rs#L1040-L1137)). If the thread really dies, a refused
 `tx.send` raises `WORKER_DEAD` through `worker_gone()` and stops the message loop, and `run()` returns
 an error ([main.rs:74-87](file://crates/app/src/main.rs#L74-L87)).
 
 **Section sources**
 - [main.rs:61-72](file://crates/app/src/main.rs#L61-L72)
-- [main.rs:817-821](file://crates/app/src/main.rs#L817-L821)
-- [main.rs:876-890](file://crates/app/src/main.rs#L876-L890)
-- [main.rs:927-950](file://crates/app/src/main.rs#L927-L950)
-- [main.rs:1018-1026](file://crates/app/src/main.rs#L1018-L1026)
+- [main.rs:829-833](file://crates/app/src/main.rs#L829-L833)
+- [main.rs:888-902](file://crates/app/src/main.rs#L888-L902)
+- [main.rs:939-962](file://crates/app/src/main.rs#L939-L962)
+- [main.rs:1030-1038](file://crates/app/src/main.rs#L1030-L1038)
 - [crates/core/src/engine.rs:547-558](file://crates/core/src/engine.rs#L547-L558)
 
 ## Detailed Component Analysis
@@ -419,7 +419,7 @@ sequenceDiagram
 
 **Section sources**  
 - [crates/win/src/ipc.rs:1-251](file://crates/win/src/ipc.rs#L1-L251)
-- [main.rs:670-878](file://crates/app/src/main.rs#L670-L878)
+- [main.rs:682-890](file://crates/app/src/main.rs#L682-L890)
 
 ### `instance.rs` — Named-Mutex Single-Instance Enforcement
 
@@ -441,7 +441,7 @@ Common pitfall: holding `Guard` in a `let _` variable is deliberate — it is *n
 
 **Section sources**  
 - [crates/win/src/instance.rs:1-113](file://crates/win/src/instance.rs#L1-L113)
-- [main.rs:384-406](file://crates/app/src/main.rs#L384-L406)
+- [main.rs:396-418](file://crates/app/src/main.rs#L396-L418)
 
 ### `console.rs` — Stdio Wiring for a `windows_subsystem = "windows"` Binary
 
@@ -501,7 +501,7 @@ flowchart TD
 
 **Diagram sources**  
 - [crates/win/src/focus.rs:1-200](file://crates/win/src/focus.rs#L1-L200)
-- [main.rs:538-628](file://crates/app/src/main.rs#L538-L628)
+- [main.rs:550-640](file://crates/app/src/main.rs#L550-L640)
 
 **Section sources**  
 - [crates/win/src/focus.rs:1-200](file://crates/win/src/focus.rs#L1-L200)
@@ -597,7 +597,7 @@ graph LR
 - [crates/win/src/hook.rs:1-18](file://crates/win/src/hook.rs#L1-L18)
 - [crates/win/src/inject.rs:1-18](file://crates/win/src/inject.rs#L1-L18)
 - [crates/win/src/clipboard.rs:1-40](file://crates/win/src/clipboard.rs#L1-L40)
-- [main.rs:384-670](file://crates/app/src/main.rs#L384-L670)
+- [main.rs:396-682](file://crates/app/src/main.rs#L396-L682)
 
 Coupling summary:
 
@@ -660,7 +660,7 @@ Specific failure-handling patterns to respect:
 - [crates/win/src/clipboard.rs:1-40](file://crates/win/src/clipboard.rs#L1-L40)
 - [crates/win/src/ipc.rs:190-251](file://crates/win/src/ipc.rs#L190-L251)
 - [crates/win/src/hook.rs:35-73](file://crates/win/src/hook.rs#L35-L73)
-- [main.rs:708-788](file://crates/app/src/main.rs#L708-L788)
+- [main.rs:720-800](file://crates/app/src/main.rs#L720-L800)
 
 ## Conclusion
 

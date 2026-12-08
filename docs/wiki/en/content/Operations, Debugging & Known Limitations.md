@@ -148,9 +148,9 @@ The distinction matters for operations because `--settle-ms` controls how long t
 
 **Section sources**
 - [main.rs:89-120](file://crates/app/src/main.rs#L89-L120)
-- [main.rs:1619-1685](file://crates/app/src/main.rs#L1619-L1685)
+- [main.rs:1631-1697](file://crates/app/src/main.rs#L1631-L1697)
 - [main.rs:122-146](file://crates/app/src/main.rs#L122-L146)
-- [main.rs:1947-1970](file://crates/app/src/main.rs#L1947-L1970)
+- [main.rs:1959-1982](file://crates/app/src/main.rs#L1959-L1982)
 
 ### Self-Test Verification
 
@@ -159,8 +159,8 @@ The distinction matters for operations because `--settle-ms` controls how long t
 An important operational detail: when running `--selftest`, `ignore_injected` is forcibly disabled, otherwise the listener would ignore its own `SendInput`-generated events and the test would appear broken.
 
 **Section sources**
-- [main.rs:704-728](file://crates/app/src/main.rs#L704-L728)
-- [main.rs:1872-1873](file://crates/app/src/main.rs#L1872-L1873)
+- [main.rs:716-740](file://crates/app/src/main.rs#L716-L740)
+- [main.rs:1884-1885](file://crates/app/src/main.rs#L1884-L1885)
 - [switch.bat:110-118](file://switch.bat#L110-L118)
 
 ### Journal Format and Post-Mortem Inspection
@@ -173,9 +173,9 @@ Expected log lines include spy observations (`spy: ...`), total event counts obs
 
 **Section sources**
 - [journal.rs:109-137](file://crates/core/src/journal.rs#L109-L137)
-- [config.rs:200-217](file://crates/core/src/config.rs#L200-L217)
+- [config.rs:210-227](file://crates/core/src/config.rs#L210-L227)
 - [main.rs:231-254](file://crates/app/src/main.rs#L231-L254)
-- [main.rs:1629-1685](file://crates/app/src/main.rs#L1629-L1685)
+- [main.rs:1641-1697](file://crates/app/src/main.rs#L1641-L1697)
 - [switch.bat:29-39](file://switch.bat#L29-L39)
 
 ### Stale Gap and Timing Correlation
@@ -399,7 +399,7 @@ Diagnosis:
 - If genuine actions are not firing after `Ctrl+V`, consider whether your workflow depends on synthetic keystrokes arriving at the same listener.
 
 **Section sources**
-- [main.rs:704-714](file://crates/app/src/main.rs#L704-L714)
+- [main.rs:716-726](file://crates/app/src/main.rs#L716-L726)
 - [engine.rs:269-271](file://crates/core/src/engine.rs#L269-L271)
 - [config.rs:51-58](file://crates/core/src/config.rs#L51-L58)
 
@@ -414,7 +414,7 @@ Operational consequence: enabling `consume_hotkey` makes the double rule's keyst
 **Section sources**
 - [engine.rs:445-466](file://crates/core/src/engine.rs#L445-L466)
 - [config.rs:51-58](file://crates/core/src/config.rs#L51-L58)
-- [main.rs:665-685](file://crates/app/src/main.rs#L665-L685)
+- [main.rs:677-697](file://crates/app/src/main.rs#L677-L697)
 
 ## Conclusion
 

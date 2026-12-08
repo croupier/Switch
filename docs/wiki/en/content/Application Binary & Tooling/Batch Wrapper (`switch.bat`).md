@@ -49,13 +49,13 @@ graph TB
 
 **Diagram sources**
 - [switch.bat:1-142](file://switch.bat#L1-L142)
-- [main.rs:1-2530](file://crates/app/src/main.rs#L1-L2530)
+- [main.rs:1-2542](file://crates/app/src/main.rs#L1-L2542)
 
 The wrapper does not contain hotkey, input, hook, action, clipboard, window, or instance logic; it delegates all behavior to `switch.exe`. It therefore stays small, stable, and independent from rebuild artifacts except for the discovered executable path.
 
 **Section sources**
 - [switch.bat:1-142](file://switch.bat#L1-L142)
-- [main.rs:1-2530](file://crates/app/src/main.rs#L1-L2530)
+- [main.rs:1-2542](file://crates/app/src/main.rs#L1-L2542)
 
 ## Core Components
 The wrapper exposes four cooperating responsibilities.
@@ -83,7 +83,7 @@ The following table maps numbered options to their runtime effects.
 
 **Section sources**
 - [switch.bat:1-142](file://switch.bat#L1-L142)
-- [main.rs:1941-2032](file://crates/app/src/main.rs#L1941-L2032)
+- [main.rs:1953-2044](file://crates/app/src/main.rs#L1953-L2044)
 
 ## Architecture Overview
 The batch wrapper is a thin orchestration layer. The executable owns configuration loading, journal management, input handling, hotkey recording, signal forwarding, self-test reporting, and tray/reload behavior. The application prepares standard streams through `switch_win::console::prepare_stdio` before parsing arguments, which lets the same binary work correctly whether it is invoked from the batch wrapper or double-clicked without a parent console.
@@ -120,7 +120,7 @@ flowchart TD
 
 **Diagram sources**
 - [switch.bat:1-142](file://switch.bat#L1-L142)
-- [main.rs:1-2530](file://crates/app/src/main.rs#L1-L2530)
+- [main.rs:1-2542](file://crates/app/src/main.rs#L1-L2542)
 
 ## Detailed Component Analysis
 
@@ -188,11 +188,11 @@ sequenceDiagram
 **Diagram sources**
 - [switch.bat:20-40](file://switch.bat#L20-L40)
 - [main.rs:171-189](file://crates/app/src/main.rs#L171-L189)
-- [main.rs:1876-1880](file://crates/app/src/main.rs#L1876-L1880)
+- [main.rs:1888-1892](file://crates/app/src/main.rs#L1888-L1892)
 
 **Section sources**
 - [switch.bat:20-40](file://switch.bat#L20-L40)
-- [main.rs:109-2206](file://crates/app/src/main.rs#L109-L2206)
+- [main.rs:109-2218](file://crates/app/src/main.rs#L109-L2218)
 
 ### Editor Resolution Chain
 The wrapper attempts these editor locations in order:
@@ -338,7 +338,7 @@ Because the recording tool is short-lived for scripting purposes, the batch wrap
 
 **Section sources**
 - [switch.bat:66-74](file://switch.bat#L66-L74)
-- [main.rs:1966-1992](file://crates/app/src/main.rs#L1966-L1992)
+- [main.rs:1978-2004](file://crates/app/src/main.rs#L1978-L2004)
 
 ### Self-Test Branch
 Option `4` asks for:
@@ -421,11 +421,11 @@ graph LR
 
 **Diagram sources**
 - [switch.bat:1-142](file://switch.bat#L1-L142)
-- [main.rs:1941-2032](file://crates/app/src/main.rs#L1941-L2032)
+- [main.rs:1953-2044](file://crates/app/src/main.rs#L1953-L2044)
 
 **Section sources**
 - [switch.bat:1-142](file://switch.bat#L1-L142)
-- [main.rs:1941-2032](file://crates/app/src/main.rs#L1941-L2032)
+- [main.rs:1953-2044](file://crates/app/src/main.rs#L1953-L2044)
 
 ## Performance Considerations
 For everyday use, the wrapper's performance is negligible compared to the listener itself. Still, the design contains several deliberate cost-saving decisions:
@@ -494,7 +494,7 @@ Passing an empty combination is intentional: `switch.bat` passes an empty string
 The application's `usage()` function includes the new `--print-config` and `--print-log` lines as well as the description of the `switch-ui.exe` recording window. Invoke `switch.exe --help` to read it directly; the menu in `switch.bat` reflects the same operations through options `1`–`8` and `0`. New flags such as `--selftest`, `--send`, `--spy-keys`, and `--consume` are documented in the same block.
 
 **Section sources**
-- [main.rs:1941-2032](file://crates/app/src/main.rs#L1941-L2032)
+- [main.rs:1953-2044](file://crates/app/src/main.rs#L1953-L2044)
 
 ## Conclusion
 `switch.bat` is intentionally narrow. It finds the executable, asks the binary where configuration and logging actually live through `--print-config` and `--print-log`, chooses a usable editor, and presents a small menu. Its most important architectural choices are keeping the launcher-targeted executable path stable, delegating configuration resolution to `switch.exe`, terminating older listeners before starting a new one, detaching every child process appropriately, supporting parameter-driven immediate return, and reflecting the updated program help including the new print flags and the `switch-ui.exe` recording window. Following the practical examples and pitfalls above keeps the wrapper reliable for both manual desktop use and automated scripting.

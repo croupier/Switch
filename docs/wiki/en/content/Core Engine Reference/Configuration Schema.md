@@ -67,14 +67,14 @@ graph TB
 ```
 
 **Diagram sources**
-- [config.rs:1-553](file://crates/core/src/config.rs#L1-L553)
+- [config.rs:1-575](file://crates/core/src/config.rs#L1-L575)
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
 - [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
-- [main.rs:1-1667](file://crates/app/src/main.rs#L1-L1667)
+- [main.rs:1-1679](file://crates/app/src/main.rs#L1-L1679)
 - [tray.rs:1-201](file://crates/app/src/tray.rs#L1-L201)
 
 **Section sources**
-- [config.rs:1-553](file://crates/core/src/config.rs#L1-L553)
+- [config.rs:1-575](file://crates/core/src/config.rs#L1-L575)
 - [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
 
 ## Core Components
@@ -180,7 +180,7 @@ flowchart TD
 
 **Diagram sources**
 - [config.rs:173-193](file://crates/core/src/config.rs#L173-L193)
-- [config.rs:226-276](file://crates/core/src/config.rs#L226-L276)
+- [config.rs:236-296](file://crates/core/src/config.rs#L236-L296)
 
 The search order of `locate()` is strictly:
 
@@ -194,7 +194,7 @@ If neither 2 nor 3 exists, `locate()` returns the path under step 2 anyway, so `
 
 **Section sources**
 - [config.rs:173-193](file://crates/core/src/config.rs#L173-L193)
-- [config.rs:226-276](file://crates/core/src/config.rs#L226-L276)
+- [config.rs:236-296](file://crates/core/src/config.rs#L236-L296)
 
 ## Detailed Component Analysis
 
@@ -212,7 +212,7 @@ Three module-level functions cooperate around discovery.
 `log_path` is deliberately side-effect free: the shell wrapper (`switch.bat`) calls `--print-config` and `--print-log` merely to tell the user where things live, so creating a file would be surprising. It also makes this helper useful for any host that wants to display the log location before launching the listener.
 
 **Section sources**
-- [config.rs:173-225](file://crates/core/src/config.rs#L173-L225)
+- [config.rs:173-235](file://crates/core/src/config.rs#L173-L235)
 
 ### Deserialization and Validation
 
@@ -228,10 +228,14 @@ There is no parser error for these cases because an empty `hotkey`/`double_hotke
 
 `Config::rules()` converts the raw fields into `Rule` objects. For each non-empty field it constructs a `Rule` with `press_count` of `1` (hotkey) or `2` (double_hotkey), the configured `window_ms`, and `consume` taken from `consume_hotkey`. Crucially, both rules are added independently, so a configuration like `hotkey="ctrl+shift"` plus `double_hotkey="shift"` produces two parallel rules — hence the shared-key warning above.
 
-Action selection no longer lives in the core: `prepare_actions` ([main.rs:1742-1756](file://crates/app/src/main.rs#L1742-L1756)) builds `hotkey` from `action` and `double` from `double_action.unwrap_or(&action)` once at startup, and `Actions::for_kind` ([main.rs:1139-1148](file://crates/app/src/main.rs#L1139-L1148)) picks between them by rule kind; a missing `double_action` falls back to the same handler.
+Action selection no longer lives in the core: `prepare_actions` ([main.rs:1963-1977](file://crates/app/src/main.rs#L1963-L1977)) builds `hotkey` from `action` and `double` from `double_action.unwrap_or(&action)` once at startup, and `Actions::for_kind` ([main.rs:1358-1370](file://crates/app/src/main.rs#L1358-L1370)) picks between them by rule kind; a missing `double_action` falls back to the same handler.
+
+A leading UTF-8 BOM is stripped before parsing: `strip_bom` ([config.rs:200-208](file://crates/core/src/config.rs#L200-L208)) runs in all three read sites — `load`, `log_path` and `set_field`. Editors put it there: Windows PowerShell 5.1 appends `EF BB BF` both through `Set-Content -Encoding UTF8` and through `Out-File -Encoding utf8`, while pwsh 7.7 writes none. `serde_json` rejects `U+FEFF` with "expected value", and before the 2026-12-08 fix the listener exited with code 1 before the journal was even opened; started from the tray that reads as "icon present, no recoding, empty log". Parsing now succeeds and `warnings` gains the leading line «config.json начинается с UTF-8 BOM: срезали перед разбором, файл не переписан», which goes to both stderr and the journal (`run` logs every warning). The file itself is untouched: the BOM disappears only once `set_field` rewrites the config after an edit from the settings window.
 
 **Section sources**
-- [config.rs:341-499](file://crates/core/src/config.rs#L341-L499)
+- [config.rs:200-208](file://crates/core/src/config.rs#L200-L208)
+- [config.rs:236-293](file://crates/core/src/config.rs#L236-L293)
+- [config.rs:363-521](file://crates/core/src/config.rs#L363-L521)
 
 ### Config Editing Without Rewriting Everything
 
@@ -245,8 +249,8 @@ Action selection no longer lives in the core: `prepare_actions` ([main.rs:1742-1
 This preserves key order and untouched fields, avoiding the problem where a round-trip through a typed struct would reorder entries or drop nulls. Tests verify that only `double_hotkey` changes, that other fields stay identical in value, that JSON remains valid, and that a broken input file is left untouched on failure.
 
 **Section sources**
-- [config.rs:277-333](file://crates/core/src/config.rs#L277-L333)
-- [config.rs:542-600](file://crates/core/src/config.rs#L542-L600)
+- [config.rs:297-355](file://crates/core/src/config.rs#L297-L355)
+- [config.rs:564-622](file://crates/core/src/config.rs#L564-L622)
 
 ### Relationship to `Journal`
 
@@ -258,7 +262,7 @@ The relationship is therefore: `config.json` → `log_file` → `resolve()` → 
 
 **Section sources**
 - [journal.rs:21-143](file://crates/core/src/journal.rs#L21-L143)
-- [config.rs:203-218](file://crates/core/src/config.rs#L203-L218)
+- [config.rs:213-228](file://crates/core/src/config.rs#L213-L228)
 - [main.rs:233-253](file://crates/app/src/main.rs#L233-L253)
 
 ### Complete `config.json` Examples
@@ -331,14 +335,14 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [main.rs:775-787](file://crates/app/src/main.rs#L775-L787)
-- [main.rs:556-569](file://crates/app/src/main.rs#L556-L569)
-- [config.rs:277-333](file://crates/core/src/config.rs#L277-L333)
+- [main.rs:787-799](file://crates/app/src/main.rs#L787-L799)
+- [main.rs:568-581](file://crates/app/src/main.rs#L568-L581)
+- [config.rs:297-355](file://crates/core/src/config.rs#L297-L355)
 
 **Section sources**
 - [tray.rs:451-530](file://crates/app/src/tray.rs#L451-L530)
 - [main.rs:258-262](file://crates/app/src/main.rs#L258-L262)
-- [main.rs:286-362](file://crates/app/src/main.rs#L286-L362)
+- [main.rs:298-374](file://crates/app/src/main.rs#L298-L374)
 
 ### Program Resolution in Actions
 
@@ -446,6 +450,7 @@ Common problems surfaced by the configuration system and how to address them:
 | Log file not written | `log_file` points somewhere unwritable or `Journal::open` failed | Check permissions; `journal.file_failed()` indicates the handle is absent. |
 | `--print-config` or `--print-log` returns nothing | `config.json` not found in any expected location | Run `--init` first, which creates a default at the app-directory path. |
 | Child process cannot find its executable | Relative `program` not next to config or exe | Use an absolute path, place it alongside the config, or rely on `PATH`. |
+| Icon present, no recoding, empty log | The config never parsed: a leading BOM, broken JSON or an unknown key | Run `switch --init` — the warning and the error print to stderr. Since 2026-12-08 a BOM is stripped, and any parse failure additionally lands in the default journal as a `config error:` line. |
 
 Diagnostic shortcuts available at the CLI level:
 
@@ -458,7 +463,7 @@ Diagnostic shortcuts available at the CLI level:
 - [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
 - [config.rs:126-166](file://crates/core/src/config.rs#L126-L166)
 - [main.rs:171-225](file://crates/app/src/main.rs#L171-L225)
-- [main.rs:286-362](file://crates/app/src/main.rs#L286-L362)
+- [main.rs:298-374](file://crates/app/src/main.rs#L298-L374)
 - [journal.rs:21-96](file://crates/core/src/journal.rs#L21-L96)
 
 ## Conclusion
@@ -468,5 +473,5 @@ The configuration system in `crates/core/src/config.rs` is a compact, well-bound
 The principal security responsibility sits with whoever controls `config.json`, since `program` + `args` and `env` are handed straight to `process::Command`. Treating the file as trusted configuration material is therefore the correct stance, and the documentation here clarifies exactly which fields drive that exposure.
 
 **Section sources**
-- [config.rs:12-500](file://crates/core/src/config.rs#L12-L500)
+- [config.rs:12-522](file://crates/core/src/config.rs#L12-L522)
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)

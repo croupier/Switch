@@ -197,6 +197,16 @@ pub fn config_dir() -> Option<PathBuf> {
         .and_then(|exe| exe.parent().map(PathBuf::from))
 }
 
+/// Отрезает UTF-8 BOM и говорит, был ли он. `serde_json` на `U+FEFF` падает с «expected value»,
+/// а BOM в файл приносит редактор (Notepad, `Out-File -Encoding utf8` в PowerShell 5.1) — то есть
+/// ломается то, что человек считает валидным JSON.
+fn strip_bom(text: &str) -> (&str, bool) {
+    match text.strip_prefix('\u{FEFF}') {
+        Some(body) => (body, true),
+        None => (text, false),
+    }
+}
+
 /// Путь к журналу без создания конфиг-файла: имя читаем из файла, если он существует и
 /// разбирается, иначе берём значение по умолчанию. Нужен оболочкам (`switch.bat`), которые
 /// хотят показать человеку, где легают логи, до первого запуска программы.
@@ -205,7 +215,7 @@ pub fn log_path(explicit: Option<&Path>) -> PathBuf {
     let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
     let name = fs::read_to_string(&path)
         .ok()
-        .and_then(|raw| serde_json::from_str::<Config>(&raw).ok())
+        .and_then(|raw| serde_json::from_str::<Config>(strip_bom(&raw).0).ok())
         .map(|cfg| cfg.log_file)
         .unwrap_or_else(|| Config::default().log_file);
     let log = PathBuf::from(&name);
@@ -253,7 +263,8 @@ pub fn load(explicit: Option<&Path>) -> Result<LoadedConfig, ConfigError> {
         path: path.clone(),
         source,
     })?;
-    let config: Config = serde_json::from_str(&text).map_err(|source| ConfigError::Parse {
+    let (body, had_bom) = strip_bom(&text);
+    let config: Config = serde_json::from_str(body).map_err(|source| ConfigError::Parse {
         path: path.clone(),
         source,
     })?;
@@ -262,7 +273,16 @@ pub fn load(explicit: Option<&Path>) -> Result<LoadedConfig, ConfigError> {
         .filter(|p| !p.as_os_str().is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
-    let warnings = config.validate();
+    let mut warnings = config.validate();
+    if had_bom {
+        // Предупреждение, а не тихая работа: файл человек правит руками, и странный невидимый
+        // символ на начале он должен увидеть хотя бы один раз. Строка попадает и в stderr, и в
+        // журнал (`run` пишет все warnings), а следующая запись из окна настройки BOM снимает.
+        warnings.insert(
+            0,
+            "config.json начинается с UTF-8 BOM: срезали перед разбором, файл не переписан".into(),
+        );
+    }
     Ok(LoadedConfig {
         path,
         dir,
@@ -298,8 +318,10 @@ fn set_field(path: &Path, field: &str, value: serde_json::Value) -> Result<(), C
         source,
     };
     let raw = fs::read_to_string(path).map_err(read)?;
+    // BOM срезается и здесь: иначе окно настройки не смогло бы сохранить конфиг, который
+    // слушатель уже прочитал. Перезапись ниже идёт без BOM — файл после сохранения чист.
     let mut parsed: serde_json::Value =
-        serde_json::from_str(&raw).map_err(|source| ConfigError::Parse {
+        serde_json::from_str(strip_bom(&raw).0).map_err(|source| ConfigError::Parse {
             path: path.to_path_buf(),
             source,
         })?;
@@ -1021,6 +1043,35 @@ mod tests {
         assert!(!second.created, "второй запуск ничего не создаёт");
         assert_eq!(second.config, first.config, "файл = значения по умолчанию");
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_utf8_bom_is_stripped_and_reported() {
+        // Пункт 7 очереди плана релиза: BOM в файл приносит редактор, а слушатель на нём умирал
+        // с кодом 1, не успев открыть журнал, — ни перекодировки, ни причины.
+        let body = r#"{
+  "hotkey": "ctrl+shift",
+  "log_file": "custom.log"
+}"#;
+        let path = temp_config(&format!("\u{FEFF}{body}"));
+        let loaded = load(Some(&path)).expect("BOM не должен ломать разбор");
+        assert_eq!(loaded.config.hotkey, "ctrl+shift", "значения читаются обычные");
+        assert!(
+            loaded.warnings.iter().any(|w| w.contains("BOM")),
+            "о невидимом символе обязана сказать строка: {:?}",
+            loaded.warnings
+        );
+        // Путь журнала читается с того же файла: иначе «журнала нет» наложилось бы на «конфига нет».
+        assert_eq!(
+            log_path(Some(&path)).file_name(),
+            Some(std::ffi::OsStr::new("custom.log"))
+        );
+        // Сохранение из окна настройки на BOM-файле проходит и снимает BOM: запись идёт чистым JSON.
+        set_hotkey(&path, RuleKind::DoubleHotkey, "RShift").expect("запись на файле с BOM");
+        let raw = fs::read_to_string(&path).expect("read back");
+        assert!(!raw.starts_with('\u{FEFF}'), "после записи BOM должен исчезнуть");
+        assert!(raw.contains("\"double_hotkey\": \"RShift\""), "{raw}");
+        fs::remove_file(&path).ok();
     }
 
     #[test]

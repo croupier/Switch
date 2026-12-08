@@ -207,7 +207,7 @@ The log filename comes from `config.log_file` (defaults to `switch.log`). The ba
 
 **Section sources**
 - [crates/core/src/config.rs:39-124](file://crates/core/src/config.rs#L39-L124)
-- [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
+- [crates/core/src/config.rs:171-227](file://crates/core/src/config.rs#L171-L227)
 - [main.rs:175-186](file://crates/app/src/main.rs#L175-L186)
 
 ## How the Batch Wrapper Queries Paths Programmatically
@@ -244,12 +244,12 @@ sequenceDiagram
 **Diagram sources **
 - [switch.bat:27-39](file://switch.bat#L27-L39)
 - [main.rs:164-186](file://crates/app/src/main.rs#L164-L186)
-- [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
+- [crates/core/src/config.rs:171-227](file://crates/core/src/config.rs#L171-L227)
 
 **Section sources**
 - [switch.bat:27-39](file://switch.bat#L27-L39)
-- [main.rs:1869-1880](file://crates/app/src/main.rs#L1869-L1880)
-- [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
+- [main.rs:1881-1892](file://crates/app/src/main.rs#L1881-L1892)
+- [crates/core/src/config.rs:171-227](file://crates/core/src/config.rs#L171-L227)
 
 ## Minimal config.json Reference
 You do not need to edit a file manually on first use — options 2 and 3 create entries for you. But if you prefer to hand-edit or auto-generate a minimal configuration, the following fields are the smallest useful subset.
@@ -296,8 +296,8 @@ A helpful diagnostic trick: after changing `consume_hotkey` between `true` and `
 **Section sources**
 - [crates/core/src/record.rs:1-24](file://crates/core/src/record.rs#L1-L24)
 - [crates/core/src/config.rs:96-124](file://crates/core/src/config.rs#L96-L124)
-- [main.rs:1498-1600](file://crates/app/src/main.rs#L1498-L1600)
-- [main.rs:781-787](file://crates/app/src/main.rs#L781-L787)
+- [main.rs:1510-1612](file://crates/app/src/main.rs#L1510-L1612)
+- [main.rs:793-799](file://crates/app/src/main.rs#L793-L799)
 
 ## Troubleshooting Guide
 
@@ -336,8 +336,8 @@ A helpful diagnostic trick: after changing `consume_hotkey` between `true` and `
 
 **Section sources**
 - [switch.bat:9-39](file://switch.bat#L9-L39)
-- [main.rs:369-428](file://crates/app/src/main.rs#L369-L428)
-- [crates/core/src/config.rs:200-217](file://crates/core/src/config.rs#L200-L217)
+- [main.rs:381-440](file://crates/app/src/main.rs#L381-L440)
+- [crates/core/src/config.rs:210-227](file://crates/core/src/config.rs#L210-L227)
 
 ## Architecture Overview
 The runtime splits naturally into four cooperating parts: the Windows backend (hooks, injection, IPC, instance guard, console, window helpers), the core engine (rules, hotkey spec, recorder, clipboard pipeline, journal), the application entrypoint (argument parsing, modes, single-instance guard, tray), and the stub target.
@@ -390,7 +390,7 @@ graph TB
 **Diagram sources **
 - [main.rs:8-40](file://crates/app/src/main.rs#L8-L40)
 - [crates/core/src/record.rs:1-24](file://crates/core/src/record.rs#L1-L24)
-- [crates/core/src/config.rs:171-227](file://crates/core/src/config.rs#L171-L227)
+- [crates/core/src/config.rs:171-237](file://crates/core/src/config.rs#L171-L237)
 - [crates/stub/src/main.rs:1-37](file://crates/stub/src/main.rs#L1-L37)
 
 A few important design details worth noting up front:

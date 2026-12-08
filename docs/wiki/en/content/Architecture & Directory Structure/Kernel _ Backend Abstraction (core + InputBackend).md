@@ -358,10 +358,10 @@ The hook callback returns `LRESULT(1)` for suppressed events so applications do 
 6. Spawn a named worker thread (`worker`) that receives `Task::Deliver(Fire)` and performs I/O-heavy work outside the hook dispatcher; every task body it runs goes through `guarded`.
 7. Block on `backend.listen(...)`, join the worker, and map the resulting `BackendError` to user-facing text. If the worker died, `run()` returns `рабочий поток умер: перекодировка больше невозможна`, and the process exits together with the tray icon.
 
-`deliver` is executed in the named worker thread so journaling, clipboard access, child spawning, and synthetic key delays do not starve the hook callback. No bare `println!` calls are left on the worker paths: the console only sees the journal mirror, and one panicking task no longer stops the thread ([main.rs:74-87](file://crates/app/src/main.rs#L74-L87), [main.rs:918-969](file://crates/app/src/main.rs#L918-L969)).
+`deliver` is executed in the named worker thread so journaling, clipboard access, child spawning, and synthetic key delays do not starve the hook callback. No bare `println!` calls are left on the worker paths: the console only sees the journal mirror, and one panicking task no longer stops the thread ([main.rs:1072-1121](file://crates/app/src/main.rs#L1072-L1121), [main.rs:1195-1206](file://crates/app/src/main.rs#L1195-L1206), [main.rs:930-981](file://crates/app/src/main.rs#L930-L981)).
 
 **Section sources**
-- [main.rs:548-664](file://crates/app/src/main.rs#L548-L664)
+- [main.rs:560-676](file://crates/app/src/main.rs#L560-L676)
 
 ### Full Event Pipeline: Press to Environment Variables
 
@@ -399,7 +399,7 @@ sequenceDiagram
 **Diagram sources**
 - [hook.rs:97-121](file://crates/win/src/hook.rs#L97-L121)
 - [engine.rs:92-216](file://crates/core/src/engine.rs#L92-L216)
-- [main.rs:548-778](file://crates/app/src/main.rs#L548-L778)
+- [main.rs:560-790](file://crates/app/src/main.rs#L560-L790)
 - [action.rs:15-99](file://crates/core/src/action.rs#L15-L99)
 
 `Action::describe` converts a `Fire` into the `QEX_*` environment variable map:
@@ -417,7 +417,7 @@ Clipboard recoding runs before the external action. It waits for physical modifi
 
 **Section sources**
 - [action.rs:15-99](file://crates/core/src/action.rs#L15-L99)
-- [main.rs:665-827](file://crates/app/src/main.rs#L665-L827)
+- [main.rs:677-839](file://crates/app/src/main.rs#L677-L839)
 
 ### Stale-Gap Expiry Policy (`STALE_GAP_MS = 3_000`)
 
@@ -567,8 +567,8 @@ Potential optimization targets for very large rule sets include indexing rules b
 **Section sources**
 - [engine.rs:111-190](file://crates/core/src/engine.rs#L111-L190)
 - [hook.rs:86-95](file://crates/win/src/hook.rs#L86-L95)
-- [main.rs:569-664](file://crates/app/src/main.rs#L569-L664)
-- [main.rs:665-743](file://crates/app/src/main.rs#L665-L743)
+- [main.rs:581-676](file://crates/app/src/main.rs#L581-L676)
+- [main.rs:677-755](file://crates/app/src/main.rs#L677-L755)
 
 ## Troubleshooting Guide
 
@@ -588,7 +588,7 @@ The journal records listen start, fired rules, recode results, recode errors, an
 **Section sources**
 - [engine.rs:92-118](file://crates/core/src/engine.rs#L92-L118)
 - [engine.rs:143-163](file://crates/core/src/engine.rs#L143-L163)
-- [main.rs:569-778](file://crates/app/src/main.rs#L569-L778)
+- [main.rs:581-790](file://crates/app/src/main.rs#L581-L790)
 
 ## Conclusion
 

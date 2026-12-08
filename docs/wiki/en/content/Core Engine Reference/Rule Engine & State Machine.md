@@ -68,7 +68,7 @@ graph TB
 - [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 - [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)
 - [hotkey.rs:190-402](file://crates/core/src/hotkey.rs#L190-L402)
-- [config.rs:28-276](file://crates/core/src/config.rs#L28-L276)
+- [config.rs:28-296](file://crates/core/src/config.rs#L28-L296)
 - [action.rs:1-104](file://crates/core/src/action.rs#L1-L104)
 - [recode.rs:30-90](file://crates/core/src/recode.rs#L30-L90)
 

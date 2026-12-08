@@ -132,7 +132,7 @@ Key observations about the layout:
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 - [crates/core/src/engine.rs:8-137](file://crates/core/src/engine.rs#L8-L137)
 - [crates/core/src/action.rs:1-104](file://crates/core/src/action.rs#L1-L104)
-- [crates/core/src/config.rs:171-295](file://crates/core/src/config.rs#L171-L295)
+- [crates/core/src/config.rs:171-315](file://crates/core/src/config.rs#L171-L315)
 - [crates/core/src/recode.rs:26-90](file://crates/core/src/recode.rs#L26-L90)
 - [crates/core/src/journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
 - [clipboard.rs:21-151](file://crates/core/src/clipboard.rs#L21-L151)
@@ -307,7 +307,7 @@ Known limitation: rows are positional `(vk, en0, en1, ru0, ru1)` tuples rather t
 
 **Section sources**
 - [crates/core/src/config.rs:41-125](file://crates/core/src/config.rs#L41-L125)
-- [crates/core/src/config.rs:155-277](file://crates/core/src/config.rs#L155-L277)
+- [crates/core/src/config.rs:155-297](file://crates/core/src/config.rs#L155-L297)
 
 ### Journaling
 `Journal` opens the configured log path in append mode (creating it), prepends a `stamp()` in local `%Y-%m-%d %H:%M:%S%.3f` format followed by two spaces, writes under one `Mutex<Sink>` whose `file` field is an `Option<File>`, and mirrors lines to stderr. Past `log_max_bytes` (1 MiB by default) the file is rotated to `<name>.1`, and whatever was in that backup is lost — a ring of one rollover, not an archive; `log_max_bytes = 0` removes the ceiling, and an empty `log_file` means console-only from the start. A log file that cannot be opened is not fatal: the journal keeps working and reports `file_failed()`. The trail is timestamped but bounded.
@@ -356,8 +356,8 @@ Because the handler lives in a static, the hook and pump are effectively single-
 A known limitation worth noting: `main.rs` is monolithic, bundling CLI parsing, option wiring, and pipeline orchestration in one large file rather than splitting further modules.
 
 **Section sources**
-- [main.rs:147-273](file://crates/app/src/main.rs#L147-L273)
-- [main.rs:1851-1898](file://crates/app/src/main.rs#L1851-L1898)
+- [main.rs:147-285](file://crates/app/src/main.rs#L147-L285)
+- [main.rs:1863-1910](file://crates/app/src/main.rs#L1863-L1910)
 - [crates/core/src/record.rs:97-274](file://crates/core/src/record.rs#L97-L274)
 
 ### Verification Stub
