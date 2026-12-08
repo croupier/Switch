@@ -321,6 +321,44 @@ pub fn recode_selection(
     word_fallback: bool,
     smart: bool,
 ) -> Result<Outcome, BackendError> {
+    // Пункт 5 аудита 2026-12-06: та же забота, что и в 2.1, только на отказе. Отказ `wait_change` —
+    // живой случай (спор за буфер даёт `0x80070005`), и к нему наш Ctrl+C уже мог успеть лечь в
+    // буфер: человек остаётся с нашей копией вместо своего содержимого. Поэтому любую ошибку после
+    // нажатия Ctrl+C сопровождаем попыткой вернуть снимок.
+    let mut copy_pressed = false;
+    let out = recode_pass(
+        clipboard,
+        keys,
+        settle,
+        word_fallback,
+        smart,
+        &mut copy_pressed,
+    );
+    match out {
+        Err(err) if copy_pressed => Err(match clipboard.restore() {
+            Ok(()) => err,
+            // Вторую ошибку прятать нельзя: если снимок не вернулся, буфер остался испорченным, и
+            // человеку это надо видеть рядом с причиной сбоя.
+            Err(restore) => BackendError::Clipboard(format!(
+                "{err}; буфер остался с нашей копией, снимок не вернулся: {restore}"
+            )),
+        }),
+        other => other,
+    }
+}
+
+/// Один проход перекодировки без страховки на отказе: см. [`recode_selection`].
+///
+/// Отдельная функция затем, что выход по ошибке (`?`) в теле стоит в семи местах, и обвешивать
+/// каждое из них ручным возвратом снимка — способ разойтись с реальностью при первой же правке.
+fn recode_pass(
+    clipboard: &mut dyn Clipboard,
+    keys: &mut dyn Hotkeys,
+    settle: Duration,
+    word_fallback: bool,
+    smart: bool,
+    copy_pressed: &mut bool,
+) -> Result<Outcome, BackendError> {
     let before = clipboard.peek()?;
     let backup = clipboard.snapshot()?;
     if !backup.is_safe_to_replace() {
@@ -343,6 +381,8 @@ pub fn recode_selection(
 
     let copied = loop {
         keys.copy()?;
+        // С этого момента содержимое буфера может быть нашим: даже если прочитать его не удалось.
+        *copy_pressed = true;
         // Чем закончилась эта попытка: `break` — текстом выделения, иначе — исходом «выделения
         // нет» / «строка целиком», который мы вернём, если сами ещё ничего не успели выделить.
         let failure = match clipboard.wait_change(&baseline)? {
@@ -496,6 +536,9 @@ mod tests {
         kind: BufferKind,
         /// Снимок, снятый по snapshot().
         saved: Option<String>,
+        /// Какой вызов обязан отказаться: `peek`, `wait`, `set` или `restore`. По одному отказу на
+        /// тест — это ошибочные ветки прохода (пункт 5 аудита 2026-12-06).
+        fail: Option<&'static str>,
         /// Сколько раз ядро уже дожидалось изменения буфера: по нему `wait_change` понимает,
         /// первая это попытка (выделение пользователя) или вторая (слово, которое выделили сами).
         waits: usize,
@@ -520,6 +563,7 @@ mod tests {
                     BufferKind::Empty
                 },
                 saved: None,
+                fail: None,
                 waits: 0,
                 calls: Vec::new(),
             }
@@ -529,6 +573,9 @@ mod tests {
     impl Clipboard for Fake {
         fn peek(&mut self) -> Result<Peek, BackendError> {
             self.calls.push("peek".into());
+            if self.fail == Some("peek") {
+                return Err(BackendError::Clipboard("буфер занят".into()));
+            }
             Ok(Peek {
                 text: self.text.clone(),
                 extra: self.extra.clone(),
@@ -554,12 +601,18 @@ mod tests {
 
         fn restore(&mut self) -> Result<(), BackendError> {
             self.calls.push("restore".into());
+            if self.fail == Some("restore") {
+                return Err(BackendError::Clipboard("спор за буфер".into()));
+            }
             self.text = self.saved.clone();
             Ok(())
         }
 
         fn set_text(&mut self, text: &str) -> Result<(), BackendError> {
             self.calls.push(format!("set:{text}"));
+            if self.fail == Some("set") {
+                return Err(BackendError::Clipboard("не дали занять буфер".into()));
+            }
             self.text = Some(text.to_string());
             Ok(())
         }
@@ -579,6 +632,11 @@ mod tests {
             };
             if copied.is_some() && copied != *before {
                 self.text = copied;
+            }
+            if self.fail == Some("wait") {
+                // Так и бывает вживую: приложение успело положить выделение, а прочитать буфер нам
+                // не дали. Значит содержимое уже наше, хотя мы этого и не видели.
+                return Err(BackendError::Clipboard("спор за буфер".into()));
             }
             Ok((self.text != *before).then(|| Peek {
                 text: self.text.clone(),
@@ -1419,5 +1477,107 @@ mod tests {
             keys.calls
         );
         assert_eq!(cb.text.as_deref(), Some("старый буфер"), "буфер не тронут");
+    }
+
+    #[test]
+    fn a_failure_after_our_copy_returns_the_snapshot() {
+        // Пункт 5 аудита 2026-12-06: отказ `wait_change` — живой случай (спор за буфер), и к нему
+        // приложение уже успело положить наше выделение. Без возврата снимка человек нашёл бы в
+        // буфере нашу копию вместо того, что копировал сам.
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = Some("ghbdtn".to_string());
+        cb.fail = Some("wait");
+        let mut keys = Keys::new();
+        let err = match recode_selection(&mut cb, &mut keys, SETTLE, false, false) {
+            Ok(out) => panic!("отказ чтения обязан вернуться ошибкой: {out}"),
+            Err(err) => err,
+        };
+        assert!(format!("{err}").contains("спор за буфер"), "{err}");
+        assert_eq!(
+            cb.text.as_deref(),
+            Some("старый буфер"),
+            "нашу копию вернули снимком: {:?}",
+            cb.calls
+        );
+        assert!(
+            cb.calls.iter().any(|c| c == "restore"),
+            "возврат обязан случиться: {:?}",
+            cb.calls
+        );
+    }
+
+    #[test]
+    fn a_failure_before_the_copy_leaves_the_buffer_alone() {
+        // Обратная сторона того же правила: если Ctrl+C не нажимался, в буфере не наше содержимое,
+        // и `restore` затёр бы то, что человек успел скопировать после нашего отказа.
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.fail = Some("peek");
+        let mut keys = Keys::new();
+        let err = match recode_selection(&mut cb, &mut keys, SETTLE, false, false) {
+            Ok(out) => panic!("отказ чтения буфера обязан вернуться ошибкой: {out}"),
+            Err(err) => err,
+        };
+        assert!(format!("{err}").contains("буфер занят"), "{err}");
+        assert_eq!(cb.calls, vec!["peek".to_string()], "{:?}", cb.calls);
+        assert_eq!(cb.text.as_deref(), Some("старый буфер"), "буфер не тронут");
+    }
+
+    #[test]
+    fn a_refused_write_leaves_the_buffer_as_it_was() {
+        // Отказ `set_text`: перекодированный текст в буфер не лёг, но нашу же копию вернуть обязаны.
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = Some("ghbdtn".to_string());
+        cb.fail = Some("set");
+        let mut keys = Keys::new();
+        let err = match recode_selection(&mut cb, &mut keys, SETTLE, false, false) {
+            Ok(out) => panic!("отказ записи обязан вернуться ошибкой: {out}"),
+            Err(err) => err,
+        };
+        assert!(format!("{err}").contains("не дали занять буфер"), "{err}");
+        assert_eq!(cb.text.as_deref(), Some("старый буфер"), "{:?}", cb.calls);
+        assert_eq!(
+            keys.calls,
+            vec!["copy".to_string()],
+            "вставка не ставится, если текст в буфер не лёг"
+        );
+    }
+
+    #[test]
+    fn a_failed_snapshot_return_says_so_in_the_error() {
+        // Если не вернулся и снимок, вторая ошибка обязана быть видна: иначе журнал утверждал бы,
+        // что буфер в порядке, хотя в нём осталась наша вставка.
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = Some("ghbdtn".to_string());
+        cb.fail = Some("restore");
+        let mut keys = Keys::new();
+        let err = match recode_selection(&mut cb, &mut keys, SETTLE, false, false) {
+            Ok(out) => panic!("отказ возврата обязан вернуться ошибкой: {out}"),
+            Err(err) => err,
+        };
+        let text = err.to_string();
+        assert!(text.contains("спор за буфер"), "{text}");
+        assert!(text.contains("снимок не вернулся"), "{text}");
+        assert_eq!(
+            cb.text.as_deref(),
+            Some("привет"),
+            "вот что остаётся в буфере, если возврат не удался"
+        );
+        assert_eq!(
+            cb.calls.iter().filter(|c| *c == "restore").count(),
+            2,
+            "страховка пробует ещё раз: {:?}",
+            cb.calls
+        );
+    }
+
+    #[test]
+    fn not_restorable_prints_the_lost_formats() {
+        // Пункт 5 аудита 2026-12-06: этот исход — единственная строка, которую человек видит при
+        // картинке или файлах в буфере, поэтому имена форматов обязаны в неё попадать.
+        let text = Outcome::NotRestorable(vec!["CF_BITMAP".into(), "FileGroupDescriptor".into()])
+            .to_string();
+        assert!(text.contains("CF_BITMAP"), "{text}");
+        assert!(text.contains("FileGroupDescriptor"), "{text}");
+        assert!(text.contains("не трогали ничего"), "{text}");
     }
 }
