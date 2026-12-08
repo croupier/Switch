@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Разрешения окна записи хоткея: только собственный рантайм. Клавиатура, конфиг и закрытие окна живут на стороне Rust (команды `state`, `combo`, `save`, `quit`), поэтому вебвью не нужны ни оконные API, ни плагины.",
+  "description": "Разрешения окна настройки хоткея: только собственный рантайм. Клавиатура, конфиг и закрытие окна живут на стороне Rust (команды `read_state`, `codes_to_spec`, `key_trace`, `save`, `quit`), поэтому вебвью не нужны ни оконные API, ни плагины.",
   "windows": ["main"],
   "permissions": ["core:default"]
 }
