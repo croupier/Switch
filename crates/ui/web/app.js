@@ -20,8 +20,8 @@ const TAB_IDS = {
 
 /* Подсказка отличается: двойной хоткей — это одна клавиша, а не сочетание. */
 const HINTS = {
-  hotkey: 'нажмите «Записать», затем клавишу или сочетание клавиш',
-  "double-hotkey": 'нажмите «Записать», затем клавишу, которую будете нажимать дважды',
+  hotkey: 'нажмите «Записать хоткей», затем клавишу или сочетание клавиш',
+  "double-hotkey": 'нажмите «Записать хоткей», затем клавишу, которую будете нажимать дважды',
 };
 
 /* Текст, пока страница слушает нажатия. Про «держите» — способ добавить клавишу именно такой. */
@@ -168,6 +168,12 @@ function renderCaps() {
     "aria-label",
     armed === tab ? "идёт запись, нажатые клавиши" : "записанная комбинация",
   );
+  // Поле кликабельно и делает то же, что кнопка, поэтому подсказка под курсором обязана называть
+  // это действие: без неё капсулы читаются как обычное поле вывода.
+  nodes.caps.title =
+    armed === tab
+      ? "идёт запись: держите клавиши, отпустите — готово; Esc отменит"
+      : "Записать хоткей";
 }
 
 function renderCurrent() {
@@ -204,7 +210,7 @@ function renderFlags() {
     const known = value !== null && value !== undefined;
     input.checked = known ? Boolean(value) : false;
     input.disabled = !known || flagPending.has(name);
-    input.closest(".flag").classList.toggle("muted", !known);
+    input.closest(".flag-row").classList.toggle("muted", !known);
   }
   const note = flags?.autostartNote ?? "";
   nodes.autostartNote.textContent = note;
@@ -240,7 +246,7 @@ async function onFlagChange(name) {
 
 function renderActions() {
   const recording = armed !== null;
-  nodes.record.textContent = recording ? "Отмена" : "Записать";
+  nodes.record.textContent = recording ? "Отмена" : "Записать хоткей";
   nodes.record.title = recording
     ? "прервать запись — набранное не сохраняется"
     : "начать запись: страница слушает клавиши, пока комбинация не готова";
@@ -283,7 +289,7 @@ function detachKeys() {
   window.removeEventListener("focus", onFocus);
 }
 
-/* Кнопка «Записать» / «Отмена» и клик по индикатору. */
+/* Кнопка «Записать хоткей» / «Отмена» и клик по индикатору. */
 function toggleRecording() {
   if (armed !== null) return cancelRecording("кнопка «Отмена»");
   armed = tab;
