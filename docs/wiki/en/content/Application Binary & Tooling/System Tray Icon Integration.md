@@ -31,7 +31,7 @@ The tray implements a dual-UX model driven entirely by which mouse button is pre
 | Action | Mouse Input | Behavior |
 | --- | --- | --- |
 | Toggle pause/resume | Left click (button up) | Flips the engine's `enabled` flag; the icon redraws and tooltip changes; a balloon confirms the result |
-| Open context menu | Right click | Shows entries for assigning a single hotkey, assigning a double hotkey, the three layout checkboxes, and quit — which asks "Да/Нет" before it stops anything |
+| Open context menu | Right click | Shows entries for assigning a single hotkey, assigning a double hotkey, the three layout checkboxes, "Запускать при входе в систему", and quit — which asks "Да/Нет" before it stops anything |
 
 Both behaviors are gated behind `#[cfg(windows)]`, because macOS and Linux use completely different tray libraries and no equivalent integration point exists there. The relevant dependency is declared under a conditional block in `crates/app/Cargo.toml`: `tray-icon = "0"`, plus the `windows` crate used for `PostThreadMessageW` / `PostQuitMessage` and for `Shell_NotifyIconW(NIM_MODIFY, NIF_INFO)`.
 
@@ -116,16 +116,18 @@ Errors during spawn are intentionally dropped — an absent tray icon should nev
 
 ### Message-Only Window Pump
 
-The `run()` function constructs the `Menu`, appends the item IDs `SET_HOTKEY` and `SET_DOUBLE_HOTKEY`, then three `CheckMenuItem`s whose IDs are the configuration field names they own — `caps_switches_layout`, `recode_switches_layout`, `smart_replace` — a separator, and finally `QUIT`, then builds a `TrayIconBuilder` with `with_menu_on_left_click(false)` so left clicks act as toggles rather than opening the menu. After building the icon, it records `tray.window_handle()` into the `TRAY_HWND` static atomics and sets `TRAY_UID` lazily through `balloon()`'s probe loop.
+The `run()` function constructs the `Menu`, appends the item IDs `SET_HOTKEY` and `SET_DOUBLE_HOTKEY`, then three `CheckMenuItem`s whose IDs are the configuration field names they own — `caps_switches_layout`, `recode_switches_layout`, `smart_replace` — a fourth `CheckMenuItem` whose ID is deliberately not a configuration field (`switch.autostart`, because it owns one registry value instead of a `config.json` key) and whose initial mark comes from `switch_win::autostart::state()` — a separator, and finally `QUIT`, then builds a `TrayIconBuilder` with `with_menu_on_left_click(false)` so left clicks act as toggles rather than opening the menu. When `current_exe()` or the registry read fails the item is drawn unchecked and the reason is journalled (`tray error: автозапуск не проверить: …`, `tray error: свой путь не узнать: …`): a state nobody read must not present itself as "this copy starts at logon". After building the icon, it records `tray.window_handle()` into the `TRAY_HWND` static atomics and sets `TRAY_UID` lazily through `balloon()`'s probe loop.
 
 `TrayIconEvent::set_event_handler` callback:
 
 - Swallows double-left to suppress the immediate `Up` event that follows a Win32 double-click.
 - On left-button `Up`, calls `toggle(&journal, &engine, &suppress)`.
 
-`MenuEvent::set_event_handler` handles `QUIT` (asks "Да/Нет" through `confirm_exit` and posts `WM_QUIT` to the same thread only after "Да"), `SET_HOTKEY` and `SET_DOUBLE_HOTKEY` (delegate to `open_settings(tab, …)`, which starts `switch-ui.exe` with `--tab hotkey` / `--tab double-hotkey` and the listener's own `--config` path), and the three check-item IDs, each of which calls `toggle_flag(&journal, &config, Flag::…)`.
+`MenuEvent::set_event_handler` handles `QUIT` (asks "Да/Нет" through `confirm_exit` and posts `WM_QUIT` to the same thread only after "Да"), `SET_HOTKEY` and `SET_DOUBLE_HOTKEY` (delegate to `open_settings(tab, …)`, which starts `switch-ui.exe` with `--tab hotkey` / `--tab double-hotkey` and the listener's own `--config` path), and the three check-item IDs, each of which calls `toggle_flag(&journal, &config, Flag::…)`. `AUTOSTART` goes to `toggle_autostart(&journal)`, which never opens the configuration file.
 
 `toggle_flag` reads `config.json`, writes the new boolean, and then signals the running listener to reload; the checkbox state in the menu is re-derived from the file (`Flag::read`), not from what muda reports, because a check mark can be stale if the listener restarted with a different config.
+
+The logon item cannot reuse that path, because its truth lives in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. `toggle_autostart` reads `autostart::state(current_exe())` first, then writes the quoted path (`autostart: записано "…\switch.exe"`) or erases whatever is recorded (`autostart: снято <значение>`), and redraws the mark from that registry state. The redraw is not cosmetic: on Windows muda inverts a `CheckMenuItem` itself at the moment of the click, so after a rejected write the check mark would keep promising a logon start that never happens until the menu is opened again. Direction is taken from the registry rather than from the drawn mark for the same reason a `Stale` entry — the path of a moved folder or of another copy — is displayed as checked: clicking it must delete the dead command, not add a second one next to it. No branch sends `Signal::Reload`, because the running engine is untouched and the value only describes the next logon; the balloon says so in words.
 
 After storing the `TrayIcon` into the `TRAY` `thread_local` slot and registering `THREAD_ID`, the loop dispatches messages until `GetMessageW` returns ≤ 0 (i.e., `WM_QUIT`). This is required because the `tray-icon` crate owns a window procedure, and Windows routes notifications to `GetMessageW` of the thread that created the icon.
 
@@ -176,11 +178,13 @@ Because `Engine::set_enabled(on)` zeroes the internal state when turned off (so 
 
 **Section sources**
 - [tray.rs:854-923](file://crates/app/src/tray.rs#L854-L923)
+- [tray.rs:634-676](file://crates/app/src/tray.rs#L634-L676)
+- [tray.rs:893-976](file://crates/app/src/tray.rs#L893-L976)
 - [engine.rs:228-249](file://crates/core/src/engine.rs#L228-L249)
 
 ### Context Menu Entries
 
-`MenuEvent::set_event_handler` is process-wide, so the tray thread dispatches all six identifiers itself:
+`MenuEvent::set_event_handler` is process-wide, so the tray thread dispatches all seven identifiers itself:
 
 | ID | Title | Effect |
 | --- | --- | --- |
@@ -189,8 +193,8 @@ Because `Engine::set_enabled(on)` zeroes the internal state when turned off (so 
 | `caps_switches_layout` | "Менять раскладку по Caps" | Check item; toggling rewrites the config field and signals reload, then a balloon states the new behaviour |
 | `recode_switches_layout` | "Менять раскладку при перекодировке" | Check item; when off, recoding substitutes clipboard characters only, without emulating the system layout switcher |
 | `smart_replace` | "Умная замена" | Check item; when on, a match with nothing selected expands the word by word and rewrites only Latin runs next to Cyrillic. A selection the person made by hand is recoded as a whole either way (see "Smart replacement" below) |
+| `switch.autostart` | "Запускать при входе в систему" | Check item; the mark mirrors one registry value rather than a config field. A click records the quoted path of the running `switch.exe` or removes the recorded value — including an entry left behind by a moved folder — and reports what happened in a balloon |
 | `QUIT` | "Выход" | Asks "Да/Нет" through `confirm_exit`; only "Да" sets the `quit` flag and posts `WM_QUIT` so `GetMessageW` returns |
-| `QUIT` | "Выход" | Sets a `quit` flag and posts `WM_QUIT` so `GetMessageW` returns |
 
 The record spawner is deduplicated: it keeps a `static RECORD: Mutex<Option<Child>>`. While the previous settings window is alive, a repeated click does not start a second one and does not warn — `open_settings` grants the window the right to come to the foreground (`allow_foreground(child.id())`) and raises it by its title (`raise_by_title(SETTINGS_TITLE)`), logging "tray: окно настройки уже открыто (вкладка {tab}, pid {pid}) — поднимаю его: …". A request from a person looking at the tray is answered by focus, not by a balloon. Once `try_wait()` reports the child exited, the slot is cleared and the next click starts a fresh window. If `try_wait()` itself fails, the slot is cleared too and the failure is journalled, because an unknowable child state must not block the menu forever.
 
@@ -471,7 +475,7 @@ A selection the person made by hand stays outside the checkbox: `recode` over th
 
 With the checkbox off, the pipeline performs the single-pass behaviour in all cases: the user's selection if there is one, otherwise exactly one last word, and `recode` over the whole string.
 
-The three check items share one code path (`Flag`, `ALL`, `field()`, `title()`, `read()`, `done_text()`), so adding a fourth checkbox means adding an enum variant and four match arms; the menu builds `items: [CheckMenuItem; 3]` from `ALL` and the event handler compares `event.id` against the field-name constants.
+The three check items share one code path (`Flag`, `ALL`, `field()`, `title()`, `read()`, `done_text()`), so adding a fourth checkbox means adding an enum variant and four match arms; the menu builds `items: [CheckMenuItem; 3]` from `ALL` and the event handler compares `event.id` against the field-name constants. The logon item sits outside that machinery: `Flags` keeps it in a separate `autostart: CheckMenuItem` field, and its state is read from the registry. Routing it through `Flag` would write a key into `config.json` that the engine never reads and would ask the listener to reload a setting that was not there.
 
 **Section sources**
 - [tray.rs:104-197](file://crates/app/src/tray.rs#L104-L197)
