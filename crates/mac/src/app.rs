@@ -28,11 +28,12 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use core_graphics::display::{CGDisplayPixelsHigh, CGMainDisplayID};
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSEventMask, NSStatusItem,
 };
-use objc2_foundation::{NSDate, NSDefaultRunLoopMode};
+use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint};
 
 /// Сколько секунд главный поток ждёт одно событие за раз. Столько же в худшем случае человек ждёт
 /// реакции на `--signal takeover`; задержка в двадцую долю секунды на глаз не видна, а меньше —
@@ -43,6 +44,11 @@ const POLL: f64 = 0.05;
 /// пришедшая между настройкой цикла и первым обращением к нему, не должна потеряться — без флага
 /// процесс висел бы в AppKit до конца жизни.
 static STOP: AtomicBool = AtomicBool::new(false);
+
+/// Приложение зарегистрировано в WindowServer. Нужно, чтобы [`run`] не позвал
+/// [`start`] второй раз: повторный `finishLaunching` после того, как трей уже построен, — лишний
+/// проход раскладки, а сама попытка спрятана за этим флагом.
+static STARTED: AtomicBool = AtomicBool::new(false);
 
 /// Попросить главный цикл закончить. Ошибок не возвращает принципиально: если цикла сейчас нет,
 /// флаг дождётся [`run`] и тот выйдет, не начиная.
@@ -96,6 +102,66 @@ pub fn icon_state(item: &NSStatusItem) -> Result<IconState, String> {
     })
 }
 
+/// Точка удара по иконке в координатах CoreGraphics — строка, без которой трей нельзя проверить
+/// из-под SSH: `switch-mac-probe click x y moved` (шаг 6.2а).
+///
+/// Источника два, и оба внешние:
+/// 1. список WindowServer ([`crate::window`]) — там лежат реально наложенные окна, и их `y` уже
+///    отсчитывается сверху вниз, пересчёт не нужен;
+/// 2. рамка `NSWindow` — с переворотом на высоту главного экрана, потому что Cocoa считает `y`
+///    снизу, а `CGEventCreateMouseEvent` сверху.
+///
+/// Одна рамка негодует, и это измерено, а не предполагаемо: 2026-12-08 на мини (билд 205, экран
+/// заблокирован) построенный трей дал рамку `(0,0) 38×0` — ширина предметная (длина элемента,
+/// кнопка при этом `38×22`), а начало и высота нулевые; в списке WindowServer у pid слушателя не
+/// было ни одного окна (на всех процессов — 28). Перевёрнутая такая рамка отправляет клик на
+/// нижний край экрана, и «иконка не отвечает» становится дефектом проверки, а не слоя. Порядок
+/// вызова — `finishLaunching` до создания элемента, как в тао, — на это не влияет (замер того же
+/// дня), как и замена перекачки на `-[NSApplication run]` и запуск из `.app`-бандла: рамка во всех
+/// трёх случаях оставалась `(0,0) 38×0`. Метод при этом исправен: запущенный рядом TextEdit
+/// появляется в том же списке со своим окном, а главный экран — активен и не спит. Остаётся то,
+/// что проверить из-под SSH нельзя: при заблокированном экране система не раскладывает панель
+/// пользователю, и живая проверка шага 6.2 требует разблокированного экрана.
+///
+/// `Err` с числами внутри — честное «точку взять неоткуда»: пока панель не разложена, в журнале
+/// остаётся причина, а не правдоподобная ложь.
+pub fn click_point(item: &NSStatusItem) -> Result<(f64, f64), String> {
+    let pid = std::process::id();
+    if let Ok(point) = crate::window::status_item_point(pid) {
+        return Ok(point);
+    }
+    let server = "окна строки состояния нет в списке WindowServer";
+    let Some(mtm) = MainThreadMarker::new() else {
+        return Err(format!("{server}; рамку читать негде — не главный поток"));
+    };
+    let Some(button) = item.button(mtm) else {
+        return Err(format!("{server}; у элемента строки состояния нет кнопки"));
+    };
+    let Some(window) = button.window() else {
+        return Err(format!("{server}; окно элемента ещё не пристроено"));
+    };
+    let frame = window.frame();
+    if frame.size.height <= 0.0 {
+        return Err(format!(
+            "{server}; рамка окна не разложена: начало ({:.0}; {:.0}), размер {:.0}×{:.0}",
+            frame.origin.x, frame.origin.y, frame.size.width, frame.size.height
+        ));
+    }
+    // Высота именно главного экрана: на нём система держит строку меню, и от её верхнего края
+    // считает координаты `CGEventCreateMouseEvent` (core-graphics 0.25.0, display.rs:761 и :797 —
+    // `unsafe` здесь формальность объявления из `extern`).
+    let high = unsafe { CGDisplayPixelsHigh(CGMainDisplayID()) } as f64;
+    Ok(flip_to_core_graphics(frame.mid(), high))
+}
+
+/// Переворот центра окна из координат Cocoa в координаты CoreGraphics.
+///
+/// Вынесено из [`click_point`] ради проверяемости: живого `NSStatusItem` без GUI-сессии не
+/// собрать, а арифметика переворота — единственное место, где клик уезжает не туда молча.
+fn flip_to_core_graphics(center: NSPoint, screen_high: f64) -> (f64, f64) {
+    (center.x, screen_high - center.y)
+}
+
 /// Одинарный это клик по иконке или второй удар двойного.
 ///
 /// `tray-icon` на macOS различия не знает: обработчику приходит пара «вниз/вверх» на КАЖДОЕ
@@ -122,7 +188,7 @@ pub fn is_double_click() -> bool {
 /// `Err` — только «это не главный поток»: молча не поднять иконку нельзя, человек иначе примет
 /// отсутствие трея за сломанный перехват. Вызов не сбрасывает [`STOP`]: сброс открыл бы ту же
 /// гонку, которую закрывает проверка перед первым обращением к циклу.
-pub fn run() -> Result<(), String> {
+pub fn start() -> Result<(), String> {
     let Some(mtm) = MainThreadMarker::new() else {
         return Err("цикл AppKit поднимается только на главном потоке процесса".to_string());
     };
@@ -134,6 +200,18 @@ pub fn run() -> Result<(), String> {
     // Без `-[NSApp run]` эту работу никто за нас не сделает: связь с WindowServer, регистрация в
     // сессии пользователя и `applicationDidFinishLaunching`.
     app.finishLaunching();
+    STARTED.store(true, Ordering::SeqCst);
+    Ok(())
+}
+
+pub fn run() -> Result<(), String> {
+    if !STARTED.load(Ordering::SeqCst) {
+        start()?;
+    }
+    let Some(mtm) = MainThreadMarker::new() else {
+        return Err("цикл AppKit поднимается только на главном потоке процесса".to_string());
+    };
+    let app = NSApplication::sharedApplication(mtm);
     while !STOP.load(Ordering::SeqCst) {
         // `None` вместо даты означало бы «ждать до первого события» — и выход, запрошенный при
         // пустой очереди событий, не пришёл бы никогда. Поэтому дата на `POLL` секунд вперёд.
@@ -161,7 +239,8 @@ pub fn run() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{request_stop, run};
+    use super::{flip_to_core_graphics, request_stop, run};
+    use objc2_foundation::NSPoint;
     use std::sync::atomic::Ordering;
 
     /// Цикл AppKit на чужой нити обязан отказаться, а не зависнуть: `tray_macos` строит на этом
@@ -175,6 +254,20 @@ mod tests {
     /// Просьба выхода переживает отсутствие цикла: [`run`] на главном потоке обязан выйти сразу,
     /// не дождавшись первого тика. Флаг глобальный на процесс, поэтому тест проверяет именно
     /// установку флага, а не полный цикл (он требует GUI-сессии).
+    /// Переворот координат проверяется числом: окно элемента панели сидит в Cocoa на высоте
+    /// экрана минус строка меню, и после переворота центр обязан попасть в верхние ~15 px — туда,
+    /// куда на самом деле рисуется панель. Без переворота тот же центр даёт 1069, то есть удар у
+    /// нижнего края экрана, и журнал показал бы правдоподобную чушь.
+    #[test]
+    fn flip_puts_the_menu_bar_on_top() {
+        let (x, y) = flip_to_core_graphics(NSPoint::new(900.0, 1069.0), 1080.0);
+        assert_eq!((x, y), (900.0, 11.0), "горизонталь не меняется, вертикаль — зеркало");
+        assert!(y < 30.0, "строка меню — в верхних 30 px, получено {y}");
+        // Нижнее правое окно того же экрана после переворота обязано остаться внизу.
+        let (_, bottom) = flip_to_core_graphics(NSPoint::new(10.0, 10.0), 1080.0);
+        assert_eq!(bottom, 1070.0);
+    }
+
     #[test]
     fn request_stop_raises_the_flag() {
         request_stop();

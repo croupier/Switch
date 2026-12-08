@@ -414,6 +414,14 @@ pub fn run(
             "трей поднялся бы не на главном потоке — цикл AppKit там не работает".to_string(),
         );
     }
+    // Приложение регистрируется в WindowServer ДО создания элемента: замер 2026-12-08 на мини
+    // (билд 205) — построенный до `finishLaunching` `NSStatusItem` остался с рамкой окна
+    // `(0,0) 38×0` при живой кнопке `38×22`, и его окна не было ни в одном снимке
+    // `CGWindowListCopyWindowInfo` (0 строк для pid слушателя против 28 у всех процессов). То есть
+    // иконка существовала только в ожиданиях AppKit: клику по ней взяться неоткуда. Тао
+    // (транспортное окно настройки) делает те же три шага в том же порядке — `sharedApplication`,
+    // `setActivationPolicy`, `finishLaunching` — и строит трей после них.
+    platform::app::start()?;
     let menu = Menu::new();
     for (id, title) in [
         (SET_HOTKEY, "Назначить одиночный хоткей"),
@@ -522,16 +530,26 @@ pub fn run(
     // Единственная честная проверка режима шаблона: спрашиваем у AppKit, что висит на кнопке, а не у
     // `tray-icon`, который вернул бы наш же флаг. Заодно виден размер, до которого панель урезала
     // наши 32 px.
-    match tray
-        .ns_status_item()
-        .as_ref()
-        .map(|item| platform::app::icon_state(item))
-    {
-        Some(Ok(state)) => journal.line(&format!(
-            "tray: иконка: template={} · {:.0}×{:.0} pt",
-            state.template, state.width, state.height
-        )),
-        Some(Err(err)) => journal.line(&format!("tray error: иконка не проверить: {err}")),
+    //
+    // Второй строкой — точка удара в координатах CoreGraphics: без неё трей нельзя проверить
+    // из-под SSH, где нет ни экрана, ни записи экрана, а значит «иконка не отвечает» неотличить от
+    // «мышь мажешь не туда». Готовая команда в журнале — чтобы не пересчитывать вручную.
+    match tray.ns_status_item().as_ref() {
+        Some(item) => {
+            match platform::app::icon_state(item) {
+                Ok(state) => journal.line(&format!(
+                    "tray: иконка: template={} · {:.0}×{:.0} pt",
+                    state.template, state.width, state.height
+                )),
+                Err(err) => journal.line(&format!("tray error: иконка не проверить: {err}")),
+            }
+            match platform::app::click_point(item) {
+                Ok((x, y)) => journal.line(&format!(
+                    "tray: клик по иконке: switch-mac-probe click {x:.0} {y:.0} moved",
+                )),
+                Err(err) => journal.line(&format!("tray error: точка клика не вычислена: {err}")),
+            }
+        }
         None => journal.line(
             "tray error: у иконки нет элемента строки состояния — проверка шаблона невозможна",
         ),

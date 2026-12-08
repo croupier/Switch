@@ -33,6 +33,11 @@
 //! Режим `switch-mac-probe keys <комбинация>…` — впрыск любых комбинаций по именам конфига (Tab,
 //! Space, Enter). Нужен, чтобы дойти до кнопки «Сохранить» без человека.
 //!
+//! Режим `switch-mac-probe windows [pid]` — окна глазами WindowServer: прямоугольники уже в
+//! координатах CoreGraphics (`y` вниз от верхнего края). Нужен шагу 6.2 с двух сторон: по окну
+//! элемента строки состояния прицелиться кликом (рамка `NSWindow` для этого непригодна — см.
+//! [`switch_mac::window`]), и по окну со слоем строки меню проверить, что меню открылось.
+//!
 //! Режим `switch-mac-probe click <x> <y> [session] [combined] [moved] [state1] [nomark]
 //! [keytest] [hold <мс>]` — клик мыши в точке экрана. Нужен для шага 6.2: иконка в строке
 //! состояния проверяется только кликом по ней, а человека за мини нет. Точки — в системе
@@ -61,13 +66,17 @@ use std::sync::Mutex;
 use std::time::Duration;
 use std::time::Instant;
 
+use core_graphics::display::{
+    CGDisplayIsActive, CGDisplayIsAsleep, CGDisplayIsInMirrorSet, CGDisplayPixelsHigh,
+    CGDisplayPixelsWide, CGMainDisplayID,
+};
 use core_graphics::event::{CGEvent, CGEventTapLocation, CGEventType, CGMouseButton, EventField};
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use core_graphics::geometry::CGPoint;
 use switch_core::clipboard::Clipboard;
 use switch_core::hotkey::{KeyId, PhysicalKey, Side, Spec};
 use switch_core::input::{Control, EventHandler, KeyEvent};
-use switch_mac::{clipboard, focus, inject, keycode, layout, permissions, secure, tap};
+use switch_mac::{clipboard, focus, inject, keycode, layout, permissions, secure, tap, window};
 
 unsafe extern "C" {
     /// Передвинуть системный курсор. Нужен клику: без наведения удар по строке состояния не
@@ -103,6 +112,9 @@ fn main() {
     }
     if first.as_deref() == Some("click") {
         return probe_click(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
+    if first.as_deref() == Some("windows") {
+        return probe_windows(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     let seconds = first.and_then(|arg| arg.parse::<u64>().ok()).unwrap_or(10);
 
@@ -318,6 +330,61 @@ fn clipboard_state(cb: &mut clipboard::MacClipboard, tag: &str) -> String {
 ///
 /// Список запущенных приложений печатается со значением `blocked_reason`: по нему видно, какие
 /// стоп-листы реально срабатывают на этой машине, а какие записаны «на будущее» и не проверены.
+/// Список окон и точка удара по элементу строки состояния.
+///
+/// Фильтр по `pid` оставляем самому списку, а не `grep`: у своего процесса WindowServer отдаёт
+/// прямоугольники без права «Запись экрана», и это единственное, что можно прочитать из-под SSH.
+fn probe_windows(args: &[String]) {
+    let pid = args
+        .first()
+        .and_then(|arg| arg.parse::<u32>().ok())
+        .unwrap_or_default();
+    // Состояние экрана печатается рядом с точкой прицела: пока дисплея нет (голый мини без
+    // HDMI-заглушки) или он спит, строка меню не раскладывается, и «окно не найдено» означает
+    // именно это, а не сломанный трей.
+    let main = unsafe { CGMainDisplayID() };
+    println!(
+        "главный экран {}: широкий {}×высокий {} · активен {} · спит {} · зеркало {}",
+        main,
+        unsafe { CGDisplayPixelsWide(main) },
+        unsafe { CGDisplayPixelsHigh(main) },
+        unsafe { CGDisplayIsActive(main) },
+        unsafe { CGDisplayIsAsleep(main) },
+        unsafe { CGDisplayIsInMirrorSet(main) },
+    );
+    let windows = if args.iter().any(|arg| arg == "all") {
+        window::all(pid)
+    } else {
+        window::on_screen(pid)
+    };
+    println!(
+        "окон в списке: {} ({})",
+        windows.len(),
+        if pid == 0 {
+            "все процессы".to_string()
+        } else {
+            format!("pid {pid}")
+        }
+    );
+    for item in &windows {
+        println!("{}", window::describe(item));
+    }
+    // Прицел по верхней строке экрана: элементы панели и сама строка меню живут слоем выше нуля.
+    let strip: Vec<_> = windows.iter().filter(|item| item.layer >= 24).collect();
+    let area = |item: &&window::Window| item.bounds.width * item.bounds.height;
+    match strip
+        .iter()
+        .filter(|item| item.bounds.height > 0.0)
+        .min_by(|a, b| area(a).partial_cmp(&area(b)).expect("размеры сравнимы"))
+    {
+        Some(item) => {
+            let (x, y) = item.bounds.center();
+            println!("клик по строке состояния: click {x:.0} {y:.0} moved");
+        }
+        None => println!("клик по строке состояния: окно панели с ненулевой высотой не найдено"),
+    }
+}
+
 fn probe_focus() {
     match focus::current() {
         Some(front) => println!(

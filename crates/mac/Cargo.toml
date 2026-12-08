@@ -39,6 +39,10 @@ objc2-app-kit = { workspace = true, features = [
     "NSStatusBar",
     "NSStatusBarButton",
     "NSView",
+    # Нужен для `app::click_point`: середина окна элемента строки состояния читается через
+    # `NSView::window` и `NSWindow::frame` (objc2-app-kit 0.3.2, generated/NSView.rs:212 — метод
+    # `window` объявлен под чертой `NSWindow`).
+    "NSWindow",
 ] }
 objc2-foundation = { workspace = true, features = [
     # Нужны для перекачки событий в `app::run`: `NSDate` — дата ожидания на `POLL` секунд вперёд,
