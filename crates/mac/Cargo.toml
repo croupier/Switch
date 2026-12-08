@@ -40,7 +40,12 @@ objc2-app-kit = { workspace = true, features = [
     "NSStatusBarButton",
     "NSView",
 ] }
-objc2-foundation.workspace = true
+objc2-foundation = { workspace = true, features = [
+    # Нужны для перекачки событий в `app::run`: `NSDate` — дата ожидания на `POLL` секунд вперёд,
+    # `NSRunLoop` — режим цикла `NSDefaultRunLoopMode` (objc2-foundation 0.3.2, generated/NSRunLoop.rs:14).
+    "NSDate",
+    "NSRunLoop",
+] }
 
 [[bin]]
 name = "switch-mac-probe"

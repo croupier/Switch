@@ -9,30 +9,39 @@
 //! клавиш уезжает на рабочую нить: `tap::listen` крутит свой `CFRunLoop` и останавливается из
 //! другой нити ([`crate::tap::quit`]) ещё с этапа 2, так что менять в нём нечего.
 //!
-//! Выход — по флагу [`request_stop`]: ставит его любая нить, а главный поток сам видит флаг на
-//! тике таймера и зовёт `stop:` оттуда, где его и ждут. `CFRunLoopSource` не взят потому, что
-//! безопасной обёртки для источника произвольного колбэка в `core-foundation` 0.10 нет
-//! (`CFRunLoopSource::new` отсутствует, есть только `from_file_descriptor`), а файловая трубка ради
-//! одного флага — лишний способ получить ошибку в месте, где её никто не ждёт.
+//! Выход — по флагу [`request_stop`]: ставит его любая нить, а главный поток сам смотрит на флаг
+//! между порциями событий. `CFRunLoopSource` не взят потому, что безопасной обёртки для источника
+//! произвольного колбэка в `core-foundation` 0.10 нет (`CFRunLoopSource::new` отсутствует, есть
+//! только `from_file_descriptor`), а файловая трубка ради одного флага — лишний способ получить
+//! ошибку в месте, где её никто не ждёт.
+//!
+//! Почему качаем события сами, а не зовём `-[NSApplication run]`: замер 2026-12-08 на мини
+//! (билд 204, `--signal takeover`). Цикл был поднят, таймер на 0.25 с на главном потоке срабатывал
+//! (первый тик виден в выводе), флаг выхода тик увидел и `-[NSApplication stop:]` был вызван — а
+//! `run` из этого не вышел: через 34 с процесс всё ещё сидел в
+//! `nextEventMatchingMask → __CFRunLoopServiceMachPort → mach_msg` (снимок `sample`), и был снят
+//! только `SIGTERM`. То есть выход пришлось бы оформлять через `terminate:`, а это `exit()` внутри
+//! AppKit: минуется и разбор причин выхода в `crates/app`, и перезапуск по Reload. Ручная перекачка
+//! `nextEventMatchingMask:untilDate:inMode:dequeue:` + `sendEvent:` — тот же код, что `run` делает
+//! внутри, только условие выхода наше. Её же использует tao (транспортное окно Tauri-окна настройки),
+//! так что клики по пунктам строки состояния через неё приходят.
 
-use std::ffi::c_void;
-use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use core_foundation::date::CFAbsoluteTimeGetCurrent;
-use core_foundation::runloop::{
-    CFRunLoop, CFRunLoopTimer, CFRunLoopTimerContext, CFRunLoopTimerRef, kCFRunLoopDefaultMode,
-};
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSStatusItem};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSEventMask, NSStatusItem,
+};
+use objc2_foundation::{NSDate, NSDefaultRunLoopMode};
 
-/// Как часто главный поток смотрит на флаг выхода. Задержка в четверть секунды на исходе процесса
-/// не видна, а чаще — значит будить цикл без причины.
-const TICK: f64 = 0.25;
+/// Сколько секунд главный поток ждёт одно событие за раз. Столько же в худшем случае человек ждёт
+/// реакции на `--signal takeover`; задержка в двадцую долю секунды на глаз не видна, а меньше —
+/// значит будить цикл без причины.
+const POLL: f64 = 0.05;
 
-/// Выход из цикла запрошен. Отдельный флаг нужен по той же причине, что и в `tap`: `stop:` на не
-/// запущенном цикле не делает ничего, и без флага просьба, пришедшая между настройкой цикла и
-/// `app.run()`, потерялась бы — процесс висел бы в AppKit до конца жизни.
+/// Выход из цикла запрошен. Отдельный флаг нужен по той же причине, что и в `tap`: просьба,
+/// пришедшая между настройкой цикла и первым обращением к нему, не должна потеряться — без флага
+/// процесс висел бы в AppKit до конца жизни.
 static STOP: AtomicBool = AtomicBool::new(false);
 
 /// Попросить главный цикл закончить. Ошибок не возвращает принципиально: если цикла сейчас нет,
@@ -112,7 +121,7 @@ pub fn is_double_click() -> bool {
 ///
 /// `Err` — только «это не главный поток»: молча не поднять иконку нельзя, человек иначе примет
 /// отсутствие трея за сломанный перехват. Вызов не сбрасывает [`STOP`]: сброс открыл бы ту же
-/// гонку, которую закрывает проверка перед `app.run()`.
+/// гонку, которую закрывает проверка перед первым обращением к циклу.
 pub fn run() -> Result<(), String> {
     let Some(mtm) = MainThreadMarker::new() else {
         return Err("цикл AppKit поднимается только на главном потоке процесса".to_string());
@@ -122,47 +131,32 @@ pub fn run() -> Result<(), String> {
     // `target/release/switch` запускается без `Info.plist`, и без этой строки программа встала бы
     // в док и в ⌘-Tab — слушателю клавиш там не место.
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
-    // Колбэков контекста у нас нет (`info` не нужен — состояние живёт в статиках), поэтому все
-    // указатели нулевые, и структура может лежать на стеке: `CFRunLoopTimerCreate` копирует её.
-    let mut context = CFRunLoopTimerContext {
-        version: 0,
-        info: null_mut(),
-        retain: None,
-        release: None,
-        copyDescription: None,
-    };
-    let timer = CFRunLoopTimer::new(
-        // `fireDate` — абсолютная отметка, поэтому отсчитываем тик от текущего момента.
-        // SAFETY: `CFAbsoluteTimeGetCurrent` — системная функция без предусловий.
-        (unsafe { CFAbsoluteTimeGetCurrent() }) + TICK,
-        TICK,
-        0,
-        0,
-        on_tick,
-        &mut context,
-    );
-    let run_loop = CFRunLoop::get_current();
-    // SAFETY: константа — указатель на статический `CFString`, отданный системной библиотекой
-    // (тот же приём, что в `tap::listen`, и та же причина не писать свою строку).
-    let mode = unsafe { kCFRunLoopDefaultMode };
-    run_loop.add_timer(&timer, mode);
-    if !STOP.load(Ordering::SeqCst) {
-        app.run();
+    // Без `-[NSApp run]` эту работу никто за нас не сделает: связь с WindowServer, регистрация в
+    // сессии пользователя и `applicationDidFinishLaunching`.
+    app.finishLaunching();
+    while !STOP.load(Ordering::SeqCst) {
+        // `None` вместо даты означало бы «ждать до первого события» — и выход, запрошенный при
+        // пустой очереди событий, не пришёл бы никогда. Поэтому дата на `POLL` секунд вперёд.
+        let until = NSDate::dateWithTimeIntervalSinceNow(POLL);
+        // SAFETY: `NSDefaultRunLoopMode` — статическая строка режима из Foundation, указатель живёт
+        // всё время процесса.
+        let mode = unsafe { NSDefaultRunLoopMode };
+        match app.nextEventMatchingMask_untilDate_inMode_dequeue(
+            // То же значение, что у `NSAnyEventMask` = `NSUIntegerMax` (objc2-app-kit 0.3.2,
+            // generated/NSEvent.rs:375): брать сам статик нельзя — он помечен `#[deprecated]`, а
+            // clippy не оставляет предупреждений в этом слое.
+            NSEventMask(usize::MAX as _),
+            Some(&until),
+            mode,
+            true,
+        ) {
+            // Отдать событие AppKit обязан именно `sendEvent:`: у элемента строки состояния действие
+            // живёт в кнопке, а кнопка вызывается из рассылки событий приложения.
+            Some(event) => app.sendEvent(&event),
+            None => continue,
+        }
     }
-    run_loop.remove_timer(&timer, mode);
     Ok(())
-}
-
-/// Тик таймера выхода. Приходит он на главном потоке — там, где и ждут `-[NSApplication stop:]`.
-extern "C" fn on_tick(_timer: CFRunLoopTimerRef, _info: *mut c_void) {
-    if !STOP.load(Ordering::SeqCst) {
-        return;
-    }
-    // Вне главного потока таймер не сработает, но `MainThreadMarker` дешевле проверки, чем
-    // паника на неверном потоке: `None` здесь означал бы, что цикл AppKit уехал не туда.
-    if let Some(mtm) = MainThreadMarker::new() {
-        NSApplication::sharedApplication(mtm).stop(None);
-    }
 }
 
 #[cfg(test)]
