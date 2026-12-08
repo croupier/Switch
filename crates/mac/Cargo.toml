@@ -20,7 +20,25 @@ core-foundation.workspace = true
 core-graphics.workspace = true
 libc.workspace = true
 objc2.workspace = true
-objc2-app-kit.workspace = true
+# `app.rs` поднимает цикл AppKit на главном потоке: нужен `NSApplication` (сам цикл и
+# `setActivationPolicy`) и `NSStatusItem` с его кнопкой, чтобы читать `isTemplate` прямо из системы,
+# а не из кэша `tray-icon`. Класс `NSApplication` экспортируется только при `NSApplication` **и**
+# `NSResponder` (objc2-app-kit 0.3.2, generated/mod.rs:2195), а метод `NSStatusItem::button` — при
+# всех пяти чертах сразу: `NSButton`, `NSControl`, `NSResponder`, `NSStatusBarButton`, `NSView`
+# (generated/NSStatusItem.rs:76-82). Без списка наружу выходит «no method named button».
+# Черты перечислены здесь, а не в корневом манифесте: общий `switch-win` их не видит, и на Windows
+# объединение features ломает слушателя (замер 2026-12-06, `TaskDialogIndirect`).
+objc2-app-kit = { workspace = true, features = [
+    "NSApplication",
+    "NSButton",
+    "NSControl",
+    "NSImage",
+    "NSResponder",
+    "NSStatusItem",
+    "NSStatusBar",
+    "NSStatusBarButton",
+    "NSView",
+] }
 objc2-foundation.workspace = true
 
 [[bin]]
