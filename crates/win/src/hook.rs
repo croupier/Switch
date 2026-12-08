@@ -4,7 +4,7 @@
 //! двойные нажатия, а события приходят только в оконную процедуру.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use switch_core::input::{BackendError, Control, EventHandler, InputBackend, KeyEvent, now_ms};
 use windows::Win32::Foundation::{GetLastError, LPARAM, LRESULT, WPARAM};
@@ -36,13 +36,21 @@ static HANDLER: Mutex<Option<EventHandler>> = Mutex::new(None);
 // из другого потока нужен идентификатор этого потока.
 static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
 
+// Просьба выйти, поданная до того, как поток хука успел опубликовать свой идентификатор. Без неё
+// `quit()` находит в `HOOK_THREAD` ноль, ничего не отправляет — и цикл сообщений садится в
+// `GetMessageW` навсегда, унося с собой процесс, который его ждёт. Флаг снимается атомарно при
+// входе в цикл; если `quit()` позвали при снятом хуке, следующий `listen` в этом процессе выйдет
+// сразу — такого вызова нет: после `stop_listen()` процесс либо завершается, либо перезапускается
+// копией себя.
+static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
+
 // Диагностика одной записи: цикл может отработать все две минуты молча, а может выйти в первую
 // миллисекунду. По журналу эти два случая неотличимы — оба дают «событий не было», — поэтому
 // держим причину выхода и границы жизни цикла.
 //
 // Причина: 0 — цикл ещё не завершался, 1 — `GetMessageW` вернул 0 (в очереди висит WM_QUIT),
 // 2 — `GetMessageW` вернул отрицательный код (настоящая ошибка, код в `PUMP_ERR`),
-// 3 — отказал `SetWindowsHookExW`.
+// 3 — отказал `SetWindowsHookExW`, 4 — просьба выйти пришла до входа в цикл (`QUIT_REQUESTED`).
 static PUMP_EXIT: AtomicU32 = AtomicU32::new(0);
 static PUMP_ERR: AtomicU32 = AtomicU32::new(0);
 static PUMP_FROM: AtomicU64 = AtomicU64::new(0);
@@ -70,6 +78,9 @@ impl InputBackend for KeyboardHook {
 
 /// Снимает хук, завершая `listen` в другом потоке. Безопасно звать и без активного хука.
 pub fn quit() {
+    // Флаг ставим раньше чтения идентификатора: пока поток хука не опубликовал свой id, отправлять
+    // `WM_QUIT` некуда, и просьбу подхватит сам цикл на входе.
+    QUIT_REQUESTED.store(true, Ordering::SeqCst);
     let id = HOOK_THREAD.load(Ordering::SeqCst);
     if id != 0 {
         unsafe {
@@ -210,22 +221,30 @@ unsafe fn pump_messages() -> Result<(), BackendError> {
         };
         HOOK_THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
         PUMP_FROM.store(now_ms(), Ordering::SeqCst);
-        loop {
-            let got = GetMessageW(&mut msg, None, 0, 0);
-            if got.0 == 0 {
-                // Отрицательный код — это ошибка, а не «конец работы»; раньше оба случая выходили
-                // из цикла молча и возвращали Ok, поэтому сорванный хук выглядел как спокойный
-                // итог «никто не нажимал».
-                PUMP_EXIT.store(1, Ordering::SeqCst);
-                break;
+        // Просьба выйти могла прийти до публикации идентификатора: тогда `quit()` нашёл в статике
+        // ноль, отправить WM_QUIT было некуда, и цикл сел бы в `GetMessageW` навсегда. Снимаем флаг
+        // атомарно: если просьба уже здесь — выходим сами, если придёт после этой точки — она дойдёт
+        // до очереди как WM_QUIT.
+        if QUIT_REQUESTED.swap(false, Ordering::SeqCst) {
+            PUMP_EXIT.store(4, Ordering::SeqCst);
+        } else {
+            loop {
+                let got = GetMessageW(&mut msg, None, 0, 0);
+                if got.0 == 0 {
+                    // Отрицательный код — это ошибка, а не «конец работы»; раньше оба случая выходили
+                    // из цикла молча и возвращали Ok, поэтому сорванный хук выглядел как спокойный
+                    // итог «никто не нажимал».
+                    PUMP_EXIT.store(1, Ordering::SeqCst);
+                    break;
+                }
+                if got.0 < 0 {
+                    PUMP_EXIT.store(2, Ordering::SeqCst);
+                    PUMP_ERR.store(GetLastError().0, Ordering::SeqCst);
+                    break;
+                }
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
             }
-            if got.0 < 0 {
-                PUMP_EXIT.store(2, Ordering::SeqCst);
-                PUMP_ERR.store(GetLastError().0, Ordering::SeqCst);
-                break;
-            }
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
         }
         PUMP_TO.store(now_ms(), Ordering::SeqCst);
         let _ = UnhookWindowsHookEx(hook);
@@ -283,4 +302,32 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
         }
     }
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// Просьба выйти, поданная до старта прослушивания, не должна теряться: иначе поток с циклом
+    /// сообщений садится в `GetMessageW` навсегда, а вызывающий везёт его вместе с процессом.
+    #[test]
+    fn a_quit_before_the_loop_starts_ends_listen_at_once() {
+        quit();
+        let (tx, rx) = mpsc::channel();
+        let listener = std::thread::spawn(move || {
+            let handler: EventHandler = Arc::new(Mutex::new(|_: KeyEvent| Control::Pass));
+            let mut hook = KeyboardHook::new();
+            let _ = tx.send(hook.listen(handler).is_ok());
+        });
+        let ok = rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("listen не завершился после просьбы выйти");
+        assert!(ok, "listen вернул ошибку вместо раннего выхода");
+        listener.join().expect("поток слушателя паниковал");
+        assert_eq!(HOOK_THREAD.load(Ordering::SeqCst), 0);
+        assert_eq!(PUMP_EXIT.load(Ordering::SeqCst), 4);
+    }
 }
