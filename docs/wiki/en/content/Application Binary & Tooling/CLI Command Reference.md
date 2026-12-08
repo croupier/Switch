@@ -4,6 +4,7 @@
 **Referenced Files in This Document**
 - [main.rs](file://crates/app/src/main.rs)
 - [ipc.rs](file://crates/win/src/ipc.rs)
+- [autostart.rs](file://crates/win/src/autostart.rs)
 - [Cargo.toml](file://crates/app/Cargo.toml)
 - [config.rs](file://crates/core/src/config.rs)
 </cite>
@@ -23,7 +24,7 @@
 
 This document is a complete reference for every command-line flag exposed by the `switch` executable (`crates/app/src/main.rs`, compiled as binary name `switch` per `crates/app/Cargo.toml`). The CLI controls how the program starts, whether it listens for hotkeys, injects synthetic key events into the system, records a combo interactively, communicates with an already-running listener, or prints diagnostic locations.
 
-The flag set is defined by the `Options` struct and its `Default` implementation in `crates/app/src/main.rs`, consumed by `parse_args()`, and printed by `usage()`. Every short-circuit mode (help, print-config, print-log, signal, init) returns early from `main()` before the expensive load/run stages, so flags that only affect injection timing and runtime behaviour are unreachable in those paths.
+The flag set is defined by the `Options` struct and its `Default` implementation in `crates/app/src/main.rs`, consumed by `parse_args()`, and printed by `usage()`. Every short-circuit mode (help, print-config, print-log, signal, autostart, init) returns early from `main()` before the expensive load/run stages, so flags that only affect injection timing and runtime behaviour are unreachable in those paths.
 
 ## Project Structure
 
@@ -97,9 +98,10 @@ Every flag is a field on `Options`. Defaults live in `Options::default()`.
 | `print_config` | `bool` | `false` | Print resolved config path and exit. |
 | `print_log` | `bool` | `false` | Print journal path and exit. |
 | `init` | `bool` | `false` | Create default config and print its path. |
+| `autostart` | `Option<String>` | `None` | Logon autostart mode: `on`, `off` or `status`. Reads and writes one `REG_SZ` value named `qexSwitcher` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; the configuration file is not touched. |
 
 **Section sources**
-- [main.rs:89-120](file://crates/app/src/main.rs#L89-L120)
+- [main.rs:89-148](file://crates/app/src/main.rs#L89-L148)
 
 ## Architecture Overview
 
@@ -152,12 +154,13 @@ The chain runs in this exact order, and each successful branch exits immediately
 4. **print-config** — if `opts.print_config`, `println!("{}", config::locate(opts.config.as_deref()).display())` and exit. No config load happens.
 5. **print-log** — if `opts.print_log`, `println!("{}", config::log_path(opts.config.as_deref()).display())` and exit. No config load or file creation.
 6. **signal** — if `opts.signal.is_some()`, call `send_signal(name)` and return immediately (success prints text, failure prints `switch: <err>`). Nothing else runs.
-7. **init** — if `opts.init`, `config::load(opts.config.as_deref())` prints diagnostics to stderr (`конфиг создан значениями по умолчанию` or `конфиг уже был`, plus warnings), then `println!("{}", loaded.path.display())` to stdout and exits.
-8. **load** — normal `config::load()`.
-9. **journal** — `Journal::open(resolve(&loaded.dir, &loaded.config.log_file), true)` when `log_file` is non-empty, otherwise `Journal::console_only(true)`. Right after it the process-wide panic hook is installed (`install_panic_hook`) so that a panic reaches the journal and not only `stderr`.
-10. **run** — full listener/injector lifecycle.
+7. **autostart** — if `opts.autostart.is_some()`, call `autostart_cmd(mode)` and return immediately: success prints one Russian sentence describing what happened to the registry value, failure prints `switch: <err>` and `ExitCode::FAILURE`. Neither the config file nor the journal is opened, so the mode works with a broken or missing `config.json`.
+8. **init** — if `opts.init`, `config::load(opts.config.as_deref())` prints diagnostics to stderr (`конфиг создан значениями по умолчанию` or `конфиг уже был`, plus warnings), then `println!("{}", loaded.path.display())` to stdout and exits.
+9. **load** — normal `config::load()`.
+10. **journal** — `Journal::open(resolve(&loaded.dir, &loaded.config.log_file), true)` when `log_file` is non-empty, otherwise `Journal::console_only(true)`. Right after it the process-wide panic hook is installed (`install_panic_hook`) so that a panic reaches the journal and not only `stderr`.
+11. **run** — full listener/injector lifecycle.
 
-Because of this chain, in short-circuit modes (help, print-config, print-log, signal, init) the flags `--send`, `--selftest`, `--set-hotkey`, `--set-double-hotkey`, `--spy-keys`, `--consume`, `--count`, `--gap-ms`, `--hold-ms`, `--linger-ms`, `--settle-ms`, and `--pause` are never observed at runtime even though they are still parsed.
+Because of this chain, in short-circuit modes (help, print-config, print-log, signal, autostart, init) the flags `--send`, `--selftest`, `--set-hotkey`, `--set-double-hotkey`, `--spy-keys`, `--consume`, `--count`, `--gap-ms`, `--hold-ms`, `--linger-ms`, `--settle-ms`, and `--pause` are never observed at runtime even though they are still parsed.
 
 **Section sources**
 - [main.rs:147-273](file://crates/app/src/main.rs#L147-L273)
@@ -406,7 +409,24 @@ Example: `switch --init`
 
 **Section sources**
 - [main.rs:119](file://crates/app/src/main.rs#L119)
-- [main.rs:202-215](file://crates/app/src/main.rs#L202-L215)
+- [main.rs:218-243](file://crates/app/src/main.rs#L218-L243)
+
+#### `--autostart on|off|status`
+
+- **Type**: string value required (`on`, `off`, `status`); case and dashes in the flag name are irrelevant, the value is lower-cased by `parse_args`.
+- **Default**: `None`.
+- **Behavior**: `autostart_cmd(mode)` asks the operating system for the path of the running executable (`std::env::current_exe()`) and works only with the single `qexSwitcher` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, through `switch_win::autostart`. `on` writes the path in double quotes as `REG_SZ` (quotes always, not only when the path has spaces, because the shell truncates an unquoted command at the first space). `off` deletes the value. `status` never writes. The sentences are fixed and say which state was found, not only that something happened: `on` answers `автозапуск включён: <значение>` for a fresh entry, `автозапуск уже включён: <значение>` when this exact copy was already recorded, `автозапуск переведён на эту копию: было <старое>, стало <новое>` when a different path was replaced; `off` answers `автозапуск выключен: снято <значение>`, `автозапуск выключен: снято устаревшее <значение>` or `автозапуск выключен: значения в реестре нет`; `status` answers `автозапуск включён: <значение>`, `автозапуск выключен · было бы: <значение>` (what `on` would record), or two lines naming the recorded path, this executable, and the command that would move the entry here.
+- **State model**: `switch_win::autostart::state()` returns `Off` (no value), `On` (value equals this exe) or `Stale(previous)` (value points elsewhere). Path comparison ignores case and treats `/` as `\`, everything else must match — a similar but different path means a different copy will start at logon.
+- **Interaction**: rejected together with `--send`, `--selftest`, `--set-hotkey`, `--set-double-hotkey`, `--spy-keys`, `--signal`, `--init`, `--consume` and `--pause`, and an unknown mode is a parse error, so a typo never looks like a completed action. `--help`, `--print-config` and `--print-log` are not rejected, because their branches return earlier in `main()`: combined with them the registry is not touched at all, and the printed path is what the caller sees.
+- **Ownership**: the program owns this one registry value — the tray checkbox and this flag are its only two writers, and neither touches `config.json`. The MSI has no autostart option yet, so installing does not add a logon entry the user did not ask for.
+
+Example: `switch --autostart on` · `switch --autostart status`
+
+**Section sources**
+- [main.rs:204-217](file://crates/app/src/main.rs#L204-L217)
+- [main.rs:569-620](file://crates/app/src/main.rs#L569-L620)
+- [autostart.rs:1-102](file://crates/win/src/autostart.rs#L1-L102)
+- [main.rs:1941-2019](file://crates/app/src/main.rs#L1941-L2019)
 
 #### `--help` / `-h`
 
@@ -417,8 +437,8 @@ Example: `switch --init`
 Example: `switch --help`
 
 **Section sources**
-- [main.rs:171-173](file://crates/app/src/main.rs#L171-L173)
-- [main.rs:1942-2055](file://crates/app/src/main.rs#L1942-L2055)
+- [main.rs:175-178](file://crates/app/src/main.rs#L175-L178)
+- [main.rs:2035-2162](file://crates/app/src/main.rs#L2035-L2162)
 
 ### Argument Parsing (`parse_args`)
 
@@ -499,13 +519,13 @@ flowchart TD
 `usage()` returns a multi-line static string containing:
 
 - Program description (`qexSwitcher — переключатель раскладки по горячим клавишам (аналог Punto Switcher)`).
-- `Использование:` section listing the canonical forms of every flag combination, including `--gap-ms 120`, `--hold-ms 40`, `--linger-ms 700`, and `--settle-ms 150` with their actual defaults from `Options::default()`, plus `--signal reload`, `--signal takeover`, `--signal pause`, and `--signal resume`.
-- Notes on flag naming insensitivity, recording workflow, tray menu, intercept-check procedure with `--spy-keys`, second-instance restriction, console gate, clipboard pipeline steps 1.1–1.5, selection restoration, `--settle-ms` rationale, config format and fields (including `log_file`, `log_max_bytes`, `caps_switches_layout`, `caps_hold_ms`, and `recode_switches_layout`), and journal/config location.
+- `Использование:` section listing the canonical forms of every flag combination, including `--gap-ms 120`, `--hold-ms 70`, `--linger-ms 700`, and `--settle-ms 150` with their actual defaults from `Options::default()`, plus `--signal reload`, `--signal takeover`, `--signal pause`, and `--signal resume`, and the three `--autostart status|on|off` lines.
+- Notes on flag naming insensitivity, recording workflow, tray menu, intercept-check procedure with `--spy-keys`, what `--autostart` writes and why the scheduler is not used, the second-instance restriction, console gate, clipboard pipeline steps 1.1–1.5, selection restoration, `--settle-ms` rationale, config format and fields (including `log_file`, `log_max_bytes`, `caps_switches_layout`, `caps_hold_ms`, and `recode_switches_layout`), and journal/config location.
 
 The help branch prints it verbatim via `print!(usage())`. The error branch embeds it under `switch: <err>\n\n`.
 
 **Section sources**
-- [main.rs:1942-2055](file://crates/app/src/main.rs#L1942-L2055)
+- [main.rs:2035-2162](file://crates/app/src/main.rs#L2035-L2162)
 
 ## Dependency Analysis
 
@@ -558,7 +578,7 @@ Coupling summary:
 
 ## Performance Considerations
 
-- **Early returns**: help, print-config, print-log, signal, and init avoid the costly `config::load()` and `Journal::open()` paths entirely. Only the full listener path pays these costs.
+- **Early returns**: help, print-config, print-log, signal, autostart, and init avoid the costly `config::load()` and `Journal::open()` paths entirely. Only the full listener path pays these costs.
 - **Injector startup**: `start_injector` always sleeps 500 ms before the first send so the target application is ready; this is fixed overhead regardless of `--count`.
 - **Hold vs gap trade-off**: increasing `--hold-ms` lengthens each synthetic press; increasing `--gap-ms` increases delay between repetitions. Tune `--hold-ms` for slow applications that miss rapid synthetic key-ups.
 - **Settle window**: `--settle-ms` prevents a race where the destination app reads the clipboard before the injected paste completes. Larger values are safer for heavy editors; smaller values make the tool feel snappier.
@@ -605,7 +625,7 @@ Coupling summary:
 
 The `switch` CLI is a small, deliberate control surface built around `Options`, `parse_args()`, and `usage()`. Its design philosophy centers on three ideas:
 
-- **Explicit short-circuits**: every single-purpose mode (help, print-config, print-log, signal, init) returns early, preventing accidental overlap with the heavy listener/injection path.
+- **Explicit short-circuits**: every single-purpose mode (help, print-config, print-log, signal, autostart, init) returns early, preventing accidental overlap with the heavy listener/injection path.
 - **Normalized flag names**: `flag_key()` makes dashes, casing, and underscores interchangeable, reducing friction for users while preserving the original token in error messages.
 - **Separation of injection and listening**: `--send` talks to an existing listener and needs no rules; `--selftest` becomes its own listener and temporarily disables `ignore_injected`; `--set-hotkey` and `--set-double-hotkey` record to disk and notify the running listener to reload; `--signal` dispatches to an external listener without owning either role.
 

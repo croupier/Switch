@@ -60,6 +60,7 @@ echo   4  самопроверка: отправить комбинацию и �
 echo   5  открыть конфиг в Notepad++
 echo   6  открыть журнал
 echo   7  слушать и прятать срабатывание от приложений (--consume)
+echo   8  автозапуск: показать, включить, выключить
 echo   0  выход (по Enter)
 echo.
 set "SEL="
@@ -82,6 +83,7 @@ if "%SEL%"=="3" (
     goto after
 )
 if "%SEL%"=="4" goto selftest
+if "%SEL%"=="8" goto autostart
 if "%SEL%"=="5" (
     start "Конфиг" "%NPP%" "%CFG%"
     goto after
@@ -115,6 +117,21 @@ set "TIMES="
 set /p "TIMES=Сколько раз (по Enter - 2): "
 if not defined TIMES set "TIMES=2"
 start "" /wait "%EXE%" --selftest "%COMBO%" --count "%TIMES%"
+goto after
+
+:autostart
+rem Значение реестра читает и пишет только switch.exe: путь к себе и смысл «устаревшей» записи знает
+rem программа, у батника своего толкования реестра не должно появиться. Пункт идёт через
+rem start "" /wait, как запись хоткея: switch.exe - GUI-процесс, и без /wait меню убежало бы вперёд
+rem строк вывода, которые ребёнок печатает в присоединённой консоли.
+echo.
+start "" /wait "%EXE%" --autostart status
+echo.
+set "AS="
+set /p "AS=1 - включить эту копию, 2 - выключить, по Enter - ничего: "
+if "%AS%"=="1" start "" /wait "%EXE%" --autostart on
+if "%AS%"=="2" start "" /wait "%EXE%" --autostart off
+if not "%AS%"=="1" if not "%AS%"=="2" echo ничего не меняем
 goto after
 
 :after

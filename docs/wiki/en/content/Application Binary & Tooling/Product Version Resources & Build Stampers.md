@@ -36,7 +36,7 @@ The resources and stampers for product binaries are split across three concerns:
 
 | Concern | Location | Responsibility |
 |---|---|---|
-| Resource template | [assets/version-info.rc.in](file://assets/version-info.rc.in) | Defines `VERSIONINFO`, string-table keys (`FileDescription`, `FileVersion`, `ProductName`, `ProductVersion`, etc.), Russian-language locale block `041904B0`, translation record, icon ID 101, and an `RT_MANIFEST` block (`1 24`) carrying the PerMonitorV2 DPI manifest. |
+| Resource template | [assets/version-info.rc.in](file://assets/version-info.rc.in) | Defines `VERSIONINFO`, string-table keys (`FileDescription`, `FileVersion`, `ProductName`, `ProductVersion`, etc.), Russian-language locale block `041904B0`, translation record, icon ID 101, and an `RT_MANIFEST` block (`1 24`) carrying the manifest with `asInvoker`, PerMonitorV2 DPI awareness and the Windows 10/11 `supportedOS` declaration. |
 | Resource generator | [assets/version-info-build.rs](file://assets/version-info-build.rs) | Reads `CARGO_PKG_VERSION`, converts it to `FILEVERSION` / `PRODUCTVERSION` quadruplets and dotted strings, substitutes template placeholders, writes an output `.rc`, and compiles it via `embed-resource`. |
 | Binary build scripts | [crates/app/build.rs](file://crates/app/build.rs), [crates/stub/build.rs](file://crates/stub/build.rs) | Include the shared generator under `#[cfg(windows)]` and call `embed(name, description)` during Cargo build. |
 | Dependency wiring | [crates/app/Cargo.toml](file://crates/app/Cargo.toml), [crates/stub/Cargo.toml](file://crates/stub/Cargo.toml) | Add `embed-resource` only when targeting Windows so non-Windows builds remain unaffected by missing `rc.exe`. |
@@ -130,7 +130,7 @@ The template is a Windows resource definition that replaces common-version-strin
 - `StringFileInfo` contains `CompanyName`, `FileDescription`, `FileVersion`, `InternalName`, `LegalCopyright`, `OriginalFilename`, `ProductName`, and `ProductVersion`. Both `FileVersion` and `ProductVersion` receive the same dotted representation, which is what Windows Installer surfaces as the installed version.
 - A Russian language block is keyed by `"041904B0"`, with `VarFileInfo` translating to Cyrillic locale `0x0419` and code page `1200`.
 - Icon resource ID `101` references the canonicalized absolute path to `icon.ico`. The comment notes that Explorer prefers the lowest numeric icon ID and treats it as the primary icon.
-- The template closes with an `RT_MANIFEST` block (`1 24 "@MANIFEST@"`) whose text comes from `assets/app.manifest` through the generator's `render_manifest`, which substitutes `@NAME@` and `@VERSTR@` into the `assemblyIdentity`. It supplies the PerMonitorV2 DPI awareness that keeps the tray menu crisp at high display scale; without it the process is treated as DPI-unaware and Windows bitmap-stretches its menus.
+- The template closes with an `RT_MANIFEST` block (`1 24 "@MANIFEST@"`) whose text comes from `assets/app.manifest` through the generator's `render_manifest`, which substitutes `@NAME@` and `@VERSTR@` into the `assemblyIdentity`. It supplies the PerMonitorV2 DPI awareness that keeps the tray menu crisp at high display scale; without it the process is treated as DPI-unaware and Windows bitmap-stretches its menus. The manifest also declares `<compatibility><supportedOS>` with the Windows 10/11 identifier `{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}`: without a `compatibility` element Windows treats the process as a Windows Vista-era application, and `GetVersionEx`, `VerifyVersionInfo` and the `IsWindowsVersionOrGreater` helpers report 6.2 instead of the running system. The declaration changes version reporting only — the DPI behaviour above comes from `dpiAwareness`, not from `compatibility`. Windows 8.1 is deliberately absent because the product is advertised for Windows 10-11 and that release line is not tested.
 
 ```mermaid
 flowchart TD
@@ -143,7 +143,7 @@ flowchart TD
     StringBlock --> RU["BLOCK \"041904B0\""]
     RU --> VarInfo["VarFileInfo Translation"]
     VarInfo --> IconRes["ID 101 ICON"]
-    IconRes --> Manifest["1 24 RT_MANIFEST app.manifest"]
+    IconRes --> Manifest["1 24 RT_MANIFEST app.manifest<br/>asInvoker + PerMonitorV2 + supportedOS"]
     Manifest --> TemplateEnd["Generated .rc emitted"]
 ```
 
