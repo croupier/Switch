@@ -15,12 +15,11 @@
 1. [Introduction](#introduction)
 2. [Project Structure](#project-structure)
 3. [Core Components](#core-components)
-4. [Architecture Overview](#architecture-overview)
-5. [Detailed Component Analysis](#detailed-component-analysis)
-6. [Dependency Analysis](#dependency-analysis)
-7. [Performance Considerations](#performance-considerations)
-8. [Troubleshooting Guide](#troubleshooting-guide)
-9. [Conclusion](#conclusion)
+4. [Detailed Component Analysis](#detailed-component-analysis)
+5. [Dependency Analysis](#dependency-analysis)
+6. [Performance Considerations](#performance-considerations)
+7. [Troubleshooting Guide](#troubleshooting-guide)
+8. [Conclusion](#conclusion)
 
 ## Introduction
 
@@ -61,7 +60,7 @@ graph TB
 ```
 
 **Diagram sources**
-- [product.wxs:40-166](file://installer/product.wxs#L40-L166)
+- [product.wxs:40-181](file://installer/product.wxs#L40-L181)
 - [build.ps1:55-119](file://installer/build.ps1#L55-L119)
 
 ### Relevant Package Layout
@@ -77,7 +76,7 @@ graph TB
 
 **Section sources**
 - [build.ps1:1-120](file://installer/build.ps1#L1-L120)
-- [product.wxs:1-168](file://installer/product.wxs#L1-L168)
+- [product.wxs:1-181](file://installer/product.wxs#L1-L181)
 
 ## Core Components
 
@@ -102,7 +101,7 @@ Beside these three components the manifest declares one custom action (`Autostar
 | `switch.exe` | `%LOCALAPPDATA%\qexSwitcher` | Primary listener; also creates `config.json` through `--init` |
 | `switch-ui.exe` | `%LOCALAPPDATA%\qexSwitcher` | Hotkey editing window |
 | `stub.exe` | `%LOCALAPPDATA%\qexSwitcher` | Debug program referenced by documentation |
-| `config.json` | `%LOCALAPPDATA%\qexSwitcher` | User settings; survives repair, removed by a major upgrade |
+| `config.json` | `%LOCALAPPDATA%\qexSwitcher` | User settings; survives repair and major upgrades (measured 2026-12-08) |
 
 The license RTF and the two bitmaps are not installed files. WiX moves the license into the `RichText` table (it appears in the decompile as the `Text` of the `LicenseText` control) and the artwork into the `Binary` table as `WixUI_Bmp_Banner` and `WixUI_Bmp_Dialog`, so neither reaches `%LOCALAPPDATA%\qexSwitcher`.
 
@@ -138,7 +137,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [product.wxs:70-111](file://installer/product.wxs#L70-L111)
+- [product.wxs:81-124](file://installer/product.wxs#L81-L124)
 
 #### Autostart Ownership
 
@@ -160,7 +159,7 @@ Keeping the value out of the MSI's `Registry` table is what makes repair safe. A
 
 **Section sources**
 - [product.wxs:26-38](file://installer/product.wxs#L26-L38)
-- [product.wxs:140-151](file://installer/product.wxs#L140-L151)
+- [product.wxs:144-164](file://installer/product.wxs#L144-L164)
 - [autostart.rs:1-40](file://crates/win/src/autostart.rs#L1-L40)
 
 #### Why the completion-page checkbox is not used
@@ -190,8 +189,8 @@ A real checkbox needs an interface of the project's own — a burn-based `.exe` 
 The control's `ShowCondition` contains `NOT Installed`, so the line is hidden during repair and during “Change”. The stock `OptionalCheckBox` control remains in the package but stays hidden because `WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT` is not defined.
 
 **Section sources**
-- [product.wxs:113-129](file://installer/product.wxs#L113-L129)
-- [product.wxs:140-151](file://installer/product.wxs#L140-L151)
+- [product.wxs:126-142](file://installer/product.wxs#L126-L142)
+- [product.wxs:144-164](file://installer/product.wxs#L144-L164)
 
 ### Build Script (`installer/build.ps1`)
 
@@ -303,6 +302,7 @@ The `.wxs` file follows WiX v4 conventions and enables `WixToolset.UI.wixext` fo
 | `WIXUI_EXITDIALOGOPTIONALTEXT` | Russian sentence about the tray and `--autostart on` | Informs the user instead of offering a checkbox that cannot work |
 | `WixUILicenseRtf` | `installer/license-ru.rtf` | Replaces the Lorem-ipsum placeholder that the stock library ships |
 | `WixUIBannerBmp` / `WixUIDialogBmp` | `installer/bitmap/banner.bmp`, `installer/bitmap/dialog.bmp` | Replaces the red WiX logo artwork with the product palette |
+| `MajorUpgrade/@Schedule` | `afterInstallExecute` | Moves `RemoveExistingProducts` from 1401 to 6501, which is what keeps `config.json` through an upgrade |
 
 #### ARP Integration
 
@@ -321,7 +321,7 @@ The MSI registers application metadata in the Windows Add/Remove Programs table.
 `wix msi validate` on the finished package reports no ICE08 finding for these two streams (105 270 and 156 118 bytes); the accepted findings remain ICE38 ×2 and ICE91 ×4.
 
 **Section sources**
-- [product.wxs:153-164](file://installer/product.wxs#L153-L164)
+- [product.wxs:166-177](file://installer/product.wxs#L166-L177)
 - [make-installer-art.py:1-135](file://tools/make-installer-art.py#L1-L135)
 
 #### Upgrade Code Consistency
@@ -403,7 +403,7 @@ classDiagram
 ```
 
 **Diagram sources**
-- [product.wxs:70-111](file://installer/product.wxs#L70-L111)
+- [product.wxs:81-124](file://installer/product.wxs#L81-L124)
 
 #### Upgrade and Repair Data Model
 
@@ -438,13 +438,32 @@ Measured transitions on 2026-12-08 (WiX 7.0.1, `qexSwitcher-0.3.1-win-x64.msi`, 
 | `msiexec /i "<MSI>" /qn` | four files in `%LOCALAPPDATA%\qexSwitcher`, Start Menu shortcut, ARP entry — and **no** `Run` value |
 | Full GUI walk | license page renders the Russian MIT text, wizard art is the product's, completion page shows the autostart hint line |
 | `msiexec /f "{ProductCode}" /qn REINSTALLMODE=pecms` | binaries refreshed, `Run` value untouched, `config.json` untouched |
-| Major upgrade 0.2.0 → 0.3.1 | old version removed automatically, new one registered — and `config.json` removed together with the old version — tracked as stage 2.1 of the release plan |
+| major upgrade 0.2.0 → 0.3.1 (default schedule) | old version removed, new one registered — but `config.json` gone with it: three files left in the folder |
+| major upgrade 0.2.0 → 0.3.2 (`afterInstallExecute`) | one ARP entry, `config.json` intact, the user edit and the file `mtime` unchanged |
+| `--autostart on`, then 0.3.2 → 0.3.3 | the `Run` value and `config.json` both survive the upgrade |
 | `msiexec /x "{ProductCode}" /qn` | folder, shortcut, ARP entry removed and the `Run` value cleared by `AutostartOff` |
 
 Because `ProductCode` is regenerated per build, the value used by `/x` and `/f` has to be read from the live ARP key or from the log; reusing an old code returns 1603.
 
 **Section sources**
 - [product.wxs:26-38](file://installer/product.wxs#L26-L38)
+
+#### Upgrade Scheduling and Config Survival
+
+`wix msi decompile` does not print the standard action rows, so the order has to be read from the database itself: `MsiOpenDatabaseW` → `MsiDatabaseOpenViewW` → `MsiViewExecute` → `MsiViewFetch` over `SELECT * FROM InstallExecuteSequence`. Those `msi.dll` entry points are reachable from plain Python through `ctypes`, which is the least ceremony available.
+
+| Manifest | `RemoveExistingProducts` | `InstallFinalize` | Consequence for `config.json` |
+|---|---|---|---|
+| `<MajorUpgrade>` (WiX default) | 1401 | 6600 | the old version is uninstalled before the new files are written, so `NeverOverwrite` has nothing left to protect |
+| `<MajorUpgrade Schedule="afterInstallExecute">` | 6501 | 6600 | the components — eternal GUIDs — already belong to the new installation, so the late removal leaves its files alone |
+
+Measured on 2026-12-08 against identical binaries (`-SkipCompile`): the default schedule deleted the file on 0.2.0 → 0.3.1, while `afterInstallExecute` kept both the user edit and the `mtime` on 0.2.0 → 0.3.2 and on 0.3.2 → 0.3.3, with exactly one Add/Remove Programs entry afterwards in both cases. Autostart enabled before the upgrade survived it too, because the `AutostartOff` condition excludes `UPGRADINGPRODUCTCODE`.
+
+The price of the late schedule: during the upgrade the old product is still registered, and a failed upgrade can leave two entries in Add/Remove Programs. For a program with no services and no drivers that is cheaper than losing the user's hotkeys.
+
+**Section sources**
+- [product.wxs:64-79](file://installer/product.wxs#L64-L79)
+- [product.wxs:35-38](file://installer/product.wxs#L35-L38)
 
 ### Build Pipeline Details
 
@@ -512,7 +531,7 @@ The default configuration is part of the installer promise. Tests verify that:
 These guarantees matter for the installer because packaging a different default behavior or a config writer change could alter startup UX without changing installer components.
 
 **Section sources**
-- [product.wxs:85-91](file://installer/product.wxs#L85-L91)
+- [product.wxs:96-104](file://installer/product.wxs#L96-L104)
 - [build.ps1:1-120](file://installer/build.ps1#L1-L120)
 - [Cargo.toml:6-19](file://Cargo.toml#L6-L19)
 - [config.rs:41-771](file://crates/core/src/config.rs#L41-L771)
@@ -548,7 +567,7 @@ graph LR
 
 **Diagram sources**
 - [build.ps1:48-120](file://installer/build.ps1#L48-L120)
-- [product.wxs:40-166](file://installer/product.wxs#L40-L166)
+- [product.wxs:40-181](file://installer/product.wxs#L40-L181)
 - [Cargo.toml:1-20](file://Cargo.toml#L1-L20)
 
 ### Runtime File and State Dependencies
@@ -568,7 +587,7 @@ After installation, the runtime behavior relevant to distribution is simpler tha
 There are no circular dependencies between the installer and the compiled binaries. The strongest coupling is the convention that the config initializer writes `config.json` in the process working directory, which the installer mirrors by launching `--init` from the staging folder. Any future change to that location should update both the launcher convention and the installer build step together.
 
 **Section sources**
-- [product.wxs:107-111](file://installer/product.wxs#L107-L111)
+- [product.wxs:120-124](file://installer/product.wxs#L120-L124)
 - [build.ps1:48-120](file://installer/build.ps1#L48-L120)
 - [config.rs:173-251](file://crates/core/src/config.rs#L173-L251)
 
@@ -639,6 +658,7 @@ For repeated developer iteration, `-SkipCompile` avoids rebuilding binaries alre
 | Repair without rewriting HKCU values | `msiexec /f "{ProductCode}" /qn REINSTALLMODE=pecms` |
 | Inspect the built package | `wix msi decompile "<MSI>" -o out.wxs` |
 | Run the ICE suite | `wix msi validate "<MSI>"` |
+| Read the action order | query `InstallExecuteSequence` through `msi.dll` — `wix msi decompile` omits standard actions |
 | Autostart on/off from the program | `switch.exe --autostart on`, `switch.exe --autostart off` |
 
 Replace `<MSI>` with the path produced by the script and `{ProductCode}` with the value from the installed product or log. Silent behavior is governed by standard MSI properties; the product itself declares only per-user scope and does not embed special quiet-action behavior.
@@ -647,7 +667,7 @@ Two operational notes from the 2026-12-08 runs. `/l*v` logs are Unicode — read
 
 **Section sources**
 - [build.ps1:1-120](file://installer/build.ps1#L1-L120)
-- [product.wxs:43-166](file://installer/product.wxs#L43-L166)
+- [product.wxs:43-180](file://installer/product.wxs#L43-L180)
 - [config.rs:173-251](file://crates/core/src/config.rs#L173-L251)
 - [make-installer-art.py:1-135](file://tools/make-installer-art.py#L1-L135)
 
@@ -658,7 +678,7 @@ The installer treats the MSI as an immutable delivery shell around four lightwei
 - **Per-user scope.** The product belongs in `%LOCALAPPDATA%\qexSwitcher` and does not require administrative elevation.
 - **Explicit constants.** `UpgradeCode` and component GUIDs are stable and deliberate, protecting upgrade detection and avoiding the multi-versioned-component error.
 - **Staged initialization.** `config.json` is generated in isolation by the real release binary so the packaged default cannot accidentally become a collaborator’s configuration.
-- **Protected user config.** `NeverOverwrite` ensures manual edits survive repair; a major upgrade still removes the file, which is tracked separately.
+- **Protected user config.** `NeverOverwrite` protects manual edits during repair and change, and `MajorUpgrade Schedule="afterInstallExecute"` carries them through a major upgrade; both orderings were measured against the same binaries.
 - **One owner of autostart.** The program writes and clears `HKCU\...\Run\qexSwitcher`; the installer only clears it on uninstall through `AutostartOff`, so repair cannot undo a user's decision.
 - **A completion page that tells the truth.** The stock checkbox cannot influence an action that already ran, so the page carries a hint sentence instead, and the real checkbox lives in the tray.
 - **Separate UI compilation.** The build script preserves listener stability by compiling the hotkey editor separately from the keyboard hook process.
