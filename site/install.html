@@ -56,7 +56,7 @@
         Установка: <span class="text-mint">MSI</span> или архив без установщика
       </h1>
       <p class="text-balance mt-6 text-lg leading-relaxed text-cream/80">
-        С 0.2.0 есть <span class="font-mono text-mint">qexSwitcher-…-win-x64.msi</span> (в 0.3.2 —  2 969 600 Б):
+        С 0.2.0 есть <span class="font-mono text-mint">qexSwitcher-…-win-x64.msi</span> (в 0.3.3 —  2 969 600 Б):
         per-user, без запроса прав администратора, файлы в
         <span class="font-mono text-mint">%LOCALAPPDATA%\qexSwitcher</span>, ярлык в меню «Пуск» и
         запись в «Установке и удалении программ». Обновление поверх и полное снятие оставляют <span class="font-mono">config.json</span> в покое: ваши хоткеи переживают переустановку. Тот же комплект лежит вторым файлом релиза —
@@ -111,7 +111,7 @@
           <div>
             <h3 class="font-display text-lg font-bold">Запустить двойным кликом</h3>
             <p class="mt-2.5 leading-relaxed text-muted">Окна не появится — это намеренно: сборка сделана GUI-подсистемой, консольное окно только мешало бы. Программа отзывается значком в области уведомлений. В Windows 11 новые иконки прячутся в «переполнение»: откройте его кнопкой со стрелкой и вытащите значок на панель, иначе дальше будет неудобно.</p>
-            <p class="mt-2.5 text-sm leading-relaxed text-muted/85">Наведение на значок показывает версию и состояние: <span class="font-mono">qexSwitcher 0.3.2 — перекодировка включена · левый клик — пауза · правый — меню</span>.</p>
+            <p class="mt-2.5 text-sm leading-relaxed text-muted/85">Наведение на значок показывает версию и состояние: <span class="font-mono">qexSwitcher 0.3.3 — перекодировка включена · левый клик — пауза · правый — меню</span>.</p>
           </div>
         </li>
 
@@ -176,7 +176,7 @@
     <div class="site-container max-w-[56rem]">
       <p class="font-display text-xs tracking-[0.2em] uppercase text-mint-deep">Автозапуск</p>
       <h2 class="text-balance mt-3 font-display text-3xl leading-tight font-bold md:text-[2.1rem]">Автозапуск включается галкой в трее — и командой</h2>
-      <p class="mt-5 leading-relaxed text-muted">Честная граница версии 0.3.2: установщик запись в автозагрузку не создаёт — это делает сама программа. Правый клик по значку трея → «Запускать при входе в систему», или из командной строки <span class="font-mono">switch.exe --autostart on</span>. Значение живёт в <span class="font-mono">HKCU\...\Run</span> вашего пользователя: хук клавиатуры ставится на ваш же сеанс, поэтому служб не нужно.</p>
+      <p class="mt-5 leading-relaxed text-muted">Честная граница версии 0.3.3: установщик запись в автозагрузку не создаёт — это делает сама программа. Правый клик по значку трея → «Запускать при входе в систему», или из командной строки <span class="font-mono">switch.exe --autostart on</span>. Значение живёт в <span class="font-mono">HKCU\...\Run</span> вашего пользователя: хук клавиатуры ставится на ваш же сеанс, поэтому служб не нужно.</p>
 
       <ol class="mt-9 space-y-4 text-muted">
         <li class="card p-6"><span class="font-display text-sm text-mint-deep">1.</span> Включите автозапуск один раз: галка «Запускать при входе в систему» в меню трея или <span class="font-mono">switch.exe --autostart on</span> — программа пишет единственную запись в <span class="font-mono">HKCU\...\Run</span>.</li>
@@ -309,7 +309,7 @@ switch --send "ctrl+shift" [--count 2]   отправить комбинацию
     </nav>
   </div>
   <div class="site-container mt-10 flex flex-wrap items-center gap-4 border-t border-graphite-line pt-6 text-xs text-cream/45">
-    <span>© 2026 QEX · qexSwitcher 0.3.2 для Windows 10–11 · <a class="hover:text-mint" href="https://github.com/croupier/Switch/blob/master/LICENSE">MIT</a></span>
+    <span>© 2026 QEX · qexSwitcher 0.3.3 для Windows 10–11 · <a class="hover:text-mint" href="https://github.com/croupier/Switch/blob/master/LICENSE">MIT</a></span>
     <a class="ml-auto hover:text-mint" href="https://qex.su/">qex.su</a>
   </div>
 </footer>
