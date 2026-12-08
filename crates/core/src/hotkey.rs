@@ -402,21 +402,22 @@ impl Spec {
 
     /// Срабатывание: `completing` замкнула комбинацию (остальные клавиши уже удержаны),
     /// и ни один лишний модификатор не прижат. Порядок нажатий не важен.
+    ///
+    /// `held` — набор клавиш, а не список нажатий: одна клавиша дважды не удерживается (движок
+    /// обрабатывает автоповтор до добавления в «руки»), поэтому «список без замыкающей» — это
+    /// фильтр по срезу, а не копия с `remove` (пункт 3 аудита 2026-12-06: функция стоит в
+    /// процедуре хука и аллокация на каждое нажатие в ней лишняя).
     pub fn completes(&self, held: &[PhysicalKey], completing: PhysicalKey) -> bool {
         let Some(closing) = self.tokens.iter().position(|t| t.matches(completing)) else {
             return false;
         };
-        let mut rest = held.to_vec();
-        if let Some(pos) = rest.iter().position(|k| *k == completing) {
-            rest.remove(pos);
-        }
         if held.iter().any(|h| h.id.is_modifier() && !self.accepts(*h)) {
             return false;
         }
         self.tokens
             .iter()
             .enumerate()
-            .all(|(i, t)| i == closing || rest.iter().any(|h| t.matches(*h)))
+            .all(|(i, t)| i == closing || held.iter().any(|h| *h != completing && t.matches(*h)))
     }
 
     pub fn accepts(&self, key: PhysicalKey) -> bool {

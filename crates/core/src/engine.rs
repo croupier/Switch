@@ -187,6 +187,13 @@ pub struct Engine {
     /// Текущее открытое нажатие Caps Lock, см. [`CapsPressState`]. Отдельно от `held`, потому что
     /// короткое нажатие прячется ЗАДНИМ ЧИСЛОМ: в момент «вниз» его длительность неизвестна.
     caps_press: Option<CapsPressState>,
+    /// Есть ли хоть одно двойное правило. Движок собирается из готового конфига и правила не
+    /// меняет, поэтому признак считаем один раз: без него список «что в руках» собирался на
+    /// КАЖДОЕ нажатие даже при конфиге из одного одиночного хоткея (пункт 3 аудита 2026-12-06).
+    has_double: bool,
+    /// Он же, `held` в терминах клавиш: переиспользуемый буфер, чтобы в процедуре хука не было
+    /// аллокации на событие.
+    pressed: Vec<PhysicalKey>,
 }
 
 impl Engine {
@@ -201,11 +208,14 @@ impl Engine {
     pub fn with_caps(rules: Vec<Rule>, ignore_injected: bool, caps_hold_ms: Option<u64>) -> Self {
         let armed = vec![None; rules.len()];
         let episode = vec![Episode::default(); rules.len()];
+        let has_double = rules.iter().any(|r| r.press_count != 1);
         Self {
             rules,
             armed,
             episode,
             held: Vec::new(),
+            has_double,
+            pressed: Vec::new(),
             ignore_injected,
             last_event_ms: None,
             enabled: true,
@@ -406,7 +416,11 @@ impl Engine {
             ep.complete = gathered && !ep.foreign;
         }
 
-        let pressed = self.held.iter().map(|h| h.key).collect::<Vec<_>>();
+        // Список «что в руках» нужен только двойным правилам: одиночные решают на отпускании.
+        if self.has_double {
+            self.pressed.clear();
+            self.pressed.extend(self.held.iter().map(|h| h.key));
+        }
         let mut out = Outcome::default();
         for (i, rule) in self.rules.iter().enumerate() {
             if rule.press_count == 1 {
@@ -417,26 +431,26 @@ impl Engine {
                 self.armed[i] = None;
                 continue;
             }
-            if !rule.spec.completes(&pressed, key) {
+            if !rule.spec.completes(&self.pressed, key) {
                 continue;
             }
             let fire = match rule.press_count {
                 2 => match self.armed[i].take() {
                     Some(prev)
                         if ev.at_ms.saturating_sub(prev.at_ms) <= rule.window_ms
-                            && Spec::same_keys(&prev.keys, &pressed) =>
+                            && Spec::same_keys(&prev.keys, &self.pressed) =>
                     {
                         Some(Fire {
                             kind: rule.kind,
                             spec: rule.spec.display(),
-                            keys: pressed.clone(),
+                            keys: self.pressed.clone(),
                             at_ms: ev.at_ms,
                         })
                     }
                     _ => {
                         self.armed[i] = Some(Armed {
                             at_ms: ev.at_ms,
-                            keys: pressed.clone(),
+                            keys: self.pressed.clone(),
                         });
                         None
                     }
@@ -931,6 +945,76 @@ mod tests {
             "и автоповтор спрятанного нажатия"
         );
         assert!(e.on_key(up(LSHIFT, 110)).consume, "и спрятанное отпускание");
+    }
+
+    /// Замер горячего пути: сколько наносекунд стоит одно событие клавиатуры.
+    ///
+    /// Гонять отдельно — `cargo test -p switch-core --release -- --ignored --nocapture bench_on_key`.
+    /// Нужен затем, чтобы правки процедуры хука (пункт 3 аудита 2026-12-06) сверять числом, а не
+    /// ощущением: Windows снимает низкоуровневый хук, если процедура не вернулась за
+    /// `LowLevelHooksTimeout`, и запас по времени в ней — то, что мы бережём.
+    ///
+    /// Нагрузочный профиль = типичный почерк: два тапа левой Ctrl подряд (двойное правило
+    /// взводится и срабатывает) и замыкание `LShift+RShift` (одиночное правило на отпускании).
+    #[test]
+    #[ignore]
+    fn bench_on_key_hot_path() {
+        use std::time::Instant;
+
+        const N: u64 = 400_000;
+        /// Событий в одном прогоне цикла: 4 на тапы Ctrl и 4 на пару Shift.
+        const PER_ITER: u64 = 8;
+
+        let rules_double = vec![
+            Rule {
+                kind: RuleKind::Hotkey,
+                spec: Spec::parse("lshift+rshift").unwrap(),
+                press_count: 1,
+                window_ms: 0,
+                consume: false,
+            },
+            Rule {
+                kind: RuleKind::DoubleHotkey,
+                spec: Spec::parse("lctrl").unwrap(),
+                press_count: 2,
+                window_ms: 350,
+                consume: true,
+            },
+        ];
+
+        for (name, mut e) in [
+            ("только одиночное", single("lshift+rshift")),
+            (
+                "одиночное + двойное",
+                Engine::new(rules_double.clone(), true),
+            ),
+        ] {
+            let start = Instant::now();
+            let mut fired = 0usize;
+            for i in 0..N {
+                let at = i * 70;
+                // Одиночное правило: обе клавиши вниз, обе вверх — срабатывание на последнем
+                // отпускании. Суммируем и нажатия, и отпускания: двойное решает на нажатии.
+                for k in [LSHIFT, RSHIFT] {
+                    fired += e.on_key(down(k, at)).fires.len();
+                }
+                for k in [RSHIFT, LSHIFT] {
+                    fired += e.on_key(up(k, at + 12)).fires.len();
+                }
+                // Двойное правило: два тапа левой Ctrl подряд.
+                for tap_no in 0..2u64 {
+                    let t = at + 30 + tap_no * 20;
+                    fired += e.on_key(down(LCTRL, t)).fires.len();
+                    fired += e.on_key(up(LCTRL, t + 8)).fires.len();
+                }
+            }
+            let per_event = start.elapsed().as_nanos() as f64 / (N * PER_ITER) as f64;
+            println!(
+                "{name}: {:.1} нс на событие ({} событий, срабатываний {fired})",
+                per_event,
+                N * PER_ITER
+            );
+        }
     }
 
     #[test]
