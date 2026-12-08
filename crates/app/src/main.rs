@@ -2755,7 +2755,10 @@ mod tests {
             let err = parse_args(args.iter().map(|s| s.to_string()))
                 .err()
                 .unwrap_or_else(|| panic!("{args:?} должны отклоняться"));
-            assert!(err.contains("--start-listener"), "сообщение про {args:?}: {err}");
+            assert!(
+                err.contains("--start-listener"),
+                "сообщение про {args:?}: {err}"
+            );
         }
     }
 
@@ -2778,7 +2781,10 @@ mod tests {
             let err = parse_args(args.iter().map(|s| s.to_string()))
                 .err()
                 .unwrap_or_else(|| panic!("{args:?} должны отклоняться"));
-            assert!(err.contains("--stop-listener"), "сообщение про {args:?}: {err}");
+            assert!(
+                err.contains("--stop-listener"),
+                "сообщение про {args:?}: {err}"
+            );
         }
     }
 
