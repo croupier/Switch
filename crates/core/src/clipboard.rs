@@ -83,11 +83,6 @@ pub struct Backup {
 }
 
 impl Backup {
-    /// Можно ли вернуть буфер ровно таким, каким он был.
-    pub fn is_complete(&self) -> bool {
-        self.lost.is_empty()
-    }
-
     /// Можно ли вообще трогать буфер: да, если потеряно только служебное.
     pub fn is_safe_to_replace(&self) -> bool {
         self.lost_content.is_empty()

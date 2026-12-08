@@ -28,11 +28,6 @@ static HANDLER: Mutex<Option<EventHandler>> = Mutex::new(None);
 // из другого потока нужен идентификатор этого потока.
 static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
 
-// Счётчик вызовов процедуры хука: по нему видно, стоит ли хук в цепочке. Нужен, потому что
-// «запись не работает» выглядит одинаково и когда хук не вызывают, и когда его вызывают, но
-// события теряются дальше.
-static CALLS: AtomicU64 = AtomicU64::new(0);
-
 // Диагностика одной записи: цикл может отработать все две минуты молча, а может выйти в первую
 // миллисекунду. По журналу эти два случая неотличимы — оба дают «событий не было», — поэтому
 // держим причину выхода и границы жизни цикла.
@@ -73,44 +68,6 @@ pub fn quit() {
             let _ = PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0));
         }
     }
-}
-
-/// Жив ли ещё цикл сообщений с хуком.
-///
-/// Нужно тому, кто просит остановку из другого потока: между `SetWindowsHookExW` и первым
-/// `GetMessageW` очередь сообщений потока ещё не создана, и единственный `PostThreadMessageW`
-/// уходит в пустоту — тогда запись не закончится никогда. Проверив флаг, зовущий может повторить
-/// остановку.
-pub fn is_listening() -> bool {
-    HOOK_THREAD.load(Ordering::SeqCst) != 0
-}
-
-/// Сколько раз Windows вызвала процедуру хука с запуска процесса.
-///
-/// Диагноз по дельте вокруг одной записи: ноль — хук в цепочке не вызывают (значит, либо он не
-/// встал по-настоящему, либо события до него не доходят), больше нуля — хук жив, и искать надо
-/// дальше по журналу обработчика.
-pub fn call_count() -> u64 {
-    CALLS.load(Ordering::Relaxed)
-}
-
-/// Идентификатор потока, который зовёт функцию.
-///
-/// Нужен журналу записи: по нему видно, что хук ставит именно тот поток, который крутит цикл
-/// сообщений, а не соседний.
-pub fn current_thread_id() -> u32 {
-    // SAFETY: вызов не читает и не пишет общую память.
-    unsafe { GetCurrentThreadId() }
-}
-
-/// (причина выхода, код Windows, мгновение установки хука, мгновение выхода) — см. `PUMP_EXIT`.
-pub fn pump_state() -> (u32, u32, u64, u64) {
-    (
-        PUMP_EXIT.load(Ordering::Relaxed),
-        PUMP_ERR.load(Ordering::Relaxed),
-        PUMP_FROM.load(Ordering::Relaxed),
-        PUMP_TO.load(Ordering::Relaxed),
-    )
 }
 
 unsafe fn pump_messages() -> Result<(), BackendError> {
@@ -183,7 +140,6 @@ fn dispatch(event: KeyEvent) -> Control {
 /// цикл сообщений этого потока, и хук снимается.
 unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION {
-        CALLS.fetch_add(1, Ordering::Relaxed);
         let kb = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
         if let Some(key) = vk::decode(kb.vkCode, kb.flags.contains(LLKHF_EXTENDED)) {
             let event = KeyEvent {

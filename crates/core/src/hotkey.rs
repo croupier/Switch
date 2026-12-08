@@ -9,12 +9,6 @@ pub enum Side {
     Any,
 }
 
-impl Side {
-    pub fn is_exact(self) -> bool {
-        matches!(self, Side::Left | Side::Right)
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum NamedKey {
     Space,
@@ -151,49 +145,6 @@ impl KeyId {
             "numenter" | "kpenter" => NamedKey::NumpadEnter,
             _ => return None,
         })
-    }
-
-    pub fn known_names() -> &'static [&'static str] {
-        &[
-            "a-z",
-            "0-9",
-            "f1-f24",
-            "num0-num9",
-            "ctrl",
-            "shift",
-            "alt",
-            "win",
-            "space",
-            "enter",
-            "numenter",
-            "tab",
-            "esc",
-            "backspace",
-            "delete",
-            "insert",
-            "home",
-            "end",
-            "pgup",
-            "pgdn",
-            "up",
-            "down",
-            "left",
-            "right",
-            "minus",
-            "equals",
-            "[",
-            "]",
-            "\\",
-            ";",
-            "'",
-            ",",
-            ".",
-            "/",
-            "`",
-            "capslock",
-            "printscreen",
-            "apps",
-        ]
     }
 }
 
