@@ -71,6 +71,21 @@ static WATCHDOG: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> =
 /// того, как набрал следующий текст.
 static DELIVERING: AtomicBool = AtomicBool::new(false);
 
+/// Рабочий поток перекодировки умер: канал закрыт, то есть `send` больше не принимает задачи.
+/// Поднимает его поток хука, снимает — нет: по этому флагу `run()` объясняет отказ в журнале и
+/// выходит (пункт 2.5 аудита 2026-12-06).
+static WORKER_DEAD: AtomicBool = AtomicBool::new(false);
+
+/// Журнал текущего запуска для хука паники: `std::panic::set_hook` ставится один раз на процесс и
+/// никакого контекста не получает (см. [`set_journal`], [`install_panic_hook`]).
+static JOURNAL: std::sync::Mutex<Option<Arc<Journal>>> = std::sync::Mutex::new(None);
+
+// Счётчик вложенности [`guarded`] на этом потоке. Нужен хук паники: перехваченная паника тоже в
+// него приходит, а поток после неё жив — флаг [`WORKER_DEAD`] поднимать нельзя.
+thread_local! {
+    static GUARD_DEPTH: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
 struct Options {
     config: Option<PathBuf>,
     send: Option<String>,
@@ -233,6 +248,9 @@ pub fn main() -> ExitCode {
             }
         }
     };
+    // Пункт 2.5 аудита 2026-12-06: слушатель работает без окна, поэтому паника обязана попасть в
+    // журнал, а не только в stderr, который при запуске из трея не читает никто.
+    install_panic_hook(&journal);
     let result = run(&loaded, &journal, &opts);
     // Сигнал Reload: конфиг на диске уже перезаписан нашей же утилитой, а текущий процесс держит
     // старые правила. Применяем его новым экземпляром: этот выходит, освобождая мьютекс
@@ -809,15 +827,23 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         // его должен рабочий поток. Отдельно от `fires`, потому что ниже есть досрочный `return`
         // (гейт консоли), а у этого хода с гейтом ничего не связано: Caps в консоли не убивает
         // процесс, в отличие от нашего синтетического Ctrl+C.
-        if out.caps == Some(switch_core::engine::CapsPress::Hold) {
-            let _ = tx.send(Task::LatchCaps);
+        // Мёртвый рабочий поток останавливает весь проход: дальше ставить задачи некому, а прятать
+        // клавиши (см. `out.consume` ниже) было бы обманом — их всё равно никто не перекодирует.
+        if out.caps == Some(switch_core::engine::CapsPress::Hold)
+            && tx.send(Task::LatchCaps).is_err()
+        {
+            worker_gone();
+            return Control::Pass;
         }
         for fire in out.fires {
             if fire.kind == RuleKind::CapsLayout {
                 // Переключение по Caps идёт мимо гейта консоли: гейт поставлен из-за нашего
                 // синтетического Ctrl+C, который в консоли убивает процесс, а раскладку менять
                 // нечем — клавиши в окно мы при этом не несём.
-                let _ = tx.send(Task::Caps(fire));
+                if tx.send(Task::Caps(fire)).is_err() {
+                    worker_gone();
+                    return Control::Pass;
+                }
                 continue;
             }
             // Гейт шага 0. Срабатывание случилось, но фокус может быть у консоли, где Ctrl+C
@@ -832,7 +858,10 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
             });
             match reason {
                 Some(reason) => {
-                    let _ = tx.send(Task::Skipped(reason));
+                    if tx.send(Task::Skipped(reason)).is_err() {
+                        worker_gone();
+                        return Control::Pass;
+                    }
                     // Прятать клавиши спрятанного срабатывания нельзя: приложения обязаны увидеть
                     // комбинацию целиком, иначе останутся с незакрытым модификатором.
                     return Control::Pass;
@@ -844,10 +873,14 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
                     // оба правила сразу: кто выиграл swap — тот и отправляет задачу, проигравший
                     // передаёт в рабочий поток причину, чтобы в журнале была строка, а не молчание.
                     if DELIVERING.swap(true, Ordering::SeqCst) {
-                        let _ = tx.send(Task::Busy);
+                        if tx.send(Task::Busy).is_err() {
+                            DELIVERING.store(false, Ordering::SeqCst);
+                            worker_gone();
+                        }
                     } else if tx.send(Task::Deliver(fire)).is_err() {
                         // Рабочего потока больше нет — флаг держать не за кому.
                         DELIVERING.store(false, Ordering::SeqCst);
+                        worker_gone();
                     }
                 }
             }
@@ -876,40 +909,58 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     let worker_switch_layout = loaded.config.recode_switches_layout;
     // Галочка трея «Умная замена» — по той же причине читается один раз при старте.
     let worker_smart = loaded.config.smart_replace;
-    let worker = thread::spawn(move || {
-        while let Ok(task) = rx.recv() {
-            match task {
-                Task::Deliver(fire) => {
-                    // Страховка снимает флаг даже если `deliver` panicked: без неё одна паника
-                    // оставила бы программу глухой к хоткеям до перезапуска — флаг уже никогда не
-                    // сбросился бы.
-                    let _guard = DeliverGuard;
-                    deliver(
-                        &worker_journal,
-                        &worker_actions,
-                        fire,
-                        worker_hold,
-                        worker_settle,
-                        worker_switch_layout,
-                        worker_smart,
-                    );
-                    // Сбрасываем ДО выхода из блока страховки: иначе между «флаг снят» и «состояние
-                    // забыто» новое нажатие успело бы вооружиться на половинке старой комбинации.
-                    if let Ok(mut e) = engine_worker.lock() {
-                        e.reset();
+    // Поток именованный: по имени паника опознаёт рабочего (см. `install_panic_hook`), и тред-дамп
+    // отличает перекодировку от слушателя.
+    let worker = thread::Builder::new()
+        .name("worker".to_string())
+        .spawn(move || {
+            while let Ok(task) = rx.recv() {
+                // Каждое действие — через `guarded`: паника одной задачи не имеет права уносить
+                // поток, который держит всю перекодировку (пункт 2.5 аудита 2026-12-06).
+                match task {
+                    Task::Deliver(fire) => {
+                        // Страховка снимает флаг даже если `deliver` panicked: без неё одна паника
+                        // оставила бы программу глухой к хоткеям до перезапуска — флаг уже никогда не
+                        // сбросился бы.
+                        let _guard = DeliverGuard;
+                        guarded(&worker_journal, "перекодировка", || {
+                            deliver(
+                                &worker_journal,
+                                &worker_actions,
+                                fire,
+                                worker_hold,
+                                worker_settle,
+                                worker_switch_layout,
+                                worker_smart,
+                            );
+                        });
+                        // Сбрасываем ДО выхода из блока страховки: иначе между «флаг снят» и «состояние
+                        // забыто» новое нажатие успело бы вооружиться на половинке старой комбинации.
+                        // Сбрасываем и после паники: движок мог остаться с незакрытым нажатием, и
+                        // следующее срабатывание стартовало бы с грязного состояния.
+                        if let Ok(mut e) = engine_worker.lock() {
+                            e.reset();
+                        }
+                    }
+                    Task::Busy => worker_journal
+                        .line("пропуск: предыдущее срабатывание ещё выполняется — новое не ждём"),
+                    Task::Caps(fire) => {
+                        guarded(&worker_journal, "раскладка по Caps", || {
+                            deliver_caps(&worker_journal, fire)
+                        });
+                    }
+                    Task::LatchCaps => {
+                        guarded(&worker_journal, "включение Caps Lock", || {
+                            deliver_latch(&worker_journal)
+                        });
+                    }
+                    Task::Skipped(reason) => {
+                        worker_journal.line(&format!("gate: пропуск срабатывания — {reason}"));
                     }
                 }
-                Task::Busy => worker_journal
-                    .line("пропуск: предыдущее срабатывание ещё выполняется — новое не ждём"),
-                Task::Caps(fire) => deliver_caps(&worker_journal, fire),
-                Task::LatchCaps => deliver_latch(&worker_journal),
-                Task::Skipped(reason) => {
-                    worker_journal.line(&format!("gate: пропуск срабатывания — {reason}"));
-                    println!("пропуск: {reason} — действие не запускаем, клавиши ушли в окно");
-                }
             }
-        }
-    });
+        })
+        .map_err(|e| format!("не поднял рабочий поток: {e}"))?;
     // Слушатель уходит на именованную нить: на macOS главная нужна трею — AppKit принимает события
     // строки состояния только на главной (`NSApp.run()`, шаг 6.2), и отдать ей блокирующий `listen`
     // нельзя. На Windows состав нитей этим не меняется: цикл сообщений хука просто перестаёт быть
@@ -930,6 +981,13 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         )),
     };
     let _ = worker.join();
+    // Пункт 2.5 аудита 2026-12-06: рабочий поток мёртв — слушать клавиши бессмысленно. Выход с
+    // ошибкой гасит и иконку в трее (она принадлежит процессу), поэтому «программа работает, но
+    // ничего не делает» остаётся в прошлом: человек видит пропавший значок, а в журнале — строку
+    // о панике с файлом и строкой.
+    if WORKER_DEAD.load(Ordering::SeqCst) {
+        return Err("рабочий поток умер: перекодировка больше невозможна".to_string());
+    }
     result.map_err(|e| e.to_string())
 }
 
@@ -958,6 +1016,105 @@ struct DeliverGuard;
 impl Drop for DeliverGuard {
     fn drop(&mut self) {
         DELIVERING.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Выполнить действие рабочего потока так, чтобы его паника не унесла сам поток (пункт 2.5 аудита
+/// 2026-12-06).
+///
+/// Без перехвата одна неудачная перекодировка закрывала канал: движок продолжал распознавать
+/// комбинацию, в журнале честно появлялось `fired:`, а задач принимать было некому — молчание,
+/// которое со стороны выглядит как сломанный хоткей. Теперь в журнале остаётся текст паники с
+/// файлом и строкой, флаг [`DELIVERING`] снимает [`DeliverGuard`], и следующее нажатие работает.
+///
+/// `false` означает «задача запаниковала» — вызывающему это сигнал не показывать результат, но
+/// поток жив, и цикл читает следующую задачу.
+fn guarded(journal: &Journal, what: &'static str, body: impl FnOnce()) -> bool {
+    GUARD_DEPTH.with(|depth| depth.set(depth.get() + 1));
+    // `AssertUnwindSafe` нужен, потому что задачи пишут в общие `Arc<Mutex<..>>` (движок, журнал),
+    // а компилятор не может доказать их согласованность после раскрытия. Мы её и не обещаем: после
+    // паники движок всё равно сбрасывается через `Engine::reset`.
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).is_ok();
+    GUARD_DEPTH.with(|depth| depth.set(depth.get() - 1));
+    if !done {
+        journal.line(&format!("worker: паника в задаче «{what}» — поток жив"));
+    }
+    done
+}
+
+/// Поток хука обнаружил, что рабочий поток не принимает задачи: канал закрыт, значит поток умер
+/// (пункт 2.5 аудита 2026-12-06).
+///
+/// Здесь только флаг и остановка цикла: процедуру низкоуровневого хука Windows снимает по таймауту,
+/// если она не вернулась вовремя, поэтому файл писать нельзя. Строку в журнал кладёт либо хук
+/// паники (см. [`install_panic_hook`]), либо `run()` после `join`.
+fn worker_gone() {
+    WORKER_DEAD.store(true, Ordering::SeqCst);
+    #[cfg(windows)]
+    switch_win::stop_listen();
+}
+
+/// Запомнить журнал для паник: хук ставится один раз на процесс и контекста не получает, а
+/// молчать при смерти рабочего потока — ровно тот дефект, который правим.
+fn set_journal(journal: Arc<Journal>) {
+    if let Ok(mut slot) = JOURNAL.lock() {
+        *slot = Some(journal);
+    }
+}
+
+/// Печатать панику в журнал, а не только в stderr, и поднимать [`WORKER_DEAD`], если умер рабочий
+/// поток (пункт 2.5 аудита 2026-12-06).
+///
+/// Слушатель живёт без окна: stderr уходит в никуда, и без этой строки смерть потока, которую
+/// `guarded` не перехватил, осталась бы необъяснённой. Место паники (файл и строка) приходит из
+/// самого `PanicHookInfo` — воспроизводить вслепую не приходится.
+fn install_panic_hook(journal: &Arc<Journal>) {
+    set_journal(Arc::clone(journal));
+    std::panic::set_hook(Box::new(|info| {
+        let note = panic_note(info);
+        let journal = JOURNAL.lock().ok().and_then(|slot| slot.clone());
+        // Паника внутри `guarded` уже перехвачена, и поток её пережил: флаг поднимать нельзя, иначе
+        // живая программа объявит себя мёртвой. Строку в журнал всё равно кладём — только она и
+        // остаётся следом паники у процесса без окна, где stderr не читает никто.
+        if GUARD_DEPTH.with(|depth| depth.get()) > 0 {
+            match &journal {
+                Some(journal) => journal.line(&format!("panic: {note}")),
+                None => eprintln!("panic: {note}"),
+            }
+            return;
+        }
+        let dead = std::thread::current().name() == Some("worker");
+        match &journal {
+            Some(journal) => {
+                journal.line(&format!("panic: {note}"));
+                if dead {
+                    // Отдельная строка, а не текст в первой: первая — механизм (что сказано в
+                    // `Location`), эта — следствие для человека, читающего журнал.
+                    journal.line("worker: рабочий поток умер — перекодировка больше невозможна");
+                }
+            }
+            None => eprintln!("panic: {note}"),
+        }
+        if dead {
+            WORKER_DEAD.store(true, Ordering::SeqCst);
+        }
+    }));
+}
+
+/// Текст паники вместе с местом, где она случилась: `panic!("…")` несёт `&str`, `panic!("{x}")` —
+/// `String`, а голое `unreachable!()` не даёт ни того, ни другого в удобном виде.
+fn panic_note(info: &std::panic::PanicHookInfo<'_>) -> String {
+    let payload = info.payload();
+    let text = match payload.downcast_ref::<&str>() {
+        Some(msg) => (*msg).to_string(),
+        None => payload
+            .downcast_ref::<String>()
+            .cloned()
+            .unwrap_or_else(|| "паника без сообщения".to_string()),
+    };
+    match info.location() {
+        Some(loc) => format!("{text} ({}:{})", loc.file(), loc.line()),
+        None => text,
     }
 }
 
@@ -1006,14 +1163,6 @@ fn deliver(
         fire.spec,
         keys
     ));
-    // Отдельная строка в консоль — ответ на вопрос «это наши руки или Punto?». Её видно в окне
-    // слушателя в момент нажатия, и она не тонет в служебных строках журнала.
-    println!(
-        "это мы, сработали штатно: правило {}, клавиши {}",
-        fire.kind.as_str(),
-        keys
-    );
-
     // Шаг 1.1–1.5 утверждённой схемы: снимок буфера → Ctrl+C → сравнение → перекодировка →
     // Ctrl+V → возврат снимка. Гейт консоли отработал раньше, в потоке хука, поэтому сюда доходит
     // только фокус у обычного приложения. Действие по срабатыванию (пока это stub.exe) запускаем
@@ -1028,7 +1177,6 @@ fn deliver(
     match run_recode(journal, hold_ms, settle_ms, true, smart) {
         Ok(outcome) => {
             journal.line(&format!("recode: {outcome}"));
-            println!("перекодировка: {outcome}");
             // Галочка трея «Менять раскладку при перекодировке». Текст мы поменяли, а состояние
             // клавиатуры — нет: следующее слово человек набрал бы в прежнем языке, и Punto-подобное
             // поведение без этой строки выглядело бы половиной работы. Меняем ровно после успеха:
@@ -1039,7 +1187,6 @@ fn deliver(
         }
         Err(err) => {
             journal.line(&format!("recode error: {err}"));
-            println!("перекодировка не удалась: {err}");
         }
     }
 
@@ -1069,7 +1216,6 @@ fn deliver_caps(journal: &Journal, fire: Fire) {
     #[cfg(not(windows))]
     let note = String::from("на этой платформе переключение по Caps ещё не подключено");
     journal.line(&format!("caps: {note}"));
-    println!("раскладка по Caps: {note}");
 }
 
 /// Долгое нажатие Caps: включить Caps Lock синтетическим тапом.
@@ -1083,7 +1229,6 @@ fn deliver_latch(journal: &Journal) {
     #[cfg(not(windows))]
     let note = String::from("на этой платформе включение Caps Lock ещё не подключено");
     journal.line(&format!("caps: {note}"));
-    println!("Caps Lock: {note}");
 }
 
 /// Сменить раскладку после удачной перекодировки — тем же переключателем, который настроен в
@@ -1906,7 +2051,13 @@ f1-f24, num0-num9, space, enter, numenter, tab, esc, стрелки и проч�
 
 #[cfg(test)]
 mod tests {
-    use super::{Options, RuleKind, parse_args};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
+    use std::thread;
+
+    use switch_core::journal::Journal;
+
+    use super::{Arc, Options, RuleKind, guarded, parse_args};
 
     fn flags(args: &[&str]) -> Options {
         // разобрать аргументы, упасть с объяснением при ошибке
@@ -1984,5 +2135,67 @@ mod tests {
                 .unwrap_or_else(|| panic!("{args:?} должны отклоняться"));
             assert!(err.contains("--init"), "сообщение про {args:?}: {err}");
         }
+    }
+
+    #[test]
+    fn a_panicking_task_does_not_take_the_worker_down() {
+        // Пункт 2.5 аудита 2026-12-06: без перехвата первая же паника закрывала канал, и хук
+        // ставил задачи в пустоту — «программа не работает» при живом слушателе. Здесь ровно та
+        // форма, которой пользуется рабочий цикл: задача паникует, цикл должен прочитать следующую.
+        let journal = Journal::console_only(false);
+        let done = Arc::new(AtomicUsize::new(0));
+        let worker_done = Arc::clone(&done);
+        // Имя «worker» — не косметика: по нему хук паники опознаёт рабочий поток.
+        let handle = thread::Builder::new()
+            .name("worker".to_string())
+            .spawn(move || {
+                let (tx, rx) = mpsc::channel::<u8>();
+                tx.send(1).unwrap();
+                tx.send(2).unwrap();
+                drop(tx);
+                while let Ok(n) = rx.recv() {
+                    if n == 1 {
+                        assert!(
+                            !guarded(&journal, "первая задача", || panic!("вот так")),
+                            "паникнувшая задача обязана вернуть false"
+                        );
+                    } else {
+                        guarded(&journal, "вторая задача", || {
+                            worker_done.fetch_add(1, Ordering::SeqCst);
+                        });
+                    }
+                }
+            })
+            .unwrap();
+        // `join` с Err — это унесённая паникой нить: значит `guarded` не перехватил задачу.
+        assert!(
+            handle.join().is_ok(),
+            "рабочий поток обязан пережить панику задачи"
+        );
+        assert_eq!(
+            done.load(Ordering::SeqCst),
+            1,
+            "следующая задача обязана исполниться"
+        );
+    }
+
+    #[test]
+    fn a_healthy_task_reports_no_panic() {
+        // Обратная сторона: `guarded` не должен придумывать панику там, где её нет, — иначе
+        // «поток жив, продолжаем» заполонило бы журнал.
+        let journal = Journal::console_only(false);
+        let hits = Arc::new(AtomicUsize::new(0));
+        let body_hits = Arc::clone(&hits);
+        assert!(
+            guarded(&journal, "штатная задача", move || {
+                body_hits.fetch_add(1, Ordering::SeqCst);
+            }),
+            "штатная задача обязана вернуться true"
+        );
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            1,
+            "тело вызывается ровно один раз"
+        );
     }
 }
