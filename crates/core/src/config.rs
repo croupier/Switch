@@ -1006,4 +1006,52 @@ mod tests {
             pair.validate()
         );
     }
+
+    #[test]
+    fn load_creates_a_missing_file_and_reports_it_once() {
+        // Пункт 5 аудита 2026-12-06: `created = true` — единственная ветка, где программа пишет на
+        // диск без явной команды человека, и именно на неё опирается `--init`. Каталог в проверке
+        // заведомо несуществующий: `load` обязан создать и его, а не только файл.
+        let dir = std::env::temp_dir().join(format!(
+            "qex-switch-init-{}-{}",
+            std::process::id(),
+            uuid_like()
+        ));
+        let path = dir.join("config.json");
+        let first = load(Some(&path)).expect("создание конфига не должно падать");
+        assert!(
+            first.created,
+            "первый запуск обязан сказать, что файл создан"
+        );
+        assert_eq!(
+            first.dir, dir,
+            "относительные пути действий разрешаются от каталога конфига"
+        );
+        assert!(path.is_file(), "файл должен остаться на диске");
+        // Второй запуск читает то, что создал первый: иначе «значения по умолчанию» в памяти
+        // разошлись бы с файлом, и человек правил бы не то, что видит.
+        let second = load(Some(&path)).expect("повторный запуск читает созданный файл");
+        assert!(!second.created, "второй запуск ничего не создаёт");
+        assert_eq!(second.config, first.config, "файл = значения по умолчанию");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_directory_instead_of_a_file_is_an_error_not_a_rewrite() {
+        // `fs::read_to_string` на каталоге даёт не `NotFound`, поэтому ветка создания не
+        // срабатывает и путь остаётся объяснённым отказом. Проверка держит этот порядок: молча
+        // перезаписать каталог конфигом — худший из возможных исходов.
+        let dir = std::env::temp_dir().join(format!(
+            "qex-switch-dir-{}-{}",
+            std::process::id(),
+            uuid_like()
+        ));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let err = load(Some(&dir))
+            .err()
+            .expect("каталог вместо файла — ошибка");
+        assert!(format!("{err}").contains("qex-switch-dir"), "{err}");
+        assert!(dir.is_dir(), "каталог обязан остаться на месте");
+        fs::remove_dir_all(&dir).ok();
+    }
 }
