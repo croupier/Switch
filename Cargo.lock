@@ -2898,7 +2898,7 @@ dependencies = [
 
 [[package]]
 name = "switch-app"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "chrono",
  "embed-resource",
@@ -2912,7 +2912,7 @@ dependencies = [
 
 [[package]]
 name = "switch-core"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "chrono",
  "serde",
@@ -2922,7 +2922,7 @@ dependencies = [
 
 [[package]]
 name = "switch-stub"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "embed-resource",
  "switch-core",
@@ -2931,7 +2931,7 @@ dependencies = [
 
 [[package]]
 name = "switch-ui"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "serde",
  "switch-core",
@@ -2942,7 +2942,7 @@ dependencies = [
 
 [[package]]
 name = "switch-win"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "switch-core",
  "thiserror 2.0.21",
