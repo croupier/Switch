@@ -89,6 +89,13 @@ const MAX_WORKER_RESTARTS: u32 = 2;
 #[cfg(windows)]
 const RESTART_WINDOW: Duration = Duration::from_secs(600);
 
+/// Флаг и ожидание для нити-наблюдателя: [`worker_gone`] только поднимает флаг и будит её, а
+/// решение останавливать цикл хука принимает она сама
+#[cfg(windows)]
+static WORKER_DIED: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+#[cfg(windows)]
+static WORKER_DIED_CV: std::sync::Condvar = std::sync::Condvar::new();
+
 /// Журнал текущего запуска для хука паники: `std::panic::set_hook` ставится один раз на процесс и
 /// никакого контекста не получает (см. [`set_journal`], [`install_panic_hook`]).
 static JOURNAL: std::sync::Mutex<Option<Arc<Journal>>> = std::sync::Mutex::new(None);
@@ -326,7 +333,9 @@ pub fn main() -> ExitCode {
         // иконку и message-only окно снимаем здесь: `restart_self` делает это сам, а здесь иначе в
         // лотке повисла бы мёртвая иконка, и человек принял бы её за работающую программу.
         switch_win::ipc::shutdown();
-        tray::quit();
+        if !tray::quit() {
+            journal.line("tray: нить не вышла за ожидание — процесс уходит без неё");
+        }
     }
     if let Err(err) = result {
         journal.line(&format!("error: {err}"));
@@ -357,7 +366,12 @@ fn restart_self(journal: &Journal, restarts: u32) {
     // Нас запустили как слушателя, поэтому окон и иконки может и не быть (например, в --selftest
     // их не ставят). Обе функции молча проходят по пустому слоту.
     switch_win::ipc::shutdown();
-    tray::quit();
+    if !tray::quit() {
+        // Ребёнок поднимется всё равно: мёртвая иконка в лотке — меньшее зло, чем слушатель,
+        // оставшийся без перекодировки. Строка нужна, чтобы «две иконки» читались как следствие
+        // таймаута, а не как новая коварная поломка.
+        journal.line("restart: нить трея не вышла за ожидание — иконка может пережить перезапуск");
+    }
     // Мьютекс экземпляра освобождается вместе с возвратом из run(), то есть до этого места.
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
@@ -1101,6 +1115,11 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         .name("tap".to_string())
         .spawn(move || backend.listen(handler))
         .map_err(|e| format!("не поднял нить слушателя: {e}"))?;
+    // Наблюдатель поднимаем после тапа: до этого момента нити слушателя нет, и будить её нечего.
+    // Смысл один — смерть рабочего потока должна гасить хук сразу, а не на следующем нажатии
+    // (Этап 3.4 плана релиза).
+    #[cfg(windows)]
+    spawn_worker_watch(journal);
     // Пока macOS-трея нет, главной нити ждать больше нечего, поэтому здесь просто `join`. С шагом
     // 6.2 на macOS этот `join` уедет за ранлуп: сначала `NSApp.run()` вернёт управление по «Выходу»,
     // потом будет остановлен тап.
@@ -1183,7 +1202,51 @@ fn guarded(journal: &Journal, what: &'static str, body: impl FnOnce()) -> bool {
 fn worker_gone() {
     WORKER_DEAD.store(true, Ordering::SeqCst);
     #[cfg(windows)]
-    switch_win::stop_listen();
+    {
+        // Будим наблюдателя до своего stop_listen: если хук клавиатуры ещё не зарегистрирован
+        // (поток умер на старте), одиночный сигнал никуда не уходит, и только он повторит.
+        *WORKER_DIED.lock().unwrap_or_else(|p| p.into_inner()) = true;
+        WORKER_DIED_CV.notify_all();
+        switch_win::stop_listen();
+    }
+}
+
+/// Поднять нить, которая гасит слушателя сразу, как рабочий поток умер (Этап 3.4 плана релиза).
+///
+/// Без неё отказ виден только на следующем нажатии хоткея: поток хука замечает закрытый канал,
+/// когда пытается отправить задачу, а если перекодировка умерла до регистрации хука, нажатий
+/// можно ждать сколько угодно. Ожидание на condvar дешевле опроса по таймеру: нить просыпается
+/// ровно один раз и только по делу.
+#[cfg(windows)]
+fn spawn_worker_watch(journal: &Arc<Journal>) {
+    let journal = Arc::clone(journal);
+    let raised = thread::Builder::new()
+        .name("worker-watch".to_string())
+        .spawn(move || {
+            // Отравленный мьютекс — это паника внутри такой же паники: решение не меняется,
+            // наблюдатель всё равно должен попробовать остановить хук.
+            let mut guard = WORKER_DIED.lock().unwrap_or_else(|p| p.into_inner());
+            while !*guard {
+                guard = WORKER_DIED_CV
+                    .wait(guard)
+                    .unwrap_or_else(|p| p.into_inner());
+            }
+            drop(guard);
+            // Повторяем секунду: нить слушателя регистрирует хук асинхронно, и первый
+            // PostThreadMessage мог уйти в ещё пустой id. Дальше процесс всё равно умирает.
+            for _ in 0..10 {
+                switch_win::stop_listen();
+                thread::sleep(Duration::from_millis(100));
+            }
+        });
+    if let Err(err) = raised {
+        // Наблюдатель — подстраховка, а не условие работы: без него отказ обнаружится на первом
+        // нажатии, как и раньше. Молча терять его нельзя, иначе «почему не перезапустилось»
+        // читается как «хоткей сломался».
+        journal.line(&format!(
+            "worker: наблюдатель не поднялся ({err}) — отказ виден только по нажатию"
+        ));
+    }
 }
 
 /// Перезапускать ли себя после смерти рабочего потока и с каким счётчиком (Этап 3.4 плана релиза).
@@ -1194,7 +1257,11 @@ fn worker_gone() {
 /// по-настоящему.
 #[cfg(windows)]
 fn worker_restart_plan(attempts: u32, uptime: Duration) -> Option<u32> {
-    let base = if uptime >= RESTART_WINDOW { 0 } else { attempts };
+    let base = if uptime >= RESTART_WINDOW {
+        0
+    } else {
+        attempts
+    };
     (base < MAX_WORKER_RESTARTS).then_some(base + 1)
 }
 

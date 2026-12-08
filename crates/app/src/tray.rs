@@ -34,6 +34,7 @@ use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use switch_core::config::{self, Config};
 use switch_core::engine::Engine;
@@ -47,7 +48,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
-    MSG, MessageBoxW, PostThreadMessageW, TranslateMessage, WM_QUIT,
+    MSG, MessageBoxW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, TranslateMessage, WM_QUIT,
 };
 use windows::core::PCWSTR;
 
@@ -221,6 +222,10 @@ thread_local! {
 static WORKER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 static THREAD_ID: AtomicU32 = AtomicU32::new(0);
 
+/// Выход попрошен раньше, чем нить трея завела очередь сообщений. Без этого флага [`quit`],
+/// вызванный на первых миллисекундах жизни, постил бы в нулевой id и ждал `join` вечно.
+static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
+
 /// Надпись под курсором по текущему состоянию. Пользователь должен понять, что за кликом
 /// последует, до того как кликнет.
 ///
@@ -345,6 +350,9 @@ fn icon(off: bool) -> Result<Icon, String> {
 /// `config` — путь, который этот слушатель реально прочитал: окно обязано править тот же файл,
 /// иначе после «Сохранить» человек увидит в логе `reload: перечитываю`, а настройки там не те.
 pub fn spawn(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
+    // Поднимаем иконку заново — запрос на выход, поданный прежней нити трея, к этой отношения не
+    // имеет: иначе новая иконка погасла бы, не отработав и цикла.
+    QUIT_REQUESTED.store(false, Ordering::SeqCst);
     let worker = thread::Builder::new()
         .name("switch-tray".into())
         .spawn(move || run(journal, engine, config));
@@ -355,18 +363,48 @@ pub fn spawn(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf)
 /// себя: «умер и лоток почистился сам» не работает — оболочка держит мёртвую иконку до клика.
 ///
 /// Выход по пункту меню идёт не сюда: там нить уже сама выходит и зовёт `stop_listen()`.
-pub fn quit() {
-    let id = THREAD_ID.swap(0, Ordering::SeqCst);
-    if id != 0 {
-        // SAFETY: PostThreadMessageW только кладёт сообщение в очередь нашего потока.
-        unsafe {
-            let _ = PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0));
+///
+/// Возвращает `false`, если нить не закончилась за [`QUIT_WAIT`]: процессу всё равно пора умирать,
+/// но вызывающий обязан это записать — иначе «перезапуск не случился» выглядит как сломанный хоткей.
+pub fn quit() -> bool {
+    QUIT_REQUESTED.store(true, Ordering::SeqCst);
+    let Some(worker) = WORKER.lock().expect("worker lock poisoned").take() else {
+        return true;
+    };
+    // Одно общее ожидание на обе фазы — достучаться до id, потом дождаться выхода. Два потолка
+    // подряд стоили процессу двух секунд даже тогда, когда нить трея давно вышла: замер
+    // 2026-12-08 — рабочий поток умер на старте, иконка снята через 1 мс после старта нити, а
+    // `quit` всё это время искал непубликованный id.
+    //
+    // `join` без таймаута здесь нельзя: нить может сидеть в модальном вопросе «Выйти?», и тогда
+    // ожидание утащило бы за собой и выход, и перезапуск.
+    let mut posted = false;
+    for _ in 0..WAIT_TICKS {
+        if worker.is_finished() {
+            let _ = worker.join();
+            return true;
         }
+        if !posted {
+            // Обмен вместо чтения: второй выход не должен постить той же нити второй WM_QUIT.
+            // Если id ещё не опубликован, остаётся на флаге — нить сама попросит выход, сев в цикл.
+            let id = THREAD_ID.swap(0, Ordering::SeqCst);
+            if id != 0 {
+                // SAFETY: PostThreadMessageW только кладёт сообщение в очередь нашего потока.
+                unsafe {
+                    let _ = PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0));
+                }
+                posted = true;
+            }
+        }
+        thread::sleep(Duration::from_millis(WAIT_TICK_MS));
     }
-    if let Some(worker) = WORKER.lock().expect("worker lock poisoned").take() {
-        let _ = worker.join();
-    }
+    worker.is_finished()
 }
+
+/// Сколько и с каким шагом ждём: [`quit`] вызывается только на выходе процесса, и две секунды —
+/// всё ещё лучше вечного. Столько же потребуется, если нить сидит в модальном вопросе «Выйти?».
+const WAIT_TICKS: u32 = 80;
+const WAIT_TICK_MS: u64 = 25;
 
 /// Открыт ли уже вопрос «Выйти?»: второй клик по пункту не должен ставить второй модальный диалог —
 /// иначе человек отвечает на один, а выход приходит от другого.
@@ -764,7 +802,22 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
          хоткей, галочки раскладки и умная замена, «{AUTOSTART_TITLE}»; конфиг {}{build})",
         config.display()
     ));
+    // Очередь сообщений у темы появляется только на первом обращении к `GetMessageW`/`PeekMessageW`.
+    // До него пост из другой темы уходит в пустоту, поэтому id публикуем после пробного вызова:
+    // иначе [`quit`] «достучался» бы до числа, которого нет в очереди, и выход держался бы на
+    // единственном оставшемся механизме — флаге ниже.
+    unsafe {
+        let mut probe = MSG::default();
+        let _ = PeekMessageW(&mut probe, None, 0, 0, PM_NOREMOVE);
+    }
     THREAD_ID.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
+    // Выход могли попросить до того, как очередь сообщений появилась: [`quit`] забирает id обменом,
+    // и в гонке забирает ноль. Тот же пост, но уже в себя — и цикл ниже завершится, не начавшись.
+    if QUIT_REQUESTED.load(Ordering::SeqCst) {
+        unsafe {
+            let _ = PostThreadMessageW(GetCurrentThreadId(), WM_QUIT, WPARAM(0), LPARAM(0));
+        }
+    }
 
     let mut msg = MSG::default();
     // Возврат <= 0 — WM_QUIT: его постит либо нить вопроса «Выйти?» после «Да» ([`confirm_exit`]),
