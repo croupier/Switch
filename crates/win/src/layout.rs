@@ -21,9 +21,11 @@ use std::thread::sleep;
 use std::time::Duration;
 
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyboardLayout, GetKeyboardLayoutList, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS,
-    KEYBDINPUT, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
+    GetKeyState, GetKeyboardLayout, GetKeyboardLayoutList, INPUT, INPUT_0, INPUT_KEYBOARD,
+    KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput,
+    VIRTUAL_KEY,
 };
 use windows::core::PCWSTR;
 // Фокусное окно: раскладка принадлежит его потоку ввода, а не нашему.
@@ -190,7 +192,9 @@ pub fn switch_layout() -> String {
 /// (`CapsPress::Switch` в `crates/core/src/engine.rs`), а Windows переворачивает toggle именно по
 /// нажатию. Прежняя схема «отдать нажатие, потом отменить» измерялась в живую и не работала:
 /// журнал 2026-12-06 (22:16–22:18) на каждом тапе печатал «гасим toggle: был включён, стало
-/// включён», то есть решение строилось на устаревшем чтении состояния (см. [`latch_caps`]).
+/// включён», то есть решение строилось на устаревшем чтении состояния. Чтение [`caps_state`] через
+/// присоединение очереди фокусного окна позднее оказалось надёжным, но отдавать нажатие и гасить его
+/// задним числом всё равно нельзя: приложения видят нажатие раньше, чем мы узнаем состояние.
 ///
 /// Отдельный случай — переключателем в Windows назначена сама Caps (`Toggle\Hotkey = 4`). Штатное
 /// переключение происходит по нажатию, которое мы как раз спрятали, поэтому тапаем Caps сами:
@@ -199,7 +203,7 @@ pub fn switch_by_caps_tap() -> String {
     let toggle = toggle_chord();
     if toggle.chord.as_slice() == [VK_CAPITAL] {
         return format!(
-            "{}: переключателем назначена сама Caps — жмём её синтетически ({})",
+            "{}: переключателем назначена сама Caps — жмём её синтетически (SendInput принял {} из 2)",
             toggle.note,
             tap_caps()
         );
@@ -207,22 +211,108 @@ pub fn switch_by_caps_tap() -> String {
     switch_layout_with(&toggle)
 }
 
-/// Включить Caps Lock по долгому нажатию: человек Caps нажимал, но нажатие спрятал хук, поэтому
-/// система toggle не перевернула. Делаем это сами — тем же тапом, что и в случае `Hotkey = 4`.
+/// Долгое нажатие Caps: перевернуть toggle синтетическим тапом и ЧЕСТНО сказать, вышел ли он.
 ///
-/// Состояние переключателя после тапа НЕ читаем и в журнал не пишем: `GetKeyState(VK_CAPITAL)`
-/// отвечает состоянием очереди ВЫЗЫВАЮЩЕГО потока, а наш рабочий поток клавишных сообщений не
-/// разбирает, поэтому значение приходит с запаздыванием на один-два события. Замерено зондом
-/// (`SendInput` принимает тап, флаг KEYEVENTF_EXTENDEDKEY на результат не влияет): печатать такую
-/// пару «был/стал» — значит уверять человека в том, чего мы не знаем.
+/// Тап нужен именно от нас, потому что нажатие человек делал, но хук его спрятал.
+///
+/// Состояние ДО и ПОСЛЕ читаем ([`caps_state`]) и пишем результат в журнал: до 2026-12-08 строка
+/// была «включаем toggle сами (SendInput принял 2 из 2)», и по замеру того вечера она врала — на
+/// стенде с Punto Switcher четыре тапа подряд (23:22:14, 23:22:17, 23:22:30, 23:27:49) были приняты
+/// системой, а переключатель остался включённым, потому что чужой глобальный хук съел синтетическую
+/// Caps. `SendInput` отвечает только за то, что события ушли в очередь ввода.
 pub fn latch_caps() -> String {
-    format!("долгое нажатие Caps: включаем toggle сами ({})", tap_caps())
+    let before = caps_state();
+    let sent = tap_caps();
+    latch_note(before, wait_caps(before), sent)
+}
+
+/// Состояние переключателя Caps Lock: `Some(true)` — включён, `None` — не прочитано.
+///
+/// `GetKeyState(VK_CAPITAL)` отвечает состоянием очереди ВЫЗЫВАЮЩЕГО потока, а наш рабочий поток
+/// клавишных сообщений не разбирает — без присоединения значение отстаёт на событие. Поэтому
+/// временно присоединяем очередь фокусного окна, ровно как для раскладки в [`current_layout`].
+/// Замер 2026-12-08 23:29 (PowerShell, тот же приём): состояние `включён` удерживалось сквозь три
+/// тапа при живом Punto Switcher и перевернулось на `выключен` за один тап сразу после его снятия,
+/// то есть чтение показывает реальность, а не нашу очередь.
+///
+/// `None` — окна фокуса нет (экран заблокирован, UAC-стол) либо присоединение очереди отклонено.
+fn caps_state() -> Option<bool> {
+    unsafe {
+        let focus = GetForegroundWindow();
+        if focus.is_invalid() {
+            return None;
+        }
+        let target = GetWindowThreadProcessId(focus, None);
+        if target == 0 {
+            return None;
+        }
+        // Отсоединяем обязательно: присоединённая чужая очередь меняет поведение ввода нашего
+        // потока, а держим мы её ровно на время одного чтения.
+        if !AttachThreadInput(GetCurrentThreadId(), target, true).as_bool() {
+            return None;
+        }
+        let toggled = GetKeyState(VK_CAPITAL as i32) & 1 == 1;
+        let _ = AttachThreadInput(GetCurrentThreadId(), target, false);
+        Some(toggled)
+    }
+}
+
+/// Сколько раз перечитать toggle, ожидая, пока тап дойдёт до системы (цепочка хуков асинхронна).
+const CAPS_READ_TRIES: u32 = 8;
+const CAPS_READ_STEP_MS: u64 = 20;
+
+/// Дождаться переворота toggle после тапа. Возвращает последнее прочитанное состояние.
+///
+/// Повторную инъекцию сознательно НЕ делаем: чужой хук, съевший первый тап, съест и второй, а если
+/// первый просто опоздал, второй вернул бы состояние назад. Худшее время ожидания — 160 мс, и
+/// только при неудаче; при успехе цикл выходит на первом же чтении.
+fn wait_caps(before: Option<bool>) -> Option<bool> {
+    let mut last = caps_state();
+    for _ in 0..CAPS_READ_TRIES {
+        if last != before {
+            return last;
+        }
+        sleep(Duration::from_millis(CAPS_READ_STEP_MS));
+        last = caps_state();
+    }
+    last
+}
+
+/// Строка журнала об одном долгом нажатии Caps — чистая функция, без Win32.
+fn latch_note(before: Option<bool>, after: Option<bool>, sent: u32) -> String {
+    fn name(state: bool) -> &'static str {
+        if state {
+            "включён"
+        } else {
+            "выключен"
+        }
+    }
+    if sent == 0 {
+        return String::from(
+            "долгое нажатие Caps: SendInput не принял ни одного события (0 из 2) — toggle не тронут",
+        );
+    }
+    match (before, after) {
+        (Some(b), Some(a)) if b != a => format!(
+            "долгое нажатие Caps: toggle переключён: было {}, стало {} (принято {sent} из 2)",
+            name(b),
+            name(a)
+        ),
+        (Some(_), Some(a)) => format!(
+            "долгое нажатие Caps: toggle НЕ перевернулся — остался {} (принято {sent} из 2); \
+             синтетическое событие съел чужой глобальный хук (Punto Switcher, агент безопасности)",
+            name(a),
+        ),
+        _ => format!(
+            "долгое нажатие Caps: тап отправлен (принято {sent} из 2), состояние toggle прочитать \
+             не удалось — нет фокусного окна или чужая очередь ввода недоступна"
+        ),
+    }
 }
 
 /// Один тап по Caps: вниз и вверх. Возвращает, сколько из двух событий принял `SendInput`.
-fn tap_caps() -> String {
-    let sent = press_chord(&[VK_CAPITAL]);
-    format!("SendInput принял {sent} из 2")
+fn tap_caps() -> u32 {
+    press_chord(&[VK_CAPITAL])
 }
 
 /// Строка журнала об одной попытке переключения — чистая функция, без Win32.
@@ -426,5 +516,74 @@ mod tests {
             full,
             "по реестру: Alt+Shift → Alt+Shift : раскладка 04190419 → 04090409"
         );
+    }
+
+    #[test]
+    fn a_flipped_caps_toggle_is_reported_as_both_states() {
+        // Успех: журнал обязан назвать и было, и стало — по нему человек понимает, туда ли
+        // переключилось.
+        assert_eq!(
+            latch_note(Some(true), Some(false), 2),
+            "долгое нажатие Caps: toggle переключён: было включён, стало выключен (принято 2 из 2)"
+        );
+        assert!(
+            latch_note(Some(false), Some(true), 2).contains("было выключен, стало включён"),
+            "{}",
+            latch_note(Some(false), Some(true), 2)
+        );
+    }
+
+    #[test]
+    fn an_eaten_caps_tap_blames_the_foreign_hook_instead_of_claiming_success() {
+        // Замер 2026-12-08 23:22–23:27: четыре тапа подряд приняты (`sent = 2`), состояние не
+        // перевернулось — Punto Switcher съедал синтетическую Caps. Прежняя строка утверждала, что
+        // мы «включаем toggle сами», и человек оставался с зажатым регистром.
+        let line = latch_note(Some(true), Some(true), 2);
+        assert!(line.contains("НЕ перевернулся"), "{line}");
+        assert!(line.contains("остался включён"), "{line}");
+        assert!(line.contains("чужой глобальный хук"), "{line}");
+        assert!(
+            !line.contains("переключён:"),
+            "не смектировать успех: {line}"
+        );
+    }
+
+    #[test]
+    fn an_unreadable_caps_state_never_claims_a_result() {
+        // Нет фокусного окна (UAC, заблокированный экран) — читаем None, и обещать переворот право
+        // не на чем. То же, если состояние прочиталось только после тапа.
+        let before = latch_note(None, None, 2);
+        assert!(before.contains("не удалось"), "{before}");
+        assert!(!before.contains("переключён"), "{before}");
+        assert!(!latch_note(None, Some(true), 2).contains("переключён"));
+        assert!(latch_note(Some(false), None, 2).contains("не удалось"));
+    }
+
+    #[test]
+    fn a_rejected_caps_tap_says_the_toggle_was_not_touched() {
+        // Ноль принятых событий — отдельная ветка: состояние читать бессмысленно, система нас не
+        // послушала ещё на SendInput.
+        let line = latch_note(Some(false), Some(false), 0);
+        assert!(line.contains("не принял ни одного события"), "{line}");
+        assert!(line.contains("toggle не тронут"), "{line}");
+    }
+
+    #[test]
+    fn reading_the_caps_state_never_panics() {
+        // Вызов из тестового потока без присоединённой очереди обязан вернуть Some или None, но не
+        // упасть: рабочий поток зовёт его на каждом долгом нажатии Caps.
+        let _ = caps_state();
+    }
+
+    /// Зонд для ручной проверки: печатает строку журнала так, как её выдал бы рабочий поток.
+    ///
+    /// Запускаем отдельно (`cargo test -p switch-win -- --ignored`), потому что она трогает живую
+    /// систему — реально переворачивает переключатель Caps Lock на машине, где запущена.
+    #[test]
+    #[ignore = "переворачивает живой Caps Lock"]
+    fn caps_journal_line_probe() {
+        println!("до: {:?}", caps_state());
+        println!("{}", latch_caps());
+        println!("после: {:?}", caps_state());
     }
 }

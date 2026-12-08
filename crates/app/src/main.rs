@@ -1268,9 +1268,11 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
                         });
                     }
                     Task::LatchCaps => {
-                        guarded(&worker_journal, "включение Caps Lock", || {
-                            deliver_latch(&worker_journal)
-                        });
+                        guarded(
+                            &worker_journal,
+                            "переключение Caps Lock",
+                            || deliver_latch(&worker_journal),
+                        );
                     }
                     Task::Skipped(reason) => {
                         worker_journal.line(&format!("gate: пропуск срабатывания — {reason}"));
@@ -1635,11 +1637,12 @@ fn deliver_caps(journal: &Journal, fire: Fire) {
     journal.line(&format!("caps: {note}"));
 }
 
-/// Долгое нажатие Caps: включить Caps Lock синтетическим тапом.
+/// Долгое нажатие Caps: перевернуть Caps Lock синтетическим тапом.
 ///
-/// Тап нужен именно от нас, потому что нажатие человек реально делал, но хук его спрятал — иначе
-/// гашение включившегося регистра превращалось бы в гонку с устаревшим чтением состояния (см.
-/// `switch_win::layout::latch_caps`).
+/// Тап нужен именно от нас, потому что нажатие человек реально делал, но хук его спрятал. Итог
+/// тапа рабочий поток проверяет чтением состояния (`switch_win::layout::caps_state`) и пишет в
+/// журнал «переключён» или «НЕ перевернулся»: чужой глобальный хук умеет съесть синтетическую Caps,
+/// и по замеру 2026-12-08 на стенде с Punto Switcher это происходило молча.
 fn deliver_latch(journal: &Journal) {
     #[cfg(windows)]
     let note = switch_win::layout::latch_caps();
