@@ -161,7 +161,7 @@ graph TB
 
 **Источники раздела**
 - [crates/app/Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
-- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-139](file://crates/app/src/main.rs#L1-L139)
 
 ### Крейт `stub`
 
@@ -212,7 +212,7 @@ graph TD
 **Источники раздела**
 - [crates/core/src/lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-139](file://crates/app/src/main.rs#L1-L139)
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
 
 ### Диаграмма классов модулей `switch-core`
@@ -282,7 +282,7 @@ classDiagram
 - [crates/core/src/lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
 - [crates/core/src/config.rs:1-40](file://crates/core/src/config.rs#L1-L40)
 - [crates/core/src/engine.rs:1-40](file://crates/core/src/engine.rs#L1-L40)
-- [crates/core/src/hotkey.rs:1-60](file://crates/core/src/hotkey.rs#L1-L60)
+- [crates/core/src/hotkey.rs:1-54](file://crates/core/src/hotkey.rs#L1-L54)
 - [crates/core/src/input.rs:1-50](file://crates/core/src/input.rs#L1-L50)
 - [crates/core/src/journal.rs:1-40](file://crates/core/src/journal.rs#L1-L40)
 
@@ -354,7 +354,7 @@ sequenceDiagram
 ```
 
 **Источники схемы**
-- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-139](file://crates/app/src/main.rs#L1-L139)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [crates/core/src/config.rs:1-40](file://crates/core/src/config.rs#L1-L40)
 - [crates/core/src/action.rs:1-40](file://crates/core/src/action.rs#L1-L40)
@@ -386,7 +386,7 @@ flowchart TD
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
 
 **Источники раздела**
-- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-139](file://crates/app/src/main.rs#L1-L139)
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
 
 ## Анализ зависимостей
@@ -459,7 +459,7 @@ graph LR
 **Источники раздела**
 - [switch.bat:1-118](file://switch.bat#L1-L118)
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
-- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-139](file://crates/app/src/main.rs#L1-L139)
 
 ## Заключение
 

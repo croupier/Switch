@@ -119,12 +119,12 @@ graph TB
 
 `validate()` выдаёт читаемые предупреждения, когда оба правила пусты, когда `double_press_window_ms == 0` при непустой двойной спецификации и — что важнее всего — когда `double_hotkey` разделяет хоть один токен с `hotkey`, потому что такая общая клавиша сработает дважды.
 
-`rules()` превращает строки спецификаций в `Vec<Rule>`; `action_for(kind)` выбирает `action` или `double_action` в зависимости от `RuleKind`.
+`rules()` превращает строки спецификаций в `Vec<Rule>`. Выбор между `action` и `double_action` делает слой приложения: `prepare_actions` готовит оба при старте ([main.rs:1742-1756](file://crates/app/src/main.rs#L1742-L1756)), `Actions::for_kind` берёт нужный по виду срабатывания ([main.rs:1139-1148](file://crates/app/src/main.rs#L1139-L1148)).
 
 **Источники раздела**
 - [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
 - [config.rs:155-276](file://crates/core/src/config.rs#L155-L276)
-- [config.rs:334-499](file://crates/core/src/config.rs#L334-L499)
+- [config.rs:334-487](file://crates/core/src/config.rs#L334-L487)
 
 ### `Rule`, `RuleKind`, `Fire`, `Outcome`
 
@@ -170,8 +170,8 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
-- [action.rs:28-99](file://crates/core/src/action.rs#L28-L99)
+- [engine.rs:278-482](file://crates/core/src/engine.rs#L278-L482)
+- [action.rs:28-104](file://crates/core/src/action.rs#L28-L104)
 - [input.rs:21-52](file://crates/core/src/input.rs#L21-L52)
 
 ## Подробный разбор компонентов
@@ -182,7 +182,7 @@ sequenceDiagram
 
 `Side` разделяет левый и правый варианты модификаторов: `Left`, `Right`, `Any`. `PhysicalKey` связывает `KeyId` со стороной и даёт `display()`, строящий канонические формы вроде `LCtrl` и `RShift`. `Token` — разобранная половина токена спецификации; `matches(key)` применяет фильтр по стороне.
 
-`SpecError` бывает `Empty`, `TooLong(usize)` (не больше `MAX_TOKENS = 4`), `Unknown { name }`, `SideOnNonModifier(String)` и `Duplicate(String)`. `Spec::parse` режет строку по `+`, обрезает каждую часть, следит за лимитом токенов, разбирает их через `parse_token` (он принимает префиксы `l`/`r` только у модификаторов и запрещает повторы) и хранит и токены, и исходную строку `raw`, чтобы круговой проход сохранял регистр. `completes(held, completing)` проверяет, что один токен совпадает с замыкающей клавишей, что сверх перечисленных в спецификации модификаторов ничего не нажато и что все оставшиеся токены всё ещё есть среди удерживаемых — то есть порядок не важен. `accepts(key)` — проверка на подмножество; ею обесценивают вооружённое двойное правило, когда посторонняя клавиша рвёт последовательность. `same_keys(a, b)` сравнивает два набора удерживаемых клавиш по составу. `known_names()` возвращает статический список имён, которые корректно разбираются и так же отображаются обратно; это прикрыто тестами.
+`SpecError` бывает `Empty`, `TooLong(usize)` (не больше `MAX_TOKENS = 4`), `Unknown { name }`, `SideOnNonModifier(String)` и `Duplicate(String)`. `Spec::parse` режет строку по `+`, обрезает каждую часть, следит за лимитом токенов, разбирает их через `parse_token` (он принимает префиксы `l`/`r` только у модификаторов и запрещает повторы) и хранит и токены, и исходную строку `raw`, чтобы круговой проход сохранял регистр. `completes(held, completing)` проверяет, что один токен совпадает с замыкающей клавишей, что сверх перечисленных в спецификации модификаторов ничего не нажато и что все оставшиеся токены всё ещё есть среди удерживаемых — то есть порядок не важен. `accepts(key)` — проверка на подмножество; ею обесценивают вооружённое двойное правило, когда посторонняя клавиша рвёт последовательность. `same_keys(a, b)` сравнивает два набора удерживаемых клавиш по составу. Имена разбирают `KeyId::parse` и `parse_named`, наружу их печатают `KeyId::name` и `NamedKey::name`; тест `every_displayed_name_parses_back` следит, что каждое напечатанное имя снова разбирается.
 
 ```mermaid
 flowchart TD
@@ -202,13 +202,13 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hotkey.rs:286-346](file://crates/core/src/hotkey.rs#L286-L346)
-- [hotkey.rs:514-540](file://crates/core/src/hotkey.rs#L514-L540)
+- [hotkey.rs:249-333](file://crates/core/src/hotkey.rs#L249-L333)
+- [hotkey.rs:505-531](file://crates/core/src/hotkey.rs#L505-L531)
 
 **Источники раздела**
-- [hotkey.rs:6-119](file://crates/core/src/hotkey.rs#L6-L119)
-- [hotkey.rs:201-285](file://crates/core/src/hotkey.rs#L201-L285)
-- [hotkey.rs:306-417](file://crates/core/src/hotkey.rs#L306-L417)
+- [hotkey.rs:6-113](file://crates/core/src/hotkey.rs#L6-L113)
+- [hotkey.rs:152-248](file://crates/core/src/hotkey.rs#L152-L248)
+- [hotkey.rs:295-402](file://crates/core/src/hotkey.rs#L295-L402)
 
 ### `engine` — машина состояний сопоставления правил
 
@@ -273,13 +273,13 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
-- [engine.rs:477-542](file://crates/core/src/engine.rs#L477-L542)
+- [engine.rs:278-482](file://crates/core/src/engine.rs#L278-L482)
+- [engine.rs:493-558](file://crates/core/src/engine.rs#L493-L558)
 
 **Источники раздела**
 - [engine.rs:8-53](file://crates/core/src/engine.rs#L8-L53)
-- [engine.rs:108-190](file://crates/core/src/engine.rs#L108-L190)
-- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
+- [engine.rs:108-197](file://crates/core/src/engine.rs#L108-L197)
+- [engine.rs:278-482](file://crates/core/src/engine.rs#L278-L482)
 
 ### `recode` — таблицы символов по физическим клавишам
 
@@ -317,7 +317,7 @@ flowchart TD
 `action.rs` превращает настроенный `Action` в запущенный процесс. `resolve(action, config_dir, exe_dir)` проверяет, что `program` непустой, абсолютные пути трактует буквально, а иначе по очереди ищет в `[config_dir, exe_dir]`, сначала пробуя путь как есть, затем добавляя `.exe`. Итоговый `cwd` — всегда папка конфигурации. `describe(fire)` собирает из сработавшего `Fire` переменные окружения `QEX_RULE`, `QEX_SPEC`, `QEX_KEYS` и `QEX_AT_MS`; `run()` запускает процесс с закрытыми `stdin`/`stdout`/`stderr` и на Windows ставит `CREATE_NO_WINDOW`, чтобы GUI-бинарники не наследовали консоль.
 
 **Источники раздела**
-- [action.rs:28-99](file://crates/core/src/action.rs#L28-L99)
+- [action.rs:28-104](file://crates/core/src/action.rs#L28-L104)
 
 ### `journal` — журналирование с отметками времени
 
@@ -377,7 +377,7 @@ graph LR
 | --- | --- | --- | --- |
 | `SpecError::Empty` | `hotkey` | Строка спецификации пуста или состоит только из пробелов | Укажите хотя бы одну корректную клавишу |
 | `SpecError::TooLong(n)` | `hotkey` | Через `+` склеено больше `MAX_TOKENS = 4` клавиш | Сократите длину комбинации |
-| `SpecError::Unknown { name }` | `hotkey` | Опечатка или неподдерживаемый токен в спецификации | Сверьтесь с `known_names()`; принимаются только буквы, цифры, f1-f24, num0-num9 и именованные клавиши |
+| `SpecError::Unknown { name }` | `hotkey` | Опечатка или неподдерживаемый токен в спецификации | Сверьтесь со словарём `KeyId::parse` и `parse_named`; принимаются только буквы, цифры, f1-f24, num0-num9 и именованные клавиши |
 | `SpecError::SideOnNonModifier` | `hotkey` | Префикс `l`/`r` поставлен клавише, которая не модификатор | Уберите префикс стороны |
 | `SpecError::Duplicate(name)` | `hotkey` | Одна клавиша перечислена дважды | Уберите повтор |
 | Ошибка разбора конфигурации упоминает `word_hotkey` | `config` | `#[serde(deny_unknown_fields)]` отклоняет удалённые или устаревшие поля | Используйте только документированные ключи |
@@ -387,9 +387,9 @@ graph LR
 | Тишина после перезапуска | `engine` | `hotkey` и `double_hotkey` пусты | `validate` предупреждает; задайте хотя бы одно |
 
 **Источники раздела**
-- [hotkey.rs:286-305](file://crates/core/src/hotkey.rs#L286-L305)
+- [hotkey.rs:249-294](file://crates/core/src/hotkey.rs#L249-L294)
 - [config.rs:126-166](file://crates/core/src/config.rs#L126-L166)
-- [config.rs:410-486](file://crates/core/src/config.rs#L410-L486)
+- [config.rs:411-487](file://crates/core/src/config.rs#L411-L487)
 - [action.rs:10-20](file://crates/core/src/action.rs#L10-L20)
 - [input.rs:30-52](file://crates/core/src/input.rs#L30-L52)
 
@@ -442,8 +442,8 @@ graph LR
 Некорректные выражения дают описательные варианты `SpecError` — например, `lq`, `lspace`, `ctrl+ctrl`, `a+b+c+d+e` и искажённые имена вроде `ctrl+shit`.
 
 **Источники раздела**
-- [hotkey.rs:70-119](file://crates/core/src/hotkey.rs#L70-L119)
-- [hotkey.rs:120-198](file://crates/core/src/hotkey.rs#L120-L198)
+- [hotkey.rs:64-113](file://crates/core/src/hotkey.rs#L64-L113)
+- [hotkey.rs:114-149](file://crates/core/src/hotkey.rs#L114-L149)
 
 ### Подписка на `EventHandler`
 
@@ -457,8 +457,8 @@ graph LR
 
 **Источники раздела**
 - [input.rs:21-52](file://crates/core/src/input.rs#L21-L52)
-- [engine.rs:192-216](file://crates/core/src/engine.rs#L192-L216)
-- [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)
+- [engine.rs:199-226](file://crates/core/src/engine.rs#L199-L226)
+- [action.rs:69-104](file://crates/core/src/action.rs#L69-L104)
 
 ### Связи между модулями
 
@@ -476,6 +476,6 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [config.rs:173-402](file://crates/core/src/config.rs#L173-L402)
-- [engine.rs:92-190](file://crates/core/src/engine.rs#L92-L190)
-- [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)
+- [config.rs:173-403](file://crates/core/src/config.rs#L173-L403)
+- [engine.rs:92-197](file://crates/core/src/engine.rs#L92-L197)
+- [action.rs:69-104](file://crates/core/src/action.rs#L69-L104)

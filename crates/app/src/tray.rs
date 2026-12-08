@@ -46,7 +46,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
-    MessageBoxW, MSG, PostThreadMessageW, TranslateMessage, WM_QUIT,
+    MSG, MessageBoxW, PostThreadMessageW, TranslateMessage, WM_QUIT,
 };
 use windows::core::PCWSTR;
 
@@ -216,13 +216,9 @@ fn tooltip(on: bool) -> String {
         format!(" · билд {BUILD}")
     };
     if on {
-        format!(
-            "switch: перекодировка включена · левый клик — пауза · правый — меню{build}"
-        )
+        format!("switch: перекодировка включена · левый клик — пауза · правый — меню{build}")
     } else {
-        format!(
-            "switch: на паузе, клавиши не перехватываются · левый клик — включить{build}"
-        )
+        format!("switch: на паузе, клавиши не перехватываются · левый клик — включить{build}")
     }
 }
 

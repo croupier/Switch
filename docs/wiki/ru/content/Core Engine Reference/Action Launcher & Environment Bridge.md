@@ -92,7 +92,7 @@ graph TB
 Оба варианта реализованы через `thiserror`, поэтому вызывающий код получает одну понятную человеку ошибку вместо разбора нескольких значений `io::ErrorKind`.
 
 **Источники раздела**
-- [action.rs:11-99](file://crates/core/src/action.rs#L11-L99)
+- [action.rs:11-104](file://crates/core/src/action.rs#L11-L104)
 
 ## Обзор архитектуры
 
@@ -109,8 +109,8 @@ sequenceDiagram
 
     Input->>Engine: KeyEvent { key, at_ms, ... }
     Engine-->>App: Outcome { fires: [Fire], consume }
-    App->>Config: action_for(kind)
-    Config-->>App: Action { program, args, env }
+    Note over App: prepare_actions один раз при старте: hotkey из action, double из double_action с откатом на action
+    App->>App: actions.for_kind(fire.kind) даёт Prepared { action, resolved }
     App->>Action: resolve(action, config_dir, exe_dir)
     Action-->>App: ResolvedAction
     App->>Action: describe(fire)
@@ -126,14 +126,14 @@ sequenceDiagram
 **Источники схемы**
 - [main.rs:32-43](file://crates/app/src/main.rs#L32-L43)
 - [engine.rs:44-49](file://crates/core/src/engine.rs#L44-L49)
-- [action.rs:33-99](file://crates/core/src/action.rs#L33-L99)
+- [action.rs:33-104](file://crates/core/src/action.rs#L33-L104)
 - [main.rs:24-59](file://crates/stub/src/main.rs#L24-L59)
 
 Ключевое архитектурное решение: `Fire` остаётся свободен от забот о сериализации и кодировании — в нём только его собственные поля, а одностороннее преобразование в кортежи `(String, String)` выполняет `describe`. Благодаря этому движок остаётся тестируемым без построения полного графа процессов.
 
 **Источники раздела**
 - [engine.rs:1-49](file://crates/core/src/engine.rs#L1-L49)
-- [action.rs:66-79](file://crates/core/src/action.rs#L66-L79)
+- [action.rs:71-84](file://crates/core/src/action.rs#L71-L84)
 
 ## Подробный анализ компонентов
 
@@ -195,14 +195,14 @@ flowchart TD
 ```
 
 **Источники схемы**
-- [action.rs:33-62](file://crates/core/src/action.rs#L33-L62)
+- [action.rs:33-67](file://crates/core/src/action.rs#L33-L67)
 
 #### Наследование рабочей директории
 
 Важно: `resolve` всегда ставит `cwd` равным `config_dir` и никогда — рабочей директории родительского процесса. Это сделано намеренно: относительные файлы журнала, шаблоны и вспомогательные скрипты, на которые ссылаются `args`, разрешаются относительно стабильного места, принадлежащего установке, а не той директории, куда последним пришёл `cd`. Лаунчер, который полагается на `.`, молчаливо предполагает, что вызывающий код никуда не переходил; здешняя конструкция обходится без этого предположения ценой перезаписи унаследованного состояния.
 
 **Источники раздела**
-- [action.rs:22-62](file://crates/core/src/action.rs#L22-L62)
+- [action.rs:22-67](file://crates/core/src/action.rs#L22-L67)
 - [config.rs:172-189](file://crates/core/src/config.rs#L172-L189)
 
 ### Мост метаданных окружения: `describe`
@@ -225,7 +225,7 @@ flowchart TD
 Отдельно отметим: `BTreeMap` гарантирует детерминированный обход независимо от порядка на диске, значит слияние ведёт себя одинаково при повторных загрузках и при свежей десериализации. Опция `preserve_order` у `serde_json` на уровне workspace дополняет это: она хранит порядок вставки полей при круговых преобразованиях JSON, поэтому диффы диагностики стабильны.
 
 **Источники раздела**
-- [action.rs:66-79](file://crates/core/src/action.rs#L66-L79)
+- [action.rs:71-84](file://crates/core/src/action.rs#L71-L84)
 - [engine.rs:19-49](file://crates/core/src/engine.rs#L19-L49)
 - [config.rs:12-31](file://crates/core/src/config.rs#L12-L31)
 - [Cargo.toml:13-15](file://Cargo.toml#L13-L15)
@@ -238,7 +238,7 @@ flowchart TD
 
 Типичное потребление результата устроено так:
 
-1. Получить выбранный `Action` через `config.action_for(rule.kind)`.
+1. Взять действие у `Actions::for_kind(fire.kind)`: одинарное правило получает `hotkey`, двойное — `double`, Caps — `None`.
 2. Передать его в `action::resolve(config_dir, exe_dir)` вместе с директорией загруженной конфигурации и директорией исполняемого файла.
 3. Забрать `Fire` от движка.
 4. Собрать окружение через `action::describe(&fire)`.
@@ -291,7 +291,7 @@ classDiagram
 - [action.rs:11-21](file://crates/core/src/action.rs#L11-L21)
 
 **Источники раздела**
-- [action.rs:81-99](file://crates/core/src/action.rs#L81-L99)
+- [action.rs:86-104](file://crates/core/src/action.rs#L86-L104)
 
 ### Демонстрационный сценарий: `stub.exe` с `MessageBoxW`
 
@@ -331,13 +331,13 @@ flowchart LR
 ```
 
 **Источники схемы**
-- [action.rs:81-99](file://crates/core/src/action.rs#L81-L99)
+- [action.rs:86-104](file://crates/core/src/action.rs#L86-L104)
 - [main.rs:14-59](file://crates/stub/src/main.rs#L14-L59)
 - [main.rs:66-87](file://crates/stub/src/main.rs#L66-L87)
 
 **Источники раздела**
 - [main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
-- [action.rs:66-99](file://crates/core/src/action.rs#L66-L99)
+- [action.rs:71-104](file://crates/core/src/action.rs#L71-L104)
 
 ## Анализ зависимостей
 
@@ -395,14 +395,14 @@ graph TD
 | Пользовательское значение `env` молча потерялось | Одинаковый ключ в пользовательской карте и в наборе `QEX_*`. | Значения `QEX_*` побеждают, потому что накладываются последними. Пользовательский ключ стоит переименовать, чтобы не сталкиваться. |
 | Ошибка прав при запуске цели с повышенными правами | У процесса switch с пониженными правами нет привилегий для повышения через UAC либо он не может исполнить целевой путь. | Проследить, что целевая программа читается и запускается от имени пользователя switch, положить её рядом с исполняемым файлом или настроить повышение прав явно вне слоя действий. |
 | Появляется консольное окно при GUI-запуске | Цель или shell-обёртка открывают консоль. | Сохранять `CREATE_NO_WINDOW` для родных процессов Windows и не вызывать обёртки `cmd.exe /c` без необходимости. |
-| Действие не выполняется, хотя разрешение прошло | Движок себя отключил, спецификация хоткея не завершилась либо вид правила действия не совпадает с текущим `Fire.kind`. | Вывести разрешённую программу и сверить `config.action_for(kind)` с фактическим `RuleKind`. |
+| Действие не выполняется, хотя разрешение прошло | Движок себя отключил, спецификация хоткея не завершилась либо вид правила действия не совпадает с текущим `Fire.kind`. | Вывести разрешённую программу и сверить выбор `Actions::for_kind` с фактическим `Fire.kind`. |
 
 Различие между сбоями *разрешения* и сбоями *запуска* сделано намеренно. Некорректное поле `program` отсекается быстро и чисто, что упрощает валидацию конфигурации. Наружу через `Spawn` выходят только настоящие сбои I/O с точным путём, который пробовали, — критичная подсказка, когда замешаны PATH и двухуровневый поиск.
 
 **Источники раздела**
 - [action.rs:14-21](file://crates/core/src/action.rs#L14-L21)
-- [action.rs:33-62](file://crates/core/src/action.rs#L33-L62)
-- [action.rs:81-99](file://crates/core/src/action.rs#L81-L99)
+- [action.rs:33-67](file://crates/core/src/action.rs#L33-L67)
+- [action.rs:86-104](file://crates/core/src/action.rs#L86-L104)
 
 ## Заключение
 
@@ -438,4 +438,4 @@ graph TD
 Таблица отражает фактический порядок `.envs(&action.env).envs(describe(fire))`, реализованный в лаунчере.
 
 **Источники раздела**
-- [action.rs:66-99](file://crates/core/src/action.rs#L66-L99)
+- [action.rs:71-104](file://crates/core/src/action.rs#L71-L104)

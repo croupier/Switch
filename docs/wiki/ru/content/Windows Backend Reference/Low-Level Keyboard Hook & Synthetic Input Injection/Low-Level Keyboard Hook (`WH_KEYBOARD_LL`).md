@@ -65,16 +65,16 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
+- [hook.rs:1-162](file://crates/win/src/hook.rs#L1-L162)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 - [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
-- [engine.rs:8-190](file://crates/core/src/engine.rs#L8-L190)
+- [engine.rs:8-197](file://crates/core/src/engine.rs#L8-L197)
 - [journal.rs:38-124](file://crates/core/src/journal.rs#L38-L124)
 - [inject.rs:17-51](file://crates/win/src/inject.rs#L17-L51)
 
 **Источники раздела**
-- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
+- [hook.rs:1-162](file://crates/win/src/hook.rs#L1-L162)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 - [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 
@@ -107,7 +107,7 @@ graph TB
 `now_ms()` отдаёт монотонные миллисекунды с момента старта процесса, отсчитываемые от лениво инициализируемого `Instant`.
 
 **Источники раздела**
-- [hook.rs:184-206](file://crates/win/src/hook.rs#L184-L206)
+- [hook.rs:141-162](file://crates/win/src/hook.rs#L141-L162)
 - [input.rs:8-59](file://crates/core/src/input.rs#L8-L59)
 
 ## Обзор архитектуры
@@ -151,9 +151,9 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [hook.rs:116-206](file://crates/win/src/hook.rs#L116-L206)
+- [hook.rs:73-162](file://crates/win/src/hook.rs#L73-L162)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
+- [engine.rs:278-482](file://crates/core/src/engine.rs#L278-L482)
 
 ## Подробный анализ компонентов
 
@@ -176,7 +176,7 @@ sequenceDiagram
 Оттенки порядка важны: если `pump_messages` паникует, шаг 3 не выполняется и `HANDLER` остаётся `Some(...)`. На всех не-панических путях — и при успехе, и при ошибке — очистка отрабатывает, потому что стоит в `listen()` после вызова. Пропустит её лишь отравленный мьютекс `HANDLER`, поэтому сброс и написан как `if let Ok(mut guard)`.
 
 **Источники раздела**
-- [hook.rs:48-66](file://crates/win/src/hook.rs#L48-L66)
+- [hook.rs:43-61](file://crates/win/src/hook.rs#L43-L61)
 
 ### Семантика владения в статиках
 
@@ -187,7 +187,7 @@ sequenceDiagram
 `quit()` документально безопасен и без активного хука: при `id == 0` это пустой вызов. Поэтому места вызова (например, `stop_listen()` в `win/lib.rs`, которой консольная запись будит спящий цикл сообщений) пишутся без лишней координации.
 
 **Источники раздела**
-- [hook.rs:21-76](file://crates/win/src/hook.rs#L21-L76)
+- [hook.rs:21-71](file://crates/win/src/hook.rs#L21-L71)
 - [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ### `pump_messages()` — разбор по шагам
@@ -220,10 +220,10 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hook.rs:116-164](file://crates/win/src/hook.rs#L116-L164)
+- [hook.rs:73-121](file://crates/win/src/hook.rs#L73-L121)
 
 **Источники раздела**
-- [hook.rs:116-164](file://crates/win/src/hook.rs#L116-L164)
+- [hook.rs:73-121](file://crates/win/src/hook.rs#L73-L121)
 
 ### `dispatch()` — против взаимных блокировок за счёт короткой критической секции
 
@@ -254,10 +254,10 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hook.rs:166-180](file://crates/win/src/hook.rs#L166-L180)
+- [hook.rs:123-137](file://crates/win/src/hook.rs#L123-L137)
 
 **Источники раздела**
-- [hook.rs:166-180](file://crates/win/src/hook.rs#L166-L180)
+- [hook.rs:123-137](file://crates/win/src/hook.rs#L123-L137)
 - [engine.rs (on_key):268-466](file://crates/core/src/engine.rs#L268-L466)
 
 ### `hook_proc` — точка входа C ABI
@@ -297,7 +297,7 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [hook.rs:139-162](file://crates/win/src/hook.rs#L139-L162)
 - [vk.rs (decode):42-64](file://crates/win/src/vk.rs#L42-L64)
 
 ### Диаграмма переходов состояний — установка → цикл → dispatch → consume/stop → очистка
@@ -349,7 +349,7 @@ timeline
 ```
 
 **Источники диаграммы**
-- [hook.rs:48-206](file://crates/win/src/hook.rs#L48-L206)
+- [hook.rs:43-162](file://crates/win/src/hook.rs#L43-L162)
 - [lib.rs:37-54](file://crates/win/src/lib.rs#L37-L54)
 
 ## Анализ зависимостей
@@ -408,7 +408,7 @@ graph LR
 Что наблюдается на практике: нажатий нет совсем, а `listen()` возвращает `Err(BackendError::Listen(_))`. Вызвавший код пишет ошибку в журнал через `Journal::line`, поэтому в строке журнала оказывается текст `BackendError::Listen` и человекочитаемая ошибка Win32 — обычно она указывает на нехватку повышений прав или ограничения песочницы.
 
 **Источники раздела**
-- [hook.rs:57-131](file://crates/win/src/hook.rs#L57-L131)
+- [hook.rs:52-88](file://crates/win/src/hook.rs#L52-L88)
 - [input.rs:29-41](file://crates/core/src/input.rs#L29-L41)
 - [journal.rs:109-124](file://crates/core/src/journal.rs#L109-L124)
 
@@ -417,7 +417,7 @@ graph LR
 `BackendError::Listen(String)` — единственный канал, которым сбои Win32 покидают `unsafe`-границу `pump_messages`. Строка приходит из `e.to_string()` по исходному значению ошибки `windows-rs`. Обычно в ней названо упавшее Win32 API (например, `SetWindowsHookExW`). Потребителям стоит показывать её дословно в логах или статус-интерфейсе: для проблем с установкой хука это единственная доступная диагностика.
 
 **Источники раздела**
-- [hook.rs:116-128](file://crates/win/src/hook.rs#L116-L128)
+- [hook.rs:73-85](file://crates/win/src/hook.rs#L73-L85)
 - [input.rs (BackendError):29-41](file://crates/core/src/input.rs#L29-L41)
 
 ### Цикл сообщений виснет, когда `WM_QUIT` не доходит до потока хука
@@ -447,7 +447,7 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hook.rs:68-76](file://crates/win/src/hook.rs#L68-L76)
+- [hook.rs:63-71](file://crates/win/src/hook.rs#L63-L71)
 - [lib.rs (stop_listen):47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ### Скрытые нажатия в путях синтетического ввода
@@ -457,9 +457,9 @@ flowchart TD
 Это разделение — и причина, по которой `Engine::on_key` игнорирует внедрённые события при выставленном `ignore_injected`: иначе синтетическая Ctrl+C была бы принята за пользовательскую последовательность сочетания.
 
 **Источники раздела**
-- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [hook.rs:139-162](file://crates/win/src/hook.rs#L139-L162)
 - [inject.rs:72-87](file://crates/win/src/inject.rs#L72-L87)
-- [engine.rs:268-274](file://crates/core/src/engine.rs#L268-L274)
+- [engine.rs:278-284](file://crates/core/src/engine.rs#L278-L284)
 
 ## Заключение
 

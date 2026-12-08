@@ -9,12 +9,6 @@ pub enum Side {
     Any,
 }
 
-impl Side {
-    pub fn is_exact(self) -> bool {
-        matches!(self, Side::Left | Side::Right)
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum NamedKey {
     Space,
@@ -152,49 +146,6 @@ impl KeyId {
             _ => return None,
         })
     }
-
-    pub fn known_names() -> &'static [&'static str] {
-        &[
-            "a-z",
-            "0-9",
-            "f1-f24",
-            "num0-num9",
-            "ctrl",
-            "shift",
-            "alt",
-            "win",
-            "space",
-            "enter",
-            "numenter",
-            "tab",
-            "esc",
-            "backspace",
-            "delete",
-            "insert",
-            "home",
-            "end",
-            "pgup",
-            "pgdn",
-            "up",
-            "down",
-            "left",
-            "right",
-            "minus",
-            "equals",
-            "[",
-            "]",
-            "\\",
-            ";",
-            "'",
-            ",",
-            ".",
-            "/",
-            "`",
-            "capslock",
-            "printscreen",
-            "apps",
-        ]
-    }
 }
 
 impl NamedKey {
@@ -273,6 +224,18 @@ impl Token {
         self.id == key.id && (self.side == Side::Any || self.side == key.side)
     }
 
+    /// Могут ли два токена закрыться ОДНОЙ физической клавишей.
+    ///
+    /// `ctrl` и `lctrl` — да: бессторонний `ctrl` принимает левый Ctrl, поэтому правило
+    /// `ctrl+lctrl` срабатывало бы от одного нажатия (пункт 2.8 аудита 2026-12-06). `lctrl` и
+    /// `rctrl` — нет: это две разные клавиши, и `LShift+RShift` как раз такое правило, причём
+    /// значение по умолчанию. Поэтому сравниваем не `id` и не токен целиком, а пересечение множеств
+    /// физических клавиш.
+    pub fn overlaps(self, other: Self) -> bool {
+        self.id == other.id
+            && (self.side == Side::Any || other.side == Side::Any || self.side == other.side)
+    }
+
     pub fn display(self) -> String {
         PhysicalKey {
             id: self.id,
@@ -298,9 +261,35 @@ pub enum SpecError {
     SideOnNonModifier(String),
     #[error("клавиша {0:?} указана в комбинации дважды")]
     Duplicate(String),
+    #[error(
+        "клавиши {a:?} и {b:?} пересекаются: одна физическая клавиша закрывает обе — оставьте \
+             одну сторону, а вторую возьмите другую (например, l{short}+r{short})"
+    )]
+    Overlap { a: String, b: String, short: String },
 }
 
 pub const MAX_TOKENS: usize = 4;
+
+/// Добавить клавишу в собираемую комбинацию и проверить, что она не дублирует уже принятую.
+///
+/// Проверка одна на оба источника (`parse` из текста конфига и `from_web_codes` из событий
+/// страницы): иначе правила разбора разъехались бы, и окно записи приняло бы то, что конфиг
+/// отвергает. `raw` — как клавишу назвал человек (или какой `code` пришло из браузера), чтобы в
+/// ошибке было то же слово, что он и вводил.
+fn add_token(tokens: &mut Vec<Token>, token: Token, raw: &str) -> Result<(), SpecError> {
+    if let Some(prev) = tokens.iter().find(|t| t.overlaps(token)) {
+        if prev == &token {
+            return Err(SpecError::Duplicate(raw.to_string()));
+        }
+        return Err(SpecError::Overlap {
+            a: prev.display(),
+            b: raw.to_string(),
+            short: token_short_name(token),
+        });
+    }
+    tokens.push(token);
+    Ok(())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spec {
@@ -316,15 +305,13 @@ impl Spec {
             if tokens.len() >= MAX_TOKENS {
                 return Err(SpecError::TooLong(raw.split('+').count()));
             }
-            tokens.push(parse_token(part).map_err(|e| match e {
+            let token = parse_token(part).map_err(|e| match e {
                 TokenError::Unknown => SpecError::Unknown {
                     name: part.to_string(),
                 },
                 TokenError::SideOnNonModifier => SpecError::SideOnNonModifier(part.to_string()),
-            })?);
-            if tokens[..tokens.len() - 1].contains(tokens.last().unwrap()) {
-                return Err(SpecError::Duplicate(part.to_string()));
-            }
+            })?;
+            add_token(&mut tokens, token, part)?;
         }
         if tokens.is_empty() {
             return Err(SpecError::Empty);
@@ -353,10 +340,7 @@ impl Spec {
             let Some(token) = web_code(code) else {
                 return Err(SpecError::Unknown { name: code.clone() });
             };
-            if tokens.contains(&token) {
-                return Err(SpecError::Duplicate(code.clone()));
-            }
-            tokens.push(token);
+            add_token(&mut tokens, token, code)?;
         }
         if tokens.is_empty() {
             return Err(SpecError::Empty);
@@ -369,21 +353,22 @@ impl Spec {
 
     /// Срабатывание: `completing` замкнула комбинацию (остальные клавиши уже удержаны),
     /// и ни один лишний модификатор не прижат. Порядок нажатий не важен.
+    ///
+    /// `held` — набор клавиш, а не список нажатий: одна клавиша дважды не удерживается (движок
+    /// обрабатывает автоповтор до добавления в «руки»), поэтому «список без замыкающей» — это
+    /// фильтр по срезу, а не копия с `remove` (пункт 3 аудита 2026-12-06: функция стоит в
+    /// процедуре хука и аллокация на каждое нажатие в ней лишняя).
     pub fn completes(&self, held: &[PhysicalKey], completing: PhysicalKey) -> bool {
         let Some(closing) = self.tokens.iter().position(|t| t.matches(completing)) else {
             return false;
         };
-        let mut rest = held.to_vec();
-        if let Some(pos) = rest.iter().position(|k| *k == completing) {
-            rest.remove(pos);
-        }
         if held.iter().any(|h| h.id.is_modifier() && !self.accepts(*h)) {
             return false;
         }
         self.tokens
             .iter()
             .enumerate()
-            .all(|(i, t)| i == closing || rest.iter().any(|h| t.matches(*h)))
+            .all(|(i, t)| i == closing || held.iter().any(|h| *h != completing && t.matches(*h)))
     }
 
     pub fn accepts(&self, key: PhysicalKey) -> bool {
@@ -427,6 +412,12 @@ enum TokenError {
 /// `F…` и `Numpad…` — по шаблону имени, остальное списком. Стрелки («ArrowLeft») и «PageUp» — это
 /// имена клавиш, а не сторона, поэтому их сопоставляем целиком: иначе «ArrowLeft» стало бы «стрелкой
 /// влево со стороной Left», чего в конфиге нет.
+/// Имя клавиши в том виде, в каком его пишут в конфиге (строчные, без стороны): нужен, чтобы
+/// подсказка в ошибке про пересечение была копируемой — «lctrl+rctrl», а не «LCtrl+RCtrl».
+fn token_short_name(token: Token) -> String {
+    token.id.name().to_lowercase()
+}
+
 pub fn web_code(code: &str) -> Option<Token> {
     let side = |id: KeyId, side: Side| Token { id, side };
     let plain = |id: KeyId| Token {
@@ -596,10 +587,36 @@ mod tests {
             Spec::parse("ctrl+ctrl"),
             Err(SpecError::Duplicate(_))
         ));
+        // Пункт 2.8 аудита 2026-12-06: `ctrl+lctrl` был валиден, хотя обе позиции закрывает ОДНА
+        // клавиша. Такое правило срабатывало на левый Ctrl, а человек ждал нажатия двух.
+        for spec in ["ctrl+lctrl", "lctrl+ctrl", "shift+rshift"] {
+            assert!(
+                matches!(Spec::parse(spec), Err(SpecError::Overlap { .. })),
+                "{spec} должна отвергаться как пересечение",
+            );
+        }
+        // Повтор того же токена остаётся отдельной ошибкой: подсказка про «две стороны» тут лишняя.
+        assert!(matches!(
+            Spec::parse("alt+alt"),
+            Err(SpecError::Duplicate(_))
+        ));
         assert!(matches!(
             Spec::parse("a+b+c+d+e"),
             Err(SpecError::TooLong(_))
         ));
+    }
+
+    #[test]
+    fn different_sides_of_the_same_key_stay_a_valid_pair() {
+        // Обратная сторона той же правки: `LShift+RShift` — значение по умолчанию и реальная пара из
+        // двух клавиш. Сверять надо пересечение физических клавиш, а не имя или `id` токена, иначе
+        // исправление 2.8 сломало бы собственный конфиг программы.
+        for spec in ["lshift+rshift", "lctrl+rctrl", "ctrl+shift", "lctrl+rshift"] {
+            assert!(Spec::parse(spec).is_ok(), "{spec} должна собираться");
+        }
+        // Текст подсказки — его человек читает в окне и в `--set-hotkey`.
+        let err = Spec::parse("ctrl+lctrl").unwrap_err().to_string();
+        assert!(err.contains("lctrl+rctrl"), "{err}");
     }
 
     #[test]

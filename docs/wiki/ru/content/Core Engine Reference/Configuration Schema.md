@@ -70,7 +70,7 @@ graph TB
 - [config.rs:1-553](file://crates/core/src/config.rs#L1-L553)
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
 - [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
-- [main.rs:1-1516](file://crates/app/src/main.rs#L1-L1516)
+- [main.rs:1-1667](file://crates/app/src/main.rs#L1-L1667)
 - [tray.rs:1-201](file://crates/app/src/tray.rs#L1-L201)
 
 **Источники раздела**
@@ -228,7 +228,7 @@ flowchart TD
 
 `Config::rules()` превращает сырые поля в объекты `Rule`. Для каждого непустого поля создаётся `Rule` с `press_count` `1` (hotkey) или `2` (double_hotkey), настроенным `window_ms` и `consume` из `consume_hotkey`. Важно: оба правила добавляются независимо, поэтому конфигурация `hotkey="ctrl+shift"` плюс `double_hotkey="shift"` даёт два параллельных правила — отсюда и предупреждение об общих клавишах выше.
 
-`Config::action_for(kind)` выбирает `action` для одинарного нажатия и `double_action.unwrap_or(&action)` для двойного, то есть `None` откатывается к тому же обработчику.
+Выбор действия в ядре больше не живёт: `prepare_actions` ([main.rs:1742-1756](file://crates/app/src/main.rs#L1742-L1756)) готовит `hotkey` из `action` и `double` из `double_action.unwrap_or(&action)` один раз при старте, а `Actions::for_kind` ([main.rs:1139-1148](file://crates/app/src/main.rs#L1139-L1148)) выбирает из них по виду срабатывания; отсутствие `double_action` откатывается к тому же обработчику.
 
 **Источники раздела**
 - [config.rs:341-499](file://crates/core/src/config.rs#L341-L499)
@@ -259,7 +259,7 @@ flowchart TD
 **Источники раздела**
 - [journal.rs:21-143](file://crates/core/src/journal.rs#L21-L143)
 - [config.rs:203-218](file://crates/core/src/config.rs#L203-L218)
-- [main.rs:218-235](file://crates/app/src/main.rs#L218-L235)
+- [main.rs:233-253](file://crates/app/src/main.rs#L233-L253)
 
 ### Полный пример `config.json`
 
@@ -300,7 +300,7 @@ flowchart TD
 
 **Источники раздела**
 - [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
-- [main.rs:160-210](file://crates/app/src/main.rs#L160-L210)
+- [main.rs:175-225](file://crates/app/src/main.rs#L175-L225)
 - [action.rs:79-99](file://crates/core/src/action.rs#L79-L99)
 
 ### Как запускается перезагрузка
@@ -331,14 +331,14 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [main.rs:751-763](file://crates/app/src/main.rs#L751-L763)
-- [main.rs:532-545](file://crates/app/src/main.rs#L532-L545)
+- [main.rs:775-787](file://crates/app/src/main.rs#L775-L787)
+- [main.rs:556-569](file://crates/app/src/main.rs#L556-L569)
 - [config.rs:277-333](file://crates/core/src/config.rs#L277-L333)
 
 **Источники раздела**
 - [tray.rs:451-530](file://crates/app/src/tray.rs#L451-L530)
-- [main.rs:240-244](file://crates/app/src/main.rs#L240-L244)
-- [main.rs:268-344](file://crates/app/src/main.rs#L268-L344)
+- [main.rs:258-262](file://crates/app/src/main.rs#L258-L262)
+- [main.rs:286-362](file://crates/app/src/main.rs#L286-L362)
 
 ### Разрешение программы в действиях
 
@@ -457,13 +457,13 @@ graph LR
 **Источники раздела**
 - [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
 - [config.rs:126-166](file://crates/core/src/config.rs#L126-L166)
-- [main.rs:156-210](file://crates/app/src/main.rs#L156-L210)
-- [main.rs:268-344](file://crates/app/src/main.rs#L268-L344)
+- [main.rs:171-225](file://crates/app/src/main.rs#L171-L225)
+- [main.rs:286-362](file://crates/app/src/main.rs#L286-L362)
 - [journal.rs:21-96](file://crates/core/src/journal.rs#L21-L96)
 
 ## Заключение
 
-Система конфигурации в `crates/core/src/config.rs` — компактный и хорошо ограниченный слой, который отображает маленькую декларативную JSON-поверхность на строго типизированную структуру `Config` и проверенный список `Rules`. Её решения согласованы: `deny_unknown_fields` для оборонительной типизации, Serde с `preserve_order` для правки без потерь, явные значения по умолчанию через `Default` для разумного поведения из коробки и `Vec<String>` предупреждений вместо жёстких отказов — частично неидеальная конфигурация всё равно стартует и пишет лог. Три публичные функции поиска (`locate`, `config_dir`, `log_path`) дают предсказуемое разрешение путей, а два хелпера правки (`set_hotkey`, `action_for`) держат изменения сфокусированными.
+Система конфигурации в `crates/core/src/config.rs` — компактный и хорошо ограниченный слой, который отображает маленькую декларативную JSON-поверхность на строго типизированную структуру `Config` и проверенный список `Rules`. Её решения согласованы: `deny_unknown_fields` для оборонительной типизации, Serde с `preserve_order` для правки без потерь, явные значения по умолчанию через `Default` для разумного поведения из коробки и `Vec<String>` предупреждений вместо жёстких отказов — частично неидеальная конфигурация всё равно стартует и пишет лог. Три публичные функции поиска (`locate`, `config_dir`, `log_path`) дают предсказуемое разрешение путей, а два хелпера правки (`set_hotkey`, `set_flag`) держат изменения сфокусированными.
 
 Главная ответственность за безопасность лежит на том, кто контролирует `config.json`, ведь `program` + `args` и `env` передаются в `process::Command` напрямую. Поэтому верная позиция — считать файл доверенным конфигурационным материалом, а этот документ ясно показывает, какие поля создают эту поверхность риска.
 

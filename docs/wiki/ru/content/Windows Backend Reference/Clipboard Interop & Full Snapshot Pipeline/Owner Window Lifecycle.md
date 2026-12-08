@@ -47,7 +47,7 @@
 - [window.rs:28-44](file://crates/win/src/window.rs#L28-L44)
 - [window.rs:44-70](file://crates/win/src/window.rs#L44-L70)
 - [window.rs:70-115](file://crates/win/src/window.rs#L70-L115)
-- [clipboard.rs:235-265](file://crates/win/src/clipboard.rs#L235-L265)
+- [clipboard.rs:248-289](file://crates/win/src/clipboard.rs#L248-L289)
 
 ## Структура проекта
 
@@ -84,7 +84,7 @@ graph TB
 
 **Источники диаграммы**
 - [window.rs:28-115](file://crates/win/src/window.rs#L28-L115)
-- [clipboard.rs:235-265](file://crates/win/src/clipboard.rs#L235-L265)
+- [clipboard.rs:248-289](file://crates/win/src/clipboard.rs#L248-L289)
 
 Модуль не экспортирует типов кроме `owner()` и `class_registered()`. Оба доступны через `crate::window`, что держит остальной `switch-win` в стороне от `WNDCLASSW`, `HINSTANCE`, `PCWSTR` и прочих деталей Win32.
 
@@ -248,7 +248,7 @@ graph TB
 
 **Источники диаграммы**
 - [window.rs:44-115](file://crates/win/src/window.rs#L44-L115)
-- [clipboard.rs:235-265](file://crates/win/src/clipboard.rs#L235-L265)
+- [clipboard.rs:248-289](file://crates/win/src/clipboard.rs#L248-L289)
 
 Важное для потребителей свойство: дескриптор, который возвращает `owner()`, действительно только для своего потока и только пока жив этот поток. Его нельзя класть в общепроцессное хранилище, пересылать через каналы или переиспользовать после выхода создавшего потока.
 
@@ -291,7 +291,7 @@ sequenceDiagram
 
 **Источники диаграммы**
 - [window.rs:44-115](file://crates/win/src/window.rs#L44-L115)
-- [clipboard.rs:235-265](file://crates/win/src/clipboard.rs#L235-L265)
+- [clipboard.rs:248-289](file://crates/win/src/clipboard.rs#L248-L289)
 
 ### Интеграция с буфером обмена и поверхность ошибок
 
@@ -316,7 +316,7 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [clipboard.rs:235-265](file://crates/win/src/clipboard.rs#L235-L265)
+- [clipboard.rs:248-289](file://crates/win/src/clipboard.rs#L248-L289)
 - [window.rs:44-70](file://crates/win/src/window.rs#L44-L70)
 
 ### Таблица переходов состояний
@@ -352,7 +352,7 @@ flowchart TD
 - [window.rs:28-44](file://crates/win/src/window.rs#L28-L44)
 - [window.rs:44-70](file://crates/win/src/window.rs#L44-L70)
 - [window.rs:70-115](file://crates/win/src/window.rs#L70-L115)
-- [clipboard.rs:235-265](file://crates/win/src/clipboard.rs#L235-L265)
+- [clipboard.rs:248-289](file://crates/win/src/clipboard.rs#L248-L289)
 
 ## Анализ зависимостей
 
@@ -380,7 +380,7 @@ graph LR
 **Источники диаграммы**
 - [window.rs:15-24](file://crates/win/src/window.rs#L15-L24)
 - [Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
-- [clipboard.rs:235-265](file://crates/win/src/clipboard.rs#L235-L265)
+- [clipboard.rs:248-289](file://crates/win/src/clipboard.rs#L248-L289)
 
 Циклической зависимости нет. `clipboard.rs` импортирует получение владельца, а `window.rs` не импортирует ничего, кроме `windows` и `std`. Значит, замена кода сканирования буфера не сломает семантику владения окном.
 
@@ -457,7 +457,7 @@ graph LR
 **Источники раздела**
 - [window.rs:1-28](file://crates/win/src/window.rs#L1-L28)
 - [window.rs:70-115](file://crates/win/src/window.rs#L70-L115)
-- [clipboard.rs:235-265](file://crates/win/src/clipboard.rs#L235-L265)
+- [clipboard.rs:248-289](file://crates/win/src/clipboard.rs#L248-L289)
 
 ## Заключение
 

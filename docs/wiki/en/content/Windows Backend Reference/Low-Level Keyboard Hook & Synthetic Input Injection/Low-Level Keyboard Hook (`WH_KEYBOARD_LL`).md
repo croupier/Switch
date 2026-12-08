@@ -65,16 +65,16 @@ graph TB
 ```
 
 **Diagram sources**
-- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
+- [hook.rs:1-162](file://crates/win/src/hook.rs#L1-L162)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 - [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
-- [engine.rs:8-190](file://crates/core/src/engine.rs#L8-L190)
+- [engine.rs:8-197](file://crates/core/src/engine.rs#L8-L197)
 - [journal.rs:38-124](file://crates/core/src/journal.rs#L38-L124)
 - [inject.rs:17-51](file://crates/win/src/inject.rs#L17-L51)
 
 **Section sources**
-- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
+- [hook.rs:1-162](file://crates/win/src/hook.rs#L1-L162)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 - [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 
@@ -107,7 +107,7 @@ These live in `switch_core` and are shared between the platform layers and the r
 `now_ms()` returns monotonic milliseconds since process start, derived from a lazily-initialized `Instant`.
 
 **Section sources**
-- [hook.rs:184-206](file://crates/win/src/hook.rs#L184-L206)
+- [hook.rs:141-162](file://crates/win/src/hook.rs#L141-L162)
 - [input.rs:8-59](file://crates/core/src/input.rs#L8-L59)
 
 ## Architecture Overview
@@ -151,9 +151,9 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [hook.rs:116-206](file://crates/win/src/hook.rs#L116-L206)
+- [hook.rs:73-162](file://crates/win/src/hook.rs#L73-L162)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
+- [engine.rs:278-482](file://crates/core/src/engine.rs#L278-L482)
 
 ## Detailed Component Analysis
 
@@ -176,7 +176,7 @@ The module comment documents the core reason the low-level hook was chosen. `Reg
 Note the ordering nuance: if `pump_messages` panics, step 3 never runs and `HANDLER` stays `Some(...)`. On every non-panic path — whether `pump_messages` returns `Ok` or `Err` — the cleanup runs, because it sits in `listen()` after the call. A poisoned `HANDLER` mutex is the only case that leaves the stale handler in place, which is why the reset is written as `if let Ok(mut guard)`.
 
 **Section sources**
-- [hook.rs:48-66](file://crates/win/src/hook.rs#L48-L66)
+- [hook.rs:43-61](file://crates/win/src/hook.rs#L43-L61)
 
 ### Static ownership semantics
 
@@ -187,7 +187,7 @@ Note the ordering nuance: if `pump_messages` panics, step 3 never runs and `HAND
 `quit()` is documented as safe to call even without an active hook — when `id == 0` it simply no-ops. This lets call sites (such as `stop_listen()` in `win/lib.rs`, used by console recording that needs to wake up a sleeping pump) be written without extra coordination.
 
 **Section sources**
-- [hook.rs:21-76](file://crates/win/src/hook.rs#L21-L76)
+- [hook.rs:21-71](file://crates/win/src/hook.rs#L21-L71)
 - [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ### `pump_messages()` — step-by-step walkthrough
@@ -220,10 +220,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hook.rs:116-164](file://crates/win/src/hook.rs#L116-L164)
+- [hook.rs:73-121](file://crates/win/src/hook.rs#L73-L121)
 
 **Section sources**
-- [hook.rs:116-164](file://crates/win/src/hook.rs#L116-L164)
+- [hook.rs:73-121](file://crates/win/src/hook.rs#L73-L121)
 
 ### `dispatch()` — avoiding deadlocks by bounding the critical section
 
@@ -254,10 +254,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hook.rs:166-180](file://crates/win/src/hook.rs#L166-L180)
+- [hook.rs:123-137](file://crates/win/src/hook.rs#L123-L137)
 
 **Section sources**
-- [hook.rs:166-180](file://crates/win/src/hook.rs#L166-L180)
+- [hook.rs:123-137](file://crates/win/src/hook.rs#L123-L137)
 - [engine.rs (on_key):268-466](file://crates/core/src/engine.rs#L268-L466)
 
 ### `hook_proc` — the C-ABI entrypoint
@@ -297,7 +297,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [hook.rs:139-162](file://crates/win/src/hook.rs#L139-L162)
 - [vk.rs (decode):42-64](file://crates/win/src/vk.rs#L42-L64)
 
 ### State transition diagram — install → loop → dispatch → consume/stop → cleanup
@@ -349,7 +349,7 @@ timeline
 ```
 
 **Diagram sources**
-- [hook.rs:48-206](file://crates/win/src/hook.rs#L48-L206)
+- [hook.rs:43-162](file://crates/win/src/hook.rs#L43-L162)
 - [lib.rs:37-54](file://crates/win/src/lib.rs#L37-L54)
 
 ## Dependency Analysis
@@ -408,7 +408,7 @@ Several properties of the design have direct performance implications:
 What you will observe: no keystrokes at all, and `listen()` returning `Err(BackendError::Listen(_))`. The caller writes the error into the journal through `Journal::line`, so the record carries the `BackendError::Listen` text together with a human-readable Win32 message, which usually indicates elevation or sandbox restrictions.
 
 **Section sources**
-- [hook.rs:57-131](file://crates/win/src/hook.rs#L57-L131)
+- [hook.rs:52-88](file://crates/win/src/hook.rs#L52-L88)
 - [input.rs:29-41](file://crates/core/src/input.rs#L29-L41)
 - [journal.rs:109-124](file://crates/core/src/journal.rs#L109-L124)
 
@@ -417,7 +417,7 @@ What you will observe: no keystrokes at all, and `listen()` returning `Err(Backe
 `BackendError::Listen(String)` is the sole channel by which Win32 failures leave the `unsafe` boundary of `pump_messages`. The string comes from `e.to_string()` on the underlying `windows-rs` error value. Typical contents name the Win32 API that failed (for example `SetWindowsHookExW`). Consumers should surface this verbatim in logs or status UI, because it is the only diagnostic available for hook-install problems.
 
 **Section sources**
-- [hook.rs:116-128](file://crates/win/src/hook.rs#L116-L128)
+- [hook.rs:73-85](file://crates/win/src/hook.rs#L73-L85)
 - [input.rs (BackendError):29-41](file://crates/core/src/input.rs#L29-L41)
 
 ### Stuck message pumps when `WM_QUIT` never reaches the hook thread
@@ -447,7 +447,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hook.rs:68-76](file://crates/win/src/hook.rs#L68-L76)
+- [hook.rs:63-71](file://crates/win/src/hook.rs#L63-L71)
 - [lib.rs (stop_listen):47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ### Consumed keystrokes in synthetic-input paths
@@ -457,9 +457,9 @@ When a rule responds with `Control::Consume`, the hook returns `LRESULT(1)` with
 This separation is also why `Engine::on_key` ignores injected events when `ignore_injected` is set — otherwise a synthetic Ctrl+C could be mistaken for a user shortcut sequence.
 
 **Section sources**
-- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [hook.rs:139-162](file://crates/win/src/hook.rs#L139-L162)
 - [inject.rs:72-87](file://crates/win/src/inject.rs#L72-L87)
-- [engine.rs:268-274](file://crates/core/src/engine.rs#L268-L274)
+- [engine.rs:278-284](file://crates/core/src/engine.rs#L278-L284)
 
 ## Conclusion
 

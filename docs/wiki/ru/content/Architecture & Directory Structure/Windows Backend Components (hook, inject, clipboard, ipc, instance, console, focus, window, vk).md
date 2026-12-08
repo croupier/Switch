@@ -74,7 +74,7 @@ graph TB
 
 **Источники диаграммы**  
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [main.rs:364-646](file://crates/app/src/main.rs#L364-L646)
+- [main.rs:384-670](file://crates/app/src/main.rs#L384-L670)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 
 **Источники раздела**  
@@ -96,11 +96,11 @@ graph TB
 | `vk` | Соответствие между не зависящей от платформы `PhysicalKey` и кодами `VK_*` и флагами extended | `decode(vk, extended)`, `encode(key)`, `is_extended` | Нет; чистые константы и поиск по таблицам | неотображённый виртуальный код даёт `None` (событие пропускается); не-буквенный символ или цифра вне диапазона дают `None` |
 
 **Источники раздела**  
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [crates/win/src/hook.rs:1-78](file://crates/win/src/hook.rs#L1-L78)
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [crates/win/src/clipboard.rs:1-200](file://crates/win/src/clipboard.rs#L1-L200)
 - [crates/win/src/ipc.rs:1-251](file://crates/win/src/ipc.rs#L1-L251)
-- [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
+- [crates/win/src/instance.rs:1-113](file://crates/win/src/instance.rs#L1-L113)
 - [crates/win/src/console.rs:1-187](file://crates/win/src/console.rs#L1-L187)
 - [crates/win/src/focus.rs:1-200](file://crates/win/src/focus.rs#L1-L200)
 - [crates/win/src/window.rs:1-115](file://crates/win/src/window.rs#L1-L115)
@@ -147,8 +147,8 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**  
-- [main.rs:364-646](file://crates/app/src/main.rs#L364-L646)
-- [crates/win/src/hook.rs:40-121](file://crates/win/src/hook.rs#L40-L121)
+- [main.rs:384-670](file://crates/app/src/main.rs#L384-L670)
+- [crates/win/src/hook.rs:35-78](file://crates/win/src/hook.rs#L35-L78)
 - [crates/win/src/focus.rs:88-115](file://crates/win/src/focus.rs#L88-L115)
 
 ### Сквозной путь нажатия клавиши
@@ -174,7 +174,7 @@ flowchart TD
 ```
 
 **Источники диаграммы**  
-- [crates/win/src/hook.rs:74-121](file://crates/win/src/hook.rs#L74-L121)
+- [crates/win/src/hook.rs:69-78](file://crates/win/src/hook.rs#L69-L78)
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 
 ### Гейт `DELIVERING`: одна перекодировка за раз
@@ -207,13 +207,19 @@ flowchart TD
   сработали оба правила сразу, — проигравший отправляет `Task::Busy`, чтобы в журнале была строка,
   а не молчание.
 
+Паника одной задачи рабочий поток не уносит: тела `Task::Deliver`, `Task::Caps` и `Task::LatchCaps`
+завёрнуты в `guarded`, которая пишет в журнал `worker: паника в задаче «…» — поток жив`, а процессный
+хук паники добавляет строку `panic: …` с файлом и строкой ([main.rs:1028-1125](file://crates/app/src/main.rs#L1028-L1125)).
+Если поток всё-таки умер, отказ `tx.send` поднимает `WORKER_DEAD` через `worker_gone()` и останавливает
+цикл сообщений, а `run()` выходит с ошибкой ([main.rs:74-87](file://crates/app/src/main.rs#L74-L87)).
+
 **Ссылки на раздел**
 - [main.rs:61-72](file://crates/app/src/main.rs#L61-L72)
-- [main.rs:793-797](file://crates/app/src/main.rs#L793-L797)
-- [main.rs:841-851](file://crates/app/src/main.rs#L841-L851)
-- [main.rs:882-901](file://crates/app/src/main.rs#L882-L901)
-- [main.rs:954-962](file://crates/app/src/main.rs#L954-L962)
-- [crates/core/src/engine.rs:531-542](file://crates/core/src/engine.rs#L531-L542)
+- [main.rs:817-821](file://crates/app/src/main.rs#L817-L821)
+- [main.rs:876-890](file://crates/app/src/main.rs#L876-L890)
+- [main.rs:927-950](file://crates/app/src/main.rs#L927-L950)
+- [main.rs:1018-1026](file://crates/app/src/main.rs#L1018-L1026)
+- [crates/core/src/engine.rs:547-558](file://crates/core/src/engine.rs#L547-L558)
 
 ## Подробный разбор компонентов
 
@@ -253,7 +259,7 @@ flowchart TD
 4. **Порядок в цепочке `WH_KEYBOARD_LL`** — поздняя установка перекрывает ранних установщиков. `instance.rs` существует именно для того, чтобы на сеанс был только один установщик switch.
 
 **Источники раздела**  
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [crates/win/src/hook.rs:1-78](file://crates/win/src/hook.rs#L1-L78)
 - [crates/win/src/lib.rs:40-51](file://crates/win/src/lib.rs#L40-L51)
 
 ### `inject.rs` — синтетический ввод через `SendInput`
@@ -349,7 +355,7 @@ stateDiagram-v2
 ```
 
 **Источники диаграммы**  
-- [crates/win/src/clipboard.rs:200-260](file://crates/win/src/clipboard.rs#L200-L260)
+- [crates/win/src/clipboard.rs:200-284](file://crates/win/src/clipboard.rs#L200-L284)
 - [crates/win/src/window.rs:76-115](file://crates/win/src/window.rs#L76-L115)
 
 **Источники раздела**  
@@ -410,11 +416,11 @@ sequenceDiagram
 
 **Источники диаграммы**  
 - [crates/win/src/ipc.rs:1-251](file://crates/win/src/ipc.rs#L1-L251)
-- [crates/win/src/hook.rs:56-72](file://crates/win/src/hook.rs#L56-L72)
+- [crates/win/src/hook.rs:51-67](file://crates/win/src/hook.rs#L51-L67)
 
 **Источники раздела**  
 - [crates/win/src/ipc.rs:1-251](file://crates/win/src/ipc.rs#L1-L251)
-- [main.rs:646-843](file://crates/app/src/main.rs#L646-L843)
+- [main.rs:670-878](file://crates/app/src/main.rs#L670-L878)
 
 ### `instance.rs` — единственный экземпляр через именованный мьютекс
 
@@ -439,8 +445,8 @@ sequenceDiagram
 Частая ловушка: держать `Guard` в переменной `let _` — намеренный шаг, он *не* неиспользуемый. Если убрать, мьютекс освободится до возврата из `run()`, и откроется ровно то окно гонки, о котором предупреждает комментарий.
 
 **Источники раздела**  
-- [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
-- [main.rs:364-384](file://crates/app/src/main.rs#L364-L384)
+- [crates/win/src/instance.rs:1-113](file://crates/win/src/instance.rs#L1-L113)
+- [main.rs:384-406](file://crates/app/src/main.rs#L384-L406)
 
 ### `console.rs` — подключение stdio для бинарника с `windows_subsystem = "windows"`
 
@@ -466,7 +472,7 @@ sequenceDiagram
 
 **Источники раздела**  
 - [crates/win/src/console.rs:1-187](file://crates/win/src/console.rs#L1-L187)
-- [main.rs:65-104](file://crates/app/src/main.rs#L65-L104)
+- [main.rs:65-119](file://crates/app/src/main.rs#L65-L119)
 
 ### `focus.rs` — отслеживание окна фокуса и фильтр консоли
 
@@ -500,7 +506,7 @@ flowchart TD
 
 **Источники диаграммы**  
 - [crates/win/src/focus.rs:1-200](file://crates/win/src/focus.rs#L1-L200)
-- [main.rs:514-604](file://crates/app/src/main.rs#L514-L604)
+- [main.rs:538-628](file://crates/app/src/main.rs#L538-L628)
 
 **Источники раздела**  
 - [crates/win/src/focus.rs:1-200](file://crates/win/src/focus.rs#L1-L200)
@@ -529,7 +535,7 @@ Win32 требует `HWND` для `OpenClipboard`, и после вызова `
 
 **Источники раздела**  
 - [crates/win/src/window.rs:1-115](file://crates/win/src/window.rs#L1-L115)
-- [crates/win/src/clipboard.rs:380-410](file://crates/win/src/clipboard.rs#L380-L410)
+- [crates/win/src/clipboard.rs:413-443](file://crates/win/src/clipboard.rs#L413-L443)
 
 ### `vk.rs` — соответствие констант виртуальных клавиш
 
@@ -596,7 +602,7 @@ graph LR
 - [crates/win/src/hook.rs:1-18](file://crates/win/src/hook.rs#L1-L18)
 - [crates/win/src/inject.rs:1-18](file://crates/win/src/inject.rs#L1-L18)
 - [crates/win/src/clipboard.rs:1-40](file://crates/win/src/clipboard.rs#L1-L40)
-- [main.rs:364-646](file://crates/app/src/main.rs#L364-L646)
+- [main.rs:384-670](file://crates/app/src/main.rs#L384-L670)
 
 Сводка связности:
 
@@ -658,8 +664,8 @@ graph LR
 **Источники раздела**  
 - [crates/win/src/clipboard.rs:1-40](file://crates/win/src/clipboard.rs#L1-L40)
 - [crates/win/src/ipc.rs:190-251](file://crates/win/src/ipc.rs#L190-L251)
-- [crates/win/src/hook.rs:40-90](file://crates/win/src/hook.rs#L40-L90)
-- [main.rs:684-764](file://crates/app/src/main.rs#L684-L764)
+- [crates/win/src/hook.rs:35-73](file://crates/win/src/hook.rs#L35-L73)
+- [main.rs:708-788](file://crates/app/src/main.rs#L708-L788)
 
 ## Заключение
 

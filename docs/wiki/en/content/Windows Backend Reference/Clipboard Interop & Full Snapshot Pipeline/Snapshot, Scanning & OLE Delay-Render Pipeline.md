@@ -19,7 +19,7 @@
 9. [Conclusion](#conclusion)
 
 ## Introduction
-This document explains the clipboard scanning and snapshot pipeline implemented for Windows: how `WinClipboard` opens the clipboard, enumerates formats, classifies them into a `BufferKind`, reads block contents, falls back to OLE delay-rendered formats, and returns an ownership-safe `Backup`. It cross-references the public model declared in `switch-core`: `Peek`, `Backup` and `BufferKind`, including the field-level contract that the engine relies on (`lost` vs `lost_content`, `is_complete()`, `is_safe_to_replace()`). The goal is to make every call site, ownership rule, and decision point traceable to source lines, with diagrams and a decision table for readers who are not deeply familiar with Win32.
+This document explains the clipboard scanning and snapshot pipeline implemented for Windows: how `WinClipboard` opens the clipboard, enumerates formats, classifies them into a `BufferKind`, reads block contents, falls back to OLE delay-rendered formats, and returns an ownership-safe `Backup`. It cross-references the public model declared in `switch-core`: `Peek`, `Backup` and `BufferKind`, including the field-level contract that the engine relies on (`lost` vs `lost_content`, `is_safe_to_replace()`). The goal is to make every call site, ownership rule, and decision point traceable to source lines, with diagrams and a decision table for readers who are not deeply familiar with Win32.
 
 ## Project Structure
 The Windows clipboard subsystem lives in one crate (`switch-win`) and depends on the core crate.
@@ -56,7 +56,6 @@ The core declares three public types plus two traits.
 | `BufferKind` | core | enum | `Empty`, `Text`, `Image`, `Files`, `Mixed`. Computed from the format list **before** reading any bytes; decides what to capture and how to restore. |
 | `Peek` | core | `text: Option<String>`<br/>`extra: Vec<String>`<br/>`whole_line: bool`<br/>`kind: BufferKind` | Lightweight, side-effect-free view of the buffer: readable text plus non-text format names and a line-copy marker flag used by the engine. |
 | `Backup` | core | `captured: Vec<String>`<br/>`lost: Vec<String>`<br/>`lost_content: Vec<String>`<br/>`kind: BufferKind` | Full snapshot record. `captured` — ids whose bytes were read. `lost` — formats readable was rejected or returned null. `lost_content` — subset of `lost` that would irreversibly degrade the user's payload (images, files, rich text, HTML). |
-| `Backup::is_complete()` | core | `self.lost.is_empty()` | True when *nothing* was lost; only then can we guarantee byte-exact restoration. |
 | `Backup::is_safe_to_replace()` | core | `self.lost_content.is_empty()` | True when nothing *essential* was lost; allows the pipeline to proceed because loss is limited to service marks (e.g. editor line markers) that cannot be restored anyway. |
 
 Key contracts that drive engine decisions:
@@ -66,9 +65,9 @@ Key contracts that drive engine decisions:
 - `Backup::kind` is the exact kind computed from the format list prior to any byte access, so `restore` uses the same classification as `snapshot`.
 
 **Section sources**
-- [clipboard.rs:1-191](file://crates/core/src/clipboard.rs#L1-L191)
-- [clipboard.rs:192-294](file://crates/core/src/clipboard.rs#L192-L294)
-- [clipboard.rs:295-506](file://crates/core/src/clipboard.rs#L295-L506)
+- [clipboard.rs:1-186](file://crates/core/src/clipboard.rs#L1-L186)
+- [clipboard.rs:187-293](file://crates/core/src/clipboard.rs#L187-L293)
+- [clipboard.rs:294-566](file://crates/core/src/clipboard.rs#L294-L566)
 
 ## Architecture Overview
 The pipeline is a sequence of well-defined phases. Each phase has a clear entry point, invariants, and an exit condition.
@@ -274,11 +273,12 @@ The core's `recode_selection` pipeline performs these steps after the platform l
 2. Attempt copy / wait-change loop; a whole-line marker suppresses insertion.
 3. Recode, optionally fall back to `select_word` once.
 4. Write text, paste, re-select the inserted span, sleep for `settle`, then `restore()`.
+5. The failure path is insured: if our own `Ctrl+C` already put text into the clipboard, `recode_pass` restores the snapshot before it returns an error ([clipboard.rs:437-444](file://crates/core/src/clipboard.rs#L437-L444)), and the `recode_selection` wrapper calls `restore()` on any `Err`, appending «буфер остался с нашей копией, снимок не вернулся: …» when that restore failed too ([clipboard.rs:312-343](file://crates/core/src/clipboard.rs#L312-L343)).
 
 This means `Backup::lost_content` is the single most important field for correctness: non-empty it halts the entire conversion path defensively.
 
 **Section sources**
-- [clipboard.rs:295-506](file://crates/core/src/clipboard.rs#L295-L506)
+- [clipboard.rs:294-566](file://crates/core/src/clipboard.rs#L294-L566)
 
 ## Dependency Analysis
 
@@ -334,4 +334,4 @@ Coupling summary:
 - [clipboard.rs:620-770](file://crates/win/src/clipboard.rs#L620-L770)
 
 ## Conclusion
-The `WinClipboard` implementation turns the fragile, asynchronous Win32 clipboard API into a deterministic two-phase snapshot: enumerate-and-classify first, then read blocks, falling back to an OLE round trip for delay-rendered formats. Ownership boundaries are explicit — `get` paths lock and copy out, `set` paths allocate and transfer ownership, and `render_pending` takes and releases `STGMEDIUM` deterministically. The `Backup` model's split between `lost` and `lost_content`, together with `is_complete()` and `is_safe_to_replace()`, gives the engine precise control: refuse to touch the buffer whenever essential content (images, files, rich text, HTML) cannot be recovered, while tolerating service-only losses such as editor line-copy markers or the redundant `CF_BITMAP` handle for image buffers. Retry, backoff, and the empty-list re-read guard make the pipeline resilient against competing processes that briefly hold the clipboard.
+The `WinClipboard` implementation turns the fragile, asynchronous Win32 clipboard API into a deterministic two-phase snapshot: enumerate-and-classify first, then read blocks, falling back to an OLE round trip for delay-rendered formats. Ownership boundaries are explicit — `get` paths lock and copy out, `set` paths allocate and transfer ownership, and `render_pending` takes and releases `STGMEDIUM` deterministically. The `Backup` model's split between `lost` and `lost_content`, together with `is_safe_to_replace()`, gives the engine precise control: refuse to touch the buffer whenever essential content (images, files, rich text, HTML) cannot be recovered, while tolerating service-only losses such as editor line-copy markers or the redundant `CF_BITMAP` handle for image buffers. Retry, backoff, and the empty-list re-read guard make the pipeline resilient against competing processes that briefly hold the clipboard.

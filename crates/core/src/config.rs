@@ -377,8 +377,9 @@ impl Config {
         //    «Caps, потом Ctrl+Shift» не сработал бы никогда: к моменту отпускания Shift в руках
         //    всё ещё висел бы Caps.
         // 2) Вид правила попадает в журнал (`fired: rule=caps_layout`) и в выбор действия
-        //    (`Config::action_for`), поэтому у переключателя есть собственная идентифицируемая
-        //    сущность, а не скрытая ветка внутри обработчика Shift.
+        //    (рабочий поток берёт `double_action` для двойного правила и ничего не берёт для
+        //    Caps — см. `prepare` и `deliver` в crates/app/src/main.rs), поэтому у переключателя
+        //    есть собственная идентифицируемая сущность, а не скрытая ветка внутри Shift.
         //
         // `consume: false` принципиально: прятать нажатие мы начинаем только когда УЖЕ решили, что
         // это короткий тап, — решение принимается на отпускании по порогу, см. модуль `engine`.
@@ -482,20 +483,6 @@ impl Config {
             }
         }
         warnings
-    }
-
-    pub fn action_for(&self, kind: RuleKind) -> &Action {
-        match kind {
-            RuleKind::Hotkey => &self.action,
-            // Двойное нажатие — то же действие, что у одиночного, если своё не задано.
-            RuleKind::DoubleHotkey => self.double_action.as_ref().unwrap_or(&self.action),
-            // Caps-переключатель действия не запускает: он меняет раскладку, а не вызывает
-            // заглушку. Ветка нужна, чтобы компилятор заставил задуматься над новым видом правила,
-            // а не выдал `action` по умолчанию. Возвращаемое значение здесь не используется:
-            // рабочий поток для RuleKind::CapsLayout делает свою работу (меняет раскладку) и к
-            // `action_for` не обращается — см. `deliver` в crates/app/src/main.rs.
-            RuleKind::CapsLayout => &self.action,
-        }
     }
 }
 
@@ -1005,5 +992,53 @@ mod tests {
             "{:?}",
             pair.validate()
         );
+    }
+
+    #[test]
+    fn load_creates_a_missing_file_and_reports_it_once() {
+        // Пункт 5 аудита 2026-12-06: `created = true` — единственная ветка, где программа пишет на
+        // диск без явной команды человека, и именно на неё опирается `--init`. Каталог в проверке
+        // заведомо несуществующий: `load` обязан создать и его, а не только файл.
+        let dir = std::env::temp_dir().join(format!(
+            "qex-switch-init-{}-{}",
+            std::process::id(),
+            uuid_like()
+        ));
+        let path = dir.join("config.json");
+        let first = load(Some(&path)).expect("создание конфига не должно падать");
+        assert!(
+            first.created,
+            "первый запуск обязан сказать, что файл создан"
+        );
+        assert_eq!(
+            first.dir, dir,
+            "относительные пути действий разрешаются от каталога конфига"
+        );
+        assert!(path.is_file(), "файл должен остаться на диске");
+        // Второй запуск читает то, что создал первый: иначе «значения по умолчанию» в памяти
+        // разошлись бы с файлом, и человек правил бы не то, что видит.
+        let second = load(Some(&path)).expect("повторный запуск читает созданный файл");
+        assert!(!second.created, "второй запуск ничего не создаёт");
+        assert_eq!(second.config, first.config, "файл = значения по умолчанию");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_directory_instead_of_a_file_is_an_error_not_a_rewrite() {
+        // `fs::read_to_string` на каталоге даёт не `NotFound`, поэтому ветка создания не
+        // срабатывает и путь остаётся объяснённым отказом. Проверка держит этот порядок: молча
+        // перезаписать каталог конфигом — худший из возможных исходов.
+        let dir = std::env::temp_dir().join(format!(
+            "qex-switch-dir-{}-{}",
+            std::process::id(),
+            uuid_like()
+        ));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let err = load(Some(&dir))
+            .err()
+            .expect("каталог вместо файла — ошибка");
+        assert!(format!("{err}").contains("qex-switch-dir"), "{err}");
+        assert!(dir.is_dir(), "каталог обязан остаться на месте");
+        fs::remove_dir_all(&dir).ok();
     }
 }

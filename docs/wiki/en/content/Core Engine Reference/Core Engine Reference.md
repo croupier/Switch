@@ -119,12 +119,12 @@ Configuration resolution flows through `locate` / `load`, which feed `Config::ru
 
 `validate()` produces human-readable warnings when both rules are empty, when `double_press_window_ms == 0` with a non-empty double spec, or — most importantly — when `double_hotkey` shares any token with `hotkey`, because such a shared key would fire twice.
 
-`rules()` converts the spec strings into `Vec<Rule>`; `action_for(kind)` picks `action` or `double_action` depending on `RuleKind`.
+`rules()` converts the spec strings into `Vec<Rule>`. Choosing between `action` and `double_action` belongs to the application layer: `prepare_actions` builds both at startup ([main.rs:1742-1756](file://crates/app/src/main.rs#L1742-L1756)) and `Actions::for_kind` selects by rule kind ([main.rs:1139-1148](file://crates/app/src/main.rs#L1139-L1148)).
 
 **Section sources**
 - [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
 - [config.rs:155-276](file://crates/core/src/config.rs#L155-L276)
-- [config.rs:334-499](file://crates/core/src/config.rs#L334-L499)
+- [config.rs:334-487](file://crates/core/src/config.rs#L334-L487)
 
 ### `Rule`, `RuleKind`, `Fire`, `Outcome`
 
@@ -170,8 +170,8 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
-- [action.rs:28-99](file://crates/core/src/action.rs#L28-L99)
+- [engine.rs:278-482](file://crates/core/src/engine.rs#L278-L482)
+- [action.rs:28-104](file://crates/core/src/action.rs#L28-L104)
 - [input.rs:21-52](file://crates/core/src/input.rs#L21-L52)
 
 ## Detailed Component Analysis
@@ -182,7 +182,7 @@ sequenceDiagram
 
 `Side` disambiguates left vs right modifier variants with `Left`, `Right`, and `Any`. `PhysicalKey` pairs a `KeyId` with a `Side` and exposes `display()` producing canonical forms such as `LCtrl` and `RShift`. `Token` is the parsed half of a spec token; `matches(key)` applies the side filter.
 
-`SpecError` reports `Empty`, `TooLong(usize)` (max `MAX_TOKENS = 4`), `Unknown { name }`, `SideOnNonModifier(String)`, and `Duplicate(String)`. `Spec::parse` splits on `+`, trims each part, enforces the token limit, parses with `parse_token` (which accepts `l`/`r` prefixes only for modifiers and forbids repeats), and stores both the tokens and the original `raw` string so round-tripping preserves case. `completes(held, completing)` checks that one token matches the closing key, that no extra modifier besides those in the spec is pressed, and that every remaining token still appears among the held keys — i.e., order is irrelevant. `accepts(key)` is the subset test used to invalidate armed double rules when any unrelated key breaks the sequence. `same_keys(a, b)` compares two held sets by membership. `known_names()` returns a static list of names that parse and display back correctly, guarded by tests.
+`SpecError` reports `Empty`, `TooLong(usize)` (max `MAX_TOKENS = 4`), `Unknown { name }`, `SideOnNonModifier(String)`, and `Duplicate(String)`. `Spec::parse` splits on `+`, trims each part, enforces the token limit, parses with `parse_token` (which accepts `l`/`r` prefixes only for modifiers and forbids repeats), and stores both the tokens and the original `raw` string so round-tripping preserves case. `completes(held, completing)` checks that one token matches the closing key, that no extra modifier besides those in the spec is pressed, and that every remaining token still appears among the held keys — i.e., order is irrelevant. `accepts(key)` is the subset test used to invalidate armed double rules when any unrelated key breaks the sequence. `same_keys(a, b)` compares two held sets by membership. `KeyId::parse` and `parse_named` accept the names, `KeyId::name` and `NamedKey::name` render them, and the test `every_displayed_name_parses_back` keeps every displayed name re-parsable.
 
 ```mermaid
 flowchart TD
@@ -202,13 +202,13 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hotkey.rs:286-346](file://crates/core/src/hotkey.rs#L286-L346)
-- [hotkey.rs:514-540](file://crates/core/src/hotkey.rs#L514-L540)
+- [hotkey.rs:249-333](file://crates/core/src/hotkey.rs#L249-L333)
+- [hotkey.rs:505-531](file://crates/core/src/hotkey.rs#L505-L531)
 
 **Section sources**
-- [hotkey.rs:6-119](file://crates/core/src/hotkey.rs#L6-L119)
-- [hotkey.rs:201-285](file://crates/core/src/hotkey.rs#L201-L285)
-- [hotkey.rs:306-417](file://crates/core/src/hotkey.rs#L306-L417)
+- [hotkey.rs:6-113](file://crates/core/src/hotkey.rs#L6-L113)
+- [hotkey.rs:152-248](file://crates/core/src/hotkey.rs#L152-L248)
+- [hotkey.rs:295-402](file://crates/core/src/hotkey.rs#L295-L402)
 
 ### `engine` — The Rule-Matching State Machine
 
@@ -273,13 +273,13 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
-- [engine.rs:477-542](file://crates/core/src/engine.rs#L477-L542)
+- [engine.rs:278-482](file://crates/core/src/engine.rs#L278-L482)
+- [engine.rs:493-558](file://crates/core/src/engine.rs#L493-L558)
 
 **Section sources**
 - [engine.rs:8-53](file://crates/core/src/engine.rs#L8-L53)
-- [engine.rs:108-190](file://crates/core/src/engine.rs#L108-L190)
-- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
+- [engine.rs:108-197](file://crates/core/src/engine.rs#L108-L197)
+- [engine.rs:278-482](file://crates/core/src/engine.rs#L278-L482)
 
 ### `recode` — Physical-Key Character Tables
 
@@ -317,7 +317,7 @@ flowchart TD
 `action.rs` turns a configured `Action` into a spawned process. `resolve(action, config_dir, exe_dir)` validates that `program` is non-empty, treats absolute paths literally, and otherwise searches `[config_dir, exe_dir]` in order, trying the exact path first and then appending `.exe`. The resolved `cwd` is always the config directory. `describe(fire)` builds the `QEX_RULE`, `QEX_SPEC`, `QEX_KEYS`, and `QEX_AT_MS` environment variables from the fired `Fire`; `run()` spawns with `stdin`/`stdout`/`stderr` closed and sets `CREATE_NO_WINDOW` on Windows so GUI binaries do not inherit the console.
 
 **Section sources**
-- [action.rs:28-99](file://crates/core/src/action.rs#L28-L99)
+- [action.rs:28-104](file://crates/core/src/action.rs#L28-L104)
 
 ### `journal` — Timestamped Logging
 
@@ -377,7 +377,7 @@ Common failure modes surfaced by explicit errors:
 | --- | --- | --- | --- |
 | `SpecError::Empty` | `hotkey` | Combined spec string is blank or contains only whitespace | Supply at least one valid key |
 | `SpecError::TooLong(n)` | `hotkey` | More than `MAX_TOKENS = 4` keys joined by `+` | Reduce combination length |
-| `SpecError::Unknown { name }` | `hotkey` | Typo or unsupported token in spec | Check `known_names()`; only letters, digits, f1-f24, num0-num9, and named keys are accepted |
+| `SpecError::Unknown { name }` | `hotkey` | Typo or unsupported token in spec | Check the `KeyId::parse`/`parse_named` lexicon; only letters, digits, f1-f24, num0-num9, and named keys are accepted |
 | `SpecError::SideOnNonModifier` | `hotkey` | `l`/`r` prefix used on a non-modifier key | Omit the side prefix |
 | `SpecError::Duplicate(name)` | `hotkey` | Same key listed twice | Remove the repeat |
 | Config parse error naming `word_hotkey` | `config` | `#[serde(deny_unknown_fields)]` rejects removed/deprecated fields | Use only documented keys |
@@ -387,9 +387,9 @@ Common failure modes surfaced by explicit errors:
 | Silent mode after restart | `engine` | Both `hotkey` and `double_hotkey` empty | `validate` warns; supply at least one |
 
 **Section sources**
-- [hotkey.rs:286-305](file://crates/core/src/hotkey.rs#L286-L305)
+- [hotkey.rs:249-294](file://crates/core/src/hotkey.rs#L249-L294)
 - [config.rs:126-166](file://crates/core/src/config.rs#L126-L166)
-- [config.rs:410-486](file://crates/core/src/config.rs#L410-L486)
+- [config.rs:411-487](file://crates/core/src/config.rs#L411-L487)
 - [action.rs:10-20](file://crates/core/src/action.rs#L10-L20)
 - [input.rs:30-52](file://crates/core/src/input.rs#L30-L52)
 
@@ -442,8 +442,8 @@ The configuration schema is defined by `Config`/`Action` with `serde(default)` a
 Invalid expressions produce descriptive `SpecError` variants — for example, `lq`, `lspace`, `ctrl+ctrl`, `a+b+c+d+e`, and misspelled names like `ctrl+shit`.
 
 **Section sources**
-- [hotkey.rs:70-119](file://crates/core/src/hotkey.rs#L70-L119)
-- [hotkey.rs:120-198](file://crates/core/src/hotkey.rs#L120-L198)
+- [hotkey.rs:64-113](file://crates/core/src/hotkey.rs#L64-L113)
+- [hotkey.rs:114-149](file://crates/core/src/hotkey.rs#L114-L149)
 
 ### Subscribing to `EventHandler`
 
@@ -457,8 +457,8 @@ The `Engine` is constructed with `Engine::new(rules, ignore_injected)`; the list
 
 **Section sources**
 - [input.rs:21-52](file://crates/core/src/input.rs#L21-L52)
-- [engine.rs:192-216](file://crates/core/src/engine.rs#L192-L216)
-- [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)
+- [engine.rs:199-226](file://crates/core/src/engine.rs#L199-L226)
+- [action.rs:69-104](file://crates/core/src/action.rs#L69-L104)
 
 ### Relationship Between Modules
 
@@ -476,6 +476,6 @@ graph TB
 ```
 
 **Diagram sources**
-- [config.rs:173-402](file://crates/core/src/config.rs#L173-L402)
-- [engine.rs:92-190](file://crates/core/src/engine.rs#L92-L190)
-- [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)
+- [config.rs:173-403](file://crates/core/src/config.rs#L173-L403)
+- [engine.rs:92-197](file://crates/core/src/engine.rs#L92-L197)
+- [action.rs:69-104](file://crates/core/src/action.rs#L69-L104)

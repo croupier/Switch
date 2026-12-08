@@ -23,8 +23,7 @@ use std::time::Duration;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardLayout, GetKeyboardLayoutList, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS,
-    KEYBDINPUT, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC,
-    MapVirtualKeyW, SendInput, VIRTUAL_KEY,
+    KEYBDINPUT, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
 };
 use windows::core::PCWSTR;
 // Фокусное окно: раскладка принадлежит его потоку ввода, а не нашему.
@@ -42,12 +41,11 @@ const LEGACY_SUBKEY: &str = r"Control\Keyboard Layout";
 const LEGACY_VALUE: &str = "Toggle\0Hotkey";
 
 // VK-коды модификаторов. Держим их именованными константами, чтобы список комбинаций читался без
-// справочника: 0x10 Shift, 0x11 Ctrl, 0x12 Alt, 0x14 Caps Lock, 0xA5 правый Alt (он же AltGr).
+// справочника: 0x10 Shift, 0x11 Ctrl, 0x12 Alt, 0x14 Caps Lock.
 const VK_SHIFT: u16 = 0x10;
 const VK_CONTROL: u16 = 0x11;
 const VK_MENU: u16 = 0x12;
 const VK_CAPITAL: u16 = 0x14;
-const VK_RMENU: u16 = 0xA5;
 
 /// Системный дефолт переключателя: левые Alt+Shift. Применяем, когда параметр в реестре отсутствует
 /// (значит, пользователь ничего не менял) или когда значение нам незнакомо.
@@ -61,7 +59,8 @@ pub const DEFAULT_CHORD: [u16; 2] = [VK_MENU, VK_SHIFT];
 ///
 /// Значения «3» и «5» здесь сознательно НЕ разобраны: достоверного соответствия у нас нет, а
 /// догадка стоила бы того, что человек с ненастроенным переключателем получил бы в приложение
-/// правый Alt. Такие значения уходят в запасной Alt+Shift и видны в журнале.
+/// правый Alt. Такие значения уходят в запасной Alt+Shift и видны в журнале. По той же причине в
+/// `describe` нет имени для правого Alt: комбинация с ним сюда не попадает ниоткуда.
 fn hotkey_codes(raw: &str) -> Option<Vec<u16>> {
     let chord: &[u16] = match raw.trim() {
         // Left ALT + SHIFT
@@ -226,6 +225,45 @@ fn tap_caps() -> String {
     format!("SendInput принял {sent} из 2")
 }
 
+/// Строка журнала об одной попытке переключения — чистая функция, без Win32.
+///
+/// Разбор вынесен отдельно намеренно: сам ход трогает живую систему (реестр, `SendInput`, фокусное
+/// окно), а такие вещи, как «ни одного события не приняли», хочется проверять тестами, а не
+/// нажатиями.
+///
+/// `wanted` — сколько событий обязан принять `SendInput` (нажатие и отпускание каждой клавиши),
+/// `sent` — сколько принял. Это пункт 2.3 аудита 2026-12-06: возврат `press_chord` раньше
+/// игнорировался, и журнал писал правдоподобную строку даже когда система не взяла ни одного
+/// события. Для сравнения: `crates/win/src/inject.rs:43-49` превращает недосыл в ошибку.
+fn layout_note(toggle: &Toggle, wanted: u32, sent: u32, before: u32, after: u32) -> String {
+    let chord = describe(&toggle.chord);
+    if sent == 0 {
+        return format!(
+            "{} → {chord} : SendInput не принял ни одного события (0 из {wanted}) — раскладку не меняли",
+            toggle.note
+        );
+    }
+    format!(
+        "{} → {chord} : раскладка {:08X} → {:08X}{}{}",
+        toggle.note,
+        before,
+        after,
+        if before == after {
+            " (без изменений)"
+        } else {
+            ""
+        },
+        // Частичный приём — это половина нажатой комбинации: модификатор дошёл, а вторая клавиша
+        // нет. Такое молча проходит как «без изменений», и без отдельной цифры в журнале его не
+        // отличить от честного «переключатель дошёл, но раскладка та же».
+        if sent == wanted {
+            String::new()
+        } else {
+            format!(", принято {sent} из {wanted}")
+        },
+    )
+}
+
 /// То же, что [`switch_layout`], но с уже известной комбинацией: тап по Caps читает реестр один раз
 /// и тут же проверяет, не является ли переключателем сама Caps.
 fn switch_layout_with(toggle: &Toggle) -> String {
@@ -233,23 +271,13 @@ fn switch_layout_with(toggle: &Toggle) -> String {
         return String::from("раскладка одна — переключать нечего");
     }
     let before = current_layout();
-    press_chord(&toggle.chord);
+    // Каждой клавише соответствуют два события: вниз и вверх.
+    let wanted = toggle.chord.len() as u32 * 2;
+    let sent = press_chord(&toggle.chord);
     // Система обрабатывает переключение асинхронно (через ту же цепочку хуков), поэтому состояние
     // читаем после короткой паузы — иначе журнал показал бы старую раскладку даже при успехе.
     sleep(Duration::from_millis(30));
-    let after = current_layout();
-    format!(
-        "{} → {} : раскладка {:08X} → {:08X}{}",
-        toggle.note,
-        describe(&toggle.chord),
-        before,
-        after,
-        if before == after {
-            " (без изменений)"
-        } else {
-            ""
-        }
-    )
+    layout_note(toggle, wanted, sent, before, current_layout())
 }
 
 /// Человекочитаемое имя комбинации для журнала («Alt+Shift»).
@@ -260,7 +288,6 @@ fn describe(chord: &[u16]) -> String {
             VK_SHIFT => "Shift",
             VK_CONTROL => "Ctrl",
             VK_MENU => "Alt",
-            VK_RMENU => "AltGr",
             VK_CAPITAL => "CapsLock",
             _ => "?",
         })
@@ -355,8 +382,49 @@ mod tests {
     }
 
     #[test]
-    fn chord_names_stay_short_enough_for_the_journal() {
+    fn names_of_parsed_chords_are_the_ones_the_journal_prints() {
         assert_eq!(describe(&[VK_MENU, VK_SHIFT]), "Alt+Shift");
-        assert_eq!(describe(&[VK_RMENU]), "AltGr");
+        assert_eq!(describe(&[VK_CONTROL, VK_SHIFT]), "Ctrl+Shift");
+        assert_eq!(describe(&[VK_CAPITAL]), "CapsLock");
+    }
+
+    #[test]
+    fn a_rejected_injection_is_reported_as_no_attempt() {
+        // Пункт 2.3: ноль принятых событий — это не «переключатель не сработал», это «нас не
+        // послушали». Разница для человека: во втором случае модификаторы даже не дошли до окна.
+        let toggle = Toggle {
+            chord: vec![VK_CONTROL, VK_SHIFT],
+            note: "по реестру: Ctrl+Shift".into(),
+        };
+        let line = layout_note(&toggle, 4, 0, 0x0409_0409, 0x0409_0409);
+        assert!(
+            line.contains("не принял ни одного события (0 из 4)"),
+            "{line}"
+        );
+        assert!(line.contains("раскладку не меняли"), "{line}");
+        assert!(
+            !line.contains("раскладка 0409"),
+            "настоящий отказ, а не «без изменений»"
+        );
+    }
+
+    #[test]
+    fn a_partial_injection_shows_the_accepted_count() {
+        let toggle = Toggle {
+            chord: vec![VK_MENU, VK_SHIFT],
+            note: "по реестру: Alt+Shift".into(),
+        };
+        // Принято меньше половины: дошёл, например, только Alt.
+        let partial = layout_note(&toggle, 4, 3, 0x0419_0419, 0x0419_0419);
+        assert!(
+            partial.contains("(без изменений), принято 3 из 4"),
+            "{partial}"
+        );
+        // Все события на месте, но раскладка та же — это другой случай, и цифры в нём нет.
+        let full = layout_note(&toggle, 4, 4, 0x0419_0419, 0x0409_0409);
+        assert_eq!(
+            full,
+            "по реестру: Alt+Shift → Alt+Shift : раскладка 04190419 → 04090409"
+        );
     }
 }

@@ -131,11 +131,11 @@ Key observations about the layout:
 - [crates/core/src/lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 - [crates/core/src/engine.rs:8-137](file://crates/core/src/engine.rs#L8-L137)
-- [crates/core/src/action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
+- [crates/core/src/action.rs:1-104](file://crates/core/src/action.rs#L1-L104)
 - [crates/core/src/config.rs:171-295](file://crates/core/src/config.rs#L171-L295)
 - [crates/core/src/recode.rs:26-90](file://crates/core/src/recode.rs#L26-L90)
 - [crates/core/src/journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
-- [clipboard.rs:21-156](file://crates/core/src/clipboard.rs#L21-L156)
+- [clipboard.rs:21-151](file://crates/core/src/clipboard.rs#L21-L151)
 
 ## Architecture Overview
 At runtime, the app starts a Windows message-loop thread that installs a low-level keyboard hook. Incoming keystrokes are translated into `KeyEvent`s and fed to the engine, which produces an `Outcome{fires, consume, caps}`. Consumed events prevent the keystroke from reaching applications; fired outcomes launch actions or trigger clipboard recoding. A single combination is decided when the whole chord is released, so it hides nothing retroactively; `consume` belongs to the double rule and the Caps tap.
@@ -178,12 +178,12 @@ graph TB
 ```
 
 **Diagram sources**
-- [crates/win/src/hook.rs:116-206](file://crates/win/src/hook.rs#L116-L206)
-- [crates/core/src/engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
-- [crates/core/src/action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
+- [crates/win/src/hook.rs:73-162](file://crates/win/src/hook.rs#L73-L162)
+- [crates/core/src/engine.rs:278-482](file://crates/core/src/engine.rs#L278-L482)
+- [crates/core/src/action.rs:1-104](file://crates/core/src/action.rs#L1-L104)
 - [crates/core/src/recode.rs:91-197](file://crates/core/src/recode.rs#L91-L197)
 - [crates/core/src/journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
-- [crates/win/src/instance.rs:12-60](file://crates/win/src/instance.rs#L12-L60)
+- [crates/win/src/instance.rs:14-71](file://crates/win/src/instance.rs#L14-L71)
 - [crates/win/src/ipc.rs:45-105](file://crates/win/src/ipc.rs#L45-L105)
 - [crates/win/src/focus.rs:22-95](file://crates/win/src/focus.rs#L22-L95)
 
@@ -239,7 +239,7 @@ classDiagram
 **Diagram sources**
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 - [crates/win/src/lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
-- [crates/win/src/hook.rs:49-68](file://crates/win/src/hook.rs#L49-L68)
+- [crates/win/src/hook.rs:44-63](file://crates/win/src/hook.rs#L44-L63)
 
 **Section sources**
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
@@ -276,17 +276,17 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [crates/core/src/engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
+- [crates/core/src/engine.rs:278-482](file://crates/core/src/engine.rs#L278-L482)
 
 **Section sources**
-- [crates/core/src/engine.rs:165-466](file://crates/core/src/engine.rs#L165-L466)
+- [crates/core/src/engine.rs:165-482](file://crates/core/src/engine.rs#L165-L482)
 
 ### Hotkey Spec Parsing
-`hotkey` defines `Side`, `NamedKey`, `KeyId`, and `PhysicalKey` plus `Spec` and `SpecError`. Key names are normalized (case-insensitive), supporting aliases such as `win/windows/super/meta/cmd`, `ctrl/control`, `alt/option`, `backspace/bs`, `num`-prefixed numpad entries, `f1..f24`, and named keys like `space`, `enter`, `tab`, `escape`, and punctuation. `known_names()` documents the complete lexicon used by CLI prompts and tests.
+`hotkey` defines `Side`, `NamedKey`, `KeyId`, and `PhysicalKey` plus `Spec` and `SpecError`. Key names are normalized (case-insensitive), supporting aliases such as `win/windows/super/meta/cmd`, `ctrl/control`, `alt/option`, `backspace/bs`, `num`-prefixed numpad entries, `f1..f24`, and named keys like `space`, `enter`, `tab`, `escape`, and punctuation. The whole lexicon lives in `KeyId::parse` and `parse_named`; there is no separate name list, and the test `every_displayed_name_parses_back` keeps every displayed name re-parsable.
 
 **Section sources**
-- [crates/core/src/hotkey.rs:6-199](file://crates/core/src/hotkey.rs#L6-L199)
-- [crates/core/src/hotkey.rs:286-430](file://crates/core/src/hotkey.rs#L286-L430)
+- [crates/core/src/hotkey.rs:6-150](file://crates/core/src/hotkey.rs#L6-L150)
+- [crates/core/src/hotkey.rs:249-421](file://crates/core/src/hotkey.rs#L249-L421)
 
 ### Clipboard Recode Tables
 `recode` maps physical key codes (`Virtual-Key` values) to paired Latin/Cyrillic characters in static arrays: `LETTERS` (0x41..=0x5A), `DIGITS` (0x30..=0x39), and `OEM` punctuation. The lookup table is built lazily once via `OnceLock` and supports bidirectional substitution, excluding ambiguous pairs reported by `skipped()`. Tests anchor both directions and documented ambiguities.
@@ -300,7 +300,7 @@ Known limitation: rows are positional `(vk, en0, en1, ru0, ru1)` tuples rather t
 `action::resolve` accepts absolute paths or relative ones resolved against the config directory then the executable directory, falling back to `PATH`, appending `.exe` when the exact name is missing. `describe` serializes the fire context into `QEX_RULE`, `QEX_SPEC`, `QEX_KEYS`, `QEX_AT_MS`. `run` spawns the child with those env vars, passing current dir, extra config-provided env, and nullifying stdio; on Windows it passes `CREATE_NO_WINDOW` so child windows are invisible.
 
 **Section sources**
-- [crates/core/src/action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
+- [crates/core/src/action.rs:1-104](file://crates/core/src/action.rs#L1-L104)
 
 ### Configuration Loading
 `config` loads `config.json` following the order: explicit path → beside the binary → `./config.json`, creating a defaulted file when absent. `LoadedConfig` wraps path, parent directory, parsed config, a `created` flag, and warnings. Defaults hardwire `hotkey = "ctrl+shift"`, `double_hotkey = "shift"`, `double_press_window_ms = 350`, `consume_hotkey = true`, `ignore_injected = true`, and a default `stub.exe --log stub.log` action.
@@ -321,7 +321,7 @@ Known limitation: rows are positional `(vk, en0, en1, ru0, ru1)` tuples rather t
 Because the handler lives in a static, the hook and pump are effectively single-instance per process, and the cross-thread wake-up avoids deadlocks when recording needs to terminate early.
 
 **Section sources**
-- [crates/win/src/hook.rs:116-206](file://crates/win/src/hook.rs#L116-L206)
+- [crates/win/src/hook.rs:73-162](file://crates/win/src/hook.rs#L73-L162)
 
 ### Windows Backend: Injection, Virtual Keys, Focus, and Window Owner
 - `inject.rs` drives `SendInput` using `vk::encode`, waiting for physical key release via `GetAsyncKeyState` before running synthetic `Ctrl+C`, and offering `force_release` to clear lingering modifiers.
@@ -335,7 +335,7 @@ Because the handler lives in a static, the hook and pump are effectively single-
 - [crates/win/src/vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 - [crates/win/src/focus.rs:22-149](file://crates/win/src/focus.rs#L22-L149)
 - [crates/win/src/window.rs:29-101](file://crates/win/src/window.rs#L29-L101)
-- [crates/win/src/instance.rs:12-60](file://crates/win/src/instance.rs#L12-L60)
+- [crates/win/src/instance.rs:14-71](file://crates/win/src/instance.rs#L14-L71)
 
 ### Windows Backend: Clipboard Full Snapshot
 `clipboard.rs` implements the full-snapshot contract required by the pipeline: enumerate all formats, classify each as text/image/files/mixed, read text content, copy byte-for-byte everything except unsupported object-handles, and restore later. It documents why certain formats (`MSDEVLineSelect`, Visual Studio line-copy tags, `DataObject`, `Ole Private Data`) must be skipped to avoid heap corruption, and why image/file copies are intentionally preserved while their data may be lost.
@@ -348,7 +348,7 @@ Because the handler lives in a static, the hook and pump are effectively single-
 
 **Section sources**
 - [crates/win/src/ipc.rs:49-193](file://crates/win/src/ipc.rs#L49-L193)
-- [crates/win/src/ipc.rs:333-375](file://crates/win/src/ipc.rs#L333-L375)
+- [crates/win/src/ipc.rs:333-377](file://crates/win/src/ipc.rs#L333-L377)
 
 ### User Application: CLI, Recorder, and Tray
 `main.rs` implements argument parsing for `--config`, `--send`, `--selftest`, `--set-hotkey`, `--set-double-hotkey`, `--spy`, `--spy-keys`, `--signal reload|takeover`, `--count`, `--gap-ms`, `--hold-ms`, `--linger-ms`, `--settle-ms`, `--init`, `--print-config`, `--print-log`, and `--stdio-probe`. On Windows it prepares stdio for GUI subsystems, opens a `Journal`, builds `Options`, then enters `run`. A static `RESTART` atomic triggers a self-restart after `--signal reload` so the newly written config takes effect. `crates/core/src/record.rs` — no longer the app crate — implements the interactive combination recorder: a dedicated listener thread sends `KeyEvent`s over an `mpsc` channel, the recorder waits with `recv_timeout`, tracks `held` keys to suppress repeats, treats Backspace as undo and Escape as cancel, and calls `stop_listen()` to unblock the listener when done.
@@ -356,8 +356,8 @@ Because the handler lives in a static, the hook and pump are effectively single-
 A known limitation worth noting: `main.rs` is monolithic, bundling CLI parsing, option wiring, and pipeline orchestration in one large file rather than splitting further modules.
 
 **Section sources**
-- [main.rs:132-255](file://crates/app/src/main.rs#L132-L255)
-- [main.rs:1700-1747](file://crates/app/src/main.rs#L1700-L1747)
+- [main.rs:147-273](file://crates/app/src/main.rs#L147-L273)
+- [main.rs:1851-1898](file://crates/app/src/main.rs#L1851-L1898)
 - [crates/core/src/record.rs:97-274](file://crates/core/src/record.rs#L97-L274)
 
 ### Verification Stub
@@ -401,7 +401,7 @@ Cross-crate contracts enforced by traits:
 - `Peek`, `Backup`, `BufferKind`, `Outcome` (the app imports it as `RecodeOutcome`) — the clipboard protocol surfaced by `core::clipboard`.
 
 **Section sources**
-- [clipboard.rs:50-156](file://crates/core/src/clipboard.rs#L50-L156)
+- [clipboard.rs:50-151](file://crates/core/src/clipboard.rs#L50-L151)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 
 ## Performance Considerations
@@ -424,12 +424,12 @@ Common symptoms and their origins in the code:
 - **Stub not receiving `QEX_*`**: confirm `action::describe` populated env vars and that `action::resolve` did not fail on an empty or unresolved program. See `crates/core/src/action.rs`.
 
 **Section sources**
-- [crates/win/src/instance.rs:43-62](file://crates/win/src/instance.rs#L43-L62)
-- [crates/core/src/engine.rs:268-286](file://crates/core/src/engine.rs#L268-L286)
+- [crates/win/src/instance.rs:45-73](file://crates/win/src/instance.rs#L45-L73)
+- [crates/core/src/engine.rs:278-296](file://crates/core/src/engine.rs#L278-L296)
 - [crates/win/src/clipboard.rs:134-198](file://crates/win/src/clipboard.rs#L134-L198)
 - [crates/win/src/focus.rs:34-88](file://crates/win/src/focus.rs#L34-L88)
-- [crates/win/src/ipc.rs:333-375](file://crates/win/src/ipc.rs#L333-L375)
-- [crates/core/src/action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
+- [crates/win/src/ipc.rs:333-377](file://crates/win/src/ipc.rs#L333-L377)
+- [crates/core/src/action.rs:1-104](file://crates/core/src/action.rs#L1-L104)
 
 ## Conclusion
 QEX Switch separates platform-neutral behavior from OS plumbing with a clean kernel/backend split. `switch-core` owns rules, recode tables, config, journaling, and action launching; `switch-win` encapsulates every Win32 call behind the `InputBackend` trait and related protocols. This arrangement keeps the engine testable with synthetic `KeyEvent`s and makes a non-Windows backend a matter of implementing a trait rather than editing engine logic. Single-instance enforcement with takeover, `PostMessageW`-based IPC, append-only journaling with rotation, and `#[cfg(windows)]` gating around Win32 features provide operational robustness. Known limitations — positional tuple rows in recode tables and the monolithic `main.rs` — are engineering trade-offs acknowledged here rather than presented as final design decisions.
@@ -445,7 +445,7 @@ QEX Switch separates platform-neutral behavior from OS plumbing with a clean ker
 - **`#[cfg(windows)]` gating**: used consistently throughout `win`, plus conditional compilation for tray, console, and window subsystem flags in `app` and `stub`.
 
 **Section sources**
-- [crates/win/src/instance.rs:14-60](file://crates/win/src/instance.rs#L14-L60)
+- [crates/win/src/instance.rs:16-71](file://crates/win/src/instance.rs#L16-L71)
 - [crates/win/src/ipc.rs:49-105](file://crates/win/src/ipc.rs#L49-L105)
 - [crates/core/src/journal.rs:49-124](file://crates/core/src/journal.rs#L49-L124)
 - [main.rs:1-48](file://crates/app/src/main.rs#L1-L48)
@@ -485,8 +485,8 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [crates/win/src/hook.rs:184-206](file://crates/win/src/hook.rs#L184-L206)
+- [crates/win/src/hook.rs:141-162](file://crates/win/src/hook.rs#L141-L162)
 - [crates/win/src/vk.rs:42-137](file://crates/win/src/vk.rs#L42-L137)
-- [crates/core/src/engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
-- [crates/core/src/action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
+- [crates/core/src/engine.rs:278-482](file://crates/core/src/engine.rs#L278-L482)
+- [crates/core/src/action.rs:1-104](file://crates/core/src/action.rs#L1-L104)
 - [crates/core/src/recode.rs:106-186](file://crates/core/src/recode.rs#L106-L186)

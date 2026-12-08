@@ -328,7 +328,7 @@ flowchart TD
 
 **Section sources**
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
-- [hotkey.rs:1-220](file://crates/core/src/hotkey.rs#L1-L220)
+- [hotkey.rs:1-171](file://crates/core/src/hotkey.rs#L1-L171)
 
 ## Dependency Analysis
 

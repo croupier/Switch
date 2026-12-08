@@ -78,7 +78,7 @@ graph TB
 **Источники диаграммы**
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 - [lib.rs (win):1-54](file://crates/win/src/lib.rs#L1-L54)
-- [engine.rs:190-215](file://crates/core/src/engine.rs#L190-L215)
+- [engine.rs:197-225](file://crates/core/src/engine.rs#L197-L225)
 
 Крейт ядра реэкспортирует только поверхность абстракции: `KeyEvent`, `Control`, `EventHandler`, `InputBackend`, `BackendError`. Из `input.rs` наружу не попадает больше ничего, поэтому ABI между крейтами остаётся стабильным на всех платформах. Модули `layout` и `process` в самой границе абстракции *не* участвуют — это самостоятельные помощники внутри Windows-бэкенда, не входящие в контракт трейта `InputBackend`.
 
@@ -129,7 +129,7 @@ graph TB
 
 **Источники раздела**
 - [input.rs:24-30](file://crates/core/src/input.rs#L24-L30)
-- [hook.rs:96-121](file://crates/win/src/hook.rs#L96-L121)
+- [hook.rs:73-123](file://crates/win/src/hook.rs#L73-L123)
 
 ### EventHandler — минимальный трейт-объект в асинхронном стиле
 
@@ -171,7 +171,7 @@ pub type EventHandler = Arc<Mutex<dyn FnMut(KeyEvent) -> Control + Send>>;
 
 **Источники раздела**
 - [input.rs:36-55](file://crates/core/src/input.rs#L36-L55)
-- [hook.rs:44-66](file://crates/win/src/hook.rs#L44-L66)
+- [hook.rs:39-61](file://crates/win/src/hook.rs#L39-L61)
 
 ### BackendError — разделение категорий сбоев
 
@@ -227,11 +227,11 @@ pub fn now_ms() -> u64 {
 
 **Источники раздела**
 - [lib.rs (win):1-54](file://crates/win/src/lib.rs#L1-L54)
-- [layout.rs:1-30](file://crates/win/src/layout.rs#L1-L30)
-- [layout.rs:156-264](file://crates/win/src/layout.rs#L156-L264)
+- [layout.rs:1-29](file://crates/win/src/layout.rs#L1-L29)
+- [layout.rs:155-296](file://crates/win/src/layout.rs#L155-L296)
 - [config.rs:72-77](file://crates/core/src/config.rs#L72-L77)
-- [config.rs:385-410](file://crates/core/src/config.rs#L385-L410)
-- [engine.rs:193-215](file://crates/core/src/engine.rs#L193-L215)
+- [config.rs:386-411](file://crates/core/src/config.rs#L386-L411)
+- [engine.rs:200-225](file://crates/core/src/engine.rs#L200-L225)
 
 ### Помощники для работы с процессами (только для Windows)
 
@@ -291,10 +291,10 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [hook.rs:68-121](file://crates/win/src/hook.rs#L68-L121)
-- [engine.rs:193-215](file://crates/core/src/engine.rs#L193-L215)
+- [hook.rs:63-78](file://crates/win/src/hook.rs#L63-L78)
+- [engine.rs:200-225](file://crates/core/src/engine.rs#L200-L225)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [layout.rs:199-219](file://crates/win/src/layout.rs#L199-L219)
+- [layout.rs:198-218](file://crates/win/src/layout.rs#L198-L218)
 
 Поток владения:
 
@@ -304,7 +304,7 @@ sequenceDiagram
 4. **`Control::Stop`** отправляет `WM_QUIT`, цикл вычерпывается и `listen` возвращается — после этого движок может сбросить свой `Arc` на бэкенд.
 
 **Источники диаграммы**
-- [hook.rs:44-121](file://crates/win/src/hook.rs#L44-L121)
+- [hook.rs:39-78](file://crates/win/src/hook.rs#L39-L78)
 - [lib.rs (win):26-54](file://crates/win/src/lib.rs#L26-L54)
 
 ## Подробный анализ компонентов
@@ -378,7 +378,7 @@ classDiagram
 **Источники диаграммы**
 - [input.rs:36-55](file://crates/core/src/input.rs#L36-L55)
 - [lib.rs (win):17-54](file://crates/win/src/lib.rs#L17-L54)
-- [hook.rs:38-66](file://crates/win/src/hook.rs#L38-L66)
+- [hook.rs:33-61](file://crates/win/src/hook.rs#L33-L61)
 
 #### Модель потоков хука
 
@@ -391,7 +391,7 @@ classDiagram
 - неявно сюда же: `UnhookWindowsHookEx` возвращает `FALSE` — сейчас результат игнорируется, и это небольшой пробел в надёжности, о котором стоит знать сопровождающим.
 
 **Источники раздела**
-- [hook.rs:68-121](file://crates/win/src/hook.rs#L68-L121)
+- [hook.rs:63-78](file://crates/win/src/hook.rs#L63-L78)
 
 ### Конвейер инъекции — send_keys
 
@@ -401,7 +401,7 @@ classDiagram
 
 **Источники раздела**
 - [lib.rs (win):42-48](file://crates/win/src/lib.rs#L42-L48)
-- [engine.rs:250-260](file://crates/core/src/engine.rs#L250-L260)
+- [engine.rs:260-270](file://crates/core/src/engine.rs#L260-L270)
 
 ### Интеграция движка — устаревший интервал, фильтрация инжекта и переключение раскладки по Caps
 
@@ -437,12 +437,12 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [engine.rs:100-200](file://crates/core/src/engine.rs#L100-L200)
-- [engine.rs:193-215](file://crates/core/src/engine.rs#L193-L215)
+- [engine.rs:100-207](file://crates/core/src/engine.rs#L100-L207)
+- [engine.rs:200-225](file://crates/core/src/engine.rs#L200-L225)
 
 **Источники раздела**
-- [engine.rs:100-200](file://crates/core/src/engine.rs#L100-L200)
-- [engine.rs:193-215](file://crates/core/src/engine.rs#L193-L215)
+- [engine.rs:100-207](file://crates/core/src/engine.rs#L100-L207)
+- [engine.rs:200-225](file://crates/core/src/engine.rs#L200-L225)
 
 ### Мок-бэкенд для тестов
 
@@ -490,7 +490,7 @@ impl InputBackend for FakeBackend {
 
 **Источники раздела**
 - [input.rs:36-55](file://crates/core/src/input.rs#L36-L55)
-- [engine.rs:193-215](file://crates/core/src/engine.rs#L193-L215)
+- [engine.rs:200-225](file://crates/core/src/engine.rs#L200-L225)
 
 ### Итог по владению
 
@@ -505,7 +505,7 @@ impl InputBackend for FakeBackend {
 Принципиально важно: **явного `close()` в трейте нет**. Поток хука завершают сообщением о выходе (`PostThreadMessageW`) — либо косвенно через `Control::Stop`, либо напрямую через `stop_listen()`. Значит, одного уничтожения `WindowsBackend` мало: поток с циклом сообщений не присоединяется и не отсоединяется — он переживает структуру. Тому, кто пишет кроссплатформенный бэкенд, придётся решать самому: станет ли `close()` явным join или аккуратным крючком завершения.
 
 **Источники раздела**
-- [hook.rs:44-121](file://crates/win/src/hook.rs#L44-L121)
+- [hook.rs:39-78](file://crates/win/src/hook.rs#L39-L78)
 - [lib.rs (win):49-54](file://crates/win/src/lib.rs#L49-L54)
 
 ## Анализ зависимостей
@@ -586,11 +586,11 @@ graph LR
 - Сам модуль layout требует `layout_count() >= 2`; с одной зарегистрированной раскладкой `switch_layout_with` пишет в журнал и возвращает текущую раскладку без изменений.
 
 **Источники раздела**
-- [hook.rs:68-121](file://crates/win/src/hook.rs#L68-L121)
+- [hook.rs:63-78](file://crates/win/src/hook.rs#L63-L78)
 - [lib.rs (win):49-54](file://crates/win/src/lib.rs#L49-L54)
 - [config.rs:72-77](file://crates/core/src/config.rs#L72-L77)
-- [config.rs:440-464](file://crates/core/src/config.rs#L440-L464)
-- [layout.rs:156-264](file://crates/win/src/layout.rs#L156-L264)
+- [config.rs:441-465](file://crates/core/src/config.rs#L441-L465)
+- [layout.rs:155-296](file://crates/win/src/layout.rs#L155-L296)
 
 ## Заключение
 

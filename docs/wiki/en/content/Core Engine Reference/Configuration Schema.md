@@ -70,7 +70,7 @@ graph TB
 - [config.rs:1-553](file://crates/core/src/config.rs#L1-L553)
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
 - [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
-- [main.rs:1-1516](file://crates/app/src/main.rs#L1-L1516)
+- [main.rs:1-1667](file://crates/app/src/main.rs#L1-L1667)
 - [tray.rs:1-201](file://crates/app/src/tray.rs#L1-L201)
 
 **Section sources**
@@ -228,7 +228,7 @@ There is no parser error for these cases because an empty `hotkey`/`double_hotke
 
 `Config::rules()` converts the raw fields into `Rule` objects. For each non-empty field it constructs a `Rule` with `press_count` of `1` (hotkey) or `2` (double_hotkey), the configured `window_ms`, and `consume` taken from `consume_hotkey`. Crucially, both rules are added independently, so a configuration like `hotkey="ctrl+shift"` plus `double_hotkey="shift"` produces two parallel rules — hence the shared-key warning above.
 
-`Config::action_for(kind)` selects `action` for single presses and `double_action.unwrap_or(&action)` for double presses, meaning `None` falls back to the same handler.
+Action selection no longer lives in the core: `prepare_actions` ([main.rs:1742-1756](file://crates/app/src/main.rs#L1742-L1756)) builds `hotkey` from `action` and `double` from `double_action.unwrap_or(&action)` once at startup, and `Actions::for_kind` ([main.rs:1139-1148](file://crates/app/src/main.rs#L1139-L1148)) picks between them by rule kind; a missing `double_action` falls back to the same handler.
 
 **Section sources**
 - [config.rs:341-499](file://crates/core/src/config.rs#L341-L499)
@@ -259,7 +259,7 @@ The relationship is therefore: `config.json` → `log_file` → `resolve()` → 
 **Section sources**
 - [journal.rs:21-143](file://crates/core/src/journal.rs#L21-L143)
 - [config.rs:203-218](file://crates/core/src/config.rs#L203-L218)
-- [main.rs:218-235](file://crates/app/src/main.rs#L218-L235)
+- [main.rs:233-253](file://crates/app/src/main.rs#L233-L253)
 
 ### Complete `config.json` Examples
 
@@ -300,7 +300,7 @@ To emit a default file interactively, the CLI accepts `--init`. On success it pr
 
 **Section sources**
 - [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
-- [main.rs:160-210](file://crates/app/src/main.rs#L160-L210)
+- [main.rs:175-225](file://crates/app/src/main.rs#L175-L225)
 - [action.rs:79-99](file://crates/core/src/action.rs#L79-L99)
 
 ### How Reload Is Triggered
@@ -331,14 +331,14 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [main.rs:751-763](file://crates/app/src/main.rs#L751-L763)
-- [main.rs:532-545](file://crates/app/src/main.rs#L532-L545)
+- [main.rs:775-787](file://crates/app/src/main.rs#L775-L787)
+- [main.rs:556-569](file://crates/app/src/main.rs#L556-L569)
 - [config.rs:277-333](file://crates/core/src/config.rs#L277-L333)
 
 **Section sources**
 - [tray.rs:451-530](file://crates/app/src/tray.rs#L451-L530)
-- [main.rs:240-244](file://crates/app/src/main.rs#L240-L244)
-- [main.rs:268-344](file://crates/app/src/main.rs#L268-L344)
+- [main.rs:258-262](file://crates/app/src/main.rs#L258-L262)
+- [main.rs:286-362](file://crates/app/src/main.rs#L286-L362)
 
 ### Program Resolution in Actions
 
@@ -457,13 +457,13 @@ Diagnostic shortcuts available at the CLI level:
 **Section sources**
 - [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
 - [config.rs:126-166](file://crates/core/src/config.rs#L126-L166)
-- [main.rs:156-210](file://crates/app/src/main.rs#L156-L210)
-- [main.rs:268-344](file://crates/app/src/main.rs#L268-L344)
+- [main.rs:171-225](file://crates/app/src/main.rs#L171-L225)
+- [main.rs:286-362](file://crates/app/src/main.rs#L286-L362)
 - [journal.rs:21-96](file://crates/core/src/journal.rs#L21-L96)
 
 ## Conclusion
 
-The configuration system in `crates/core/src/config.rs` is a compact, well-bounded layer that maps a tiny declarative JSON surface onto a strongly-typed `Config` struct and a validated `Rules` list. Its design choices are consistent: `deny_unknown_fields` for defensive typing, `preserve_order` Serde for lossless editing, explicit defaults via `Default` for sensible out-of-the-box behaviour, and `Vec<String>` warnings instead of hard failures so that a partially-imperfect configuration still launches and logs. The three public discovery functions (`locate`, `config_dir`, `log_path`) provide predictable resolution semantics, and the two edit helpers (`set_hotkey`, `action_for`) keep mutation focused.
+The configuration system in `crates/core/src/config.rs` is a compact, well-bounded layer that maps a tiny declarative JSON surface onto a strongly-typed `Config` struct and a validated `Rules` list. Its design choices are consistent: `deny_unknown_fields` for defensive typing, `preserve_order` Serde for lossless editing, explicit defaults via `Default` for sensible out-of-the-box behaviour, and `Vec<String>` warnings instead of hard failures so that a partially-imperfect configuration still launches and logs. The three public discovery functions (`locate`, `config_dir`, `log_path`) provide predictable resolution semantics, and the two edit helpers (`set_hotkey`, `set_flag`) keep mutation focused.
 
 The principal security responsibility sits with whoever controls `config.json`, since `program` + `args` and `env` are handed straight to `process::Command`. Treating the file as trusted configuration material is therefore the correct stance, and the documentation here clarifies exactly which fields drive that exposure.
 

@@ -144,7 +144,7 @@ The entry point for cross-crate names is `core::lib.rs`, which re-exports the im
 - [crates/core/src/lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
 - [crates/core/src/engine.rs:1-90](file://crates/core/src/engine.rs#L1-L90)
 - [crates/core/src/config.rs:1-120](file://crates/core/src/config.rs#L1-L120)
-- [crates/core/src/hotkey.rs:1-70](file://crates/core/src/hotkey.rs#L1-L70)
+- [crates/core/src/hotkey.rs:1-64](file://crates/core/src/hotkey.rs#L1-L64)
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 
 ## Architecture Overview
@@ -172,17 +172,17 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [crates/win/src/hook.rs:85-121](file://crates/win/src/hook.rs#L85-L121)
+- [crates/win/src/hook.rs:73-123](file://crates/win/src/hook.rs#L73-L123)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [crates/core/src/input.rs:20-59](file://crates/core/src/input.rs#L20-L59)
-- [crates/core/src/engine.rs:70-200](file://crates/core/src/engine.rs#L70-L200)
-- [crates/core/src/action.rs:70-99](file://crates/core/src/action.rs#L70-L99)
+- [crates/core/src/engine.rs:70-207](file://crates/core/src/engine.rs#L70-L207)
+- [crates/core/src/action.rs:75-104](file://crates/core/src/action.rs#L75-L104)
 - [crates/core/src/journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
 
 The configuration layer sits between the command-line interface and runtime behavior. The application locates `config.json`, optionally creates defaults, loads `hotkey`, `double_hotkey`, double-press window, consume flags, injected-input handling, logging path, primary action, and optional double action. Relative program paths are resolved relative to the configuration directory and executable directory before being passed to the action runner.
 
 **Section sources**
-- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-139](file://crates/app/src/main.rs#L1-L139)
 - [crates/core/src/config.rs:1-180](file://crates/core/src/config.rs#L1-L180)
 
 ## Detailed Component Analysis
@@ -282,7 +282,7 @@ classDiagram
 **Diagram sources**
 - [crates/core/src/config.rs:1-120](file://crates/core/src/config.rs#L1-L120)
 - [crates/core/src/engine.rs:1-120](file://crates/core/src/engine.rs#L1-L120)
-- [crates/core/src/hotkey.rs:1-100](file://crates/core/src/hotkey.rs#L1-L100)
+- [crates/core/src/hotkey.rs:1-94](file://crates/core/src/hotkey.rs#L1-L94)
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 
 #### Event Flow Through the Engine
@@ -312,8 +312,8 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [crates/core/src/engine.rs:70-210](file://crates/core/src/engine.rs#L70-L210)
-- [crates/core/src/hotkey.rs:80-160](file://crates/core/src/hotkey.rs#L80-L160)
+- [crates/core/src/engine.rs:70-220](file://crates/core/src/engine.rs#L70-L220)
+- [crates/core/src/hotkey.rs:74-149](file://crates/core/src/hotkey.rs#L74-L149)
 
 #### Text Remapping by Physical Code
 
@@ -361,13 +361,13 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [crates/win/src/hook.rs:1-78](file://crates/win/src/hook.rs#L1-L78)
 - [crates/win/src/vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 **Section sources**
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [crates/win/src/hook.rs:1-78](file://crates/win/src/hook.rs#L1-L78)
 - [crates/win/src/vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 
 ### Application Binary
@@ -384,7 +384,7 @@ Important operational characteristics include:
 - The default configuration creates stub actions, consumes hotkeys by default, ignores injected input by default, and keeps configuration alongside the executable rather than in the user profile.
 
 **Section sources**
-- [main.rs:1-204](file://crates/app/src/main.rs#L1-L204)
+- [main.rs:1-219](file://crates/app/src/main.rs#L1-L219)
 - [crates/app/Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
 - [switch.bat:1-118](file://switch.bat#L1-L118)
 
@@ -396,7 +396,7 @@ This makes the stub useful for verifying that hotkeys reach a real process, insp
 
 **Section sources**
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
-- [crates/core/src/action.rs:70-99](file://crates/core/src/action.rs#L70-L99)
+- [crates/core/src/action.rs:75-104](file://crates/core/src/action.rs#L75-L104)
 
 ## Dependency Analysis
 
@@ -474,7 +474,7 @@ The launcher script is a practical diagnostic surface. It prints the detected ex
 - [crates/core/src/journal.rs:17-54](file://crates/core/src/journal.rs#L17-L54)
 - [crates/core/src/recode.rs:160-243](file://crates/core/src/recode.rs#L160-L243)
 - [crates/core/src/engine.rs:90-140](file://crates/core/src/engine.rs#L90-L140)
-- [crates/core/src/action.rs:20-60](file://crates/core/src/action.rs#L20-L60)
+- [crates/core/src/action.rs:20-65](file://crates/core/src/action.rs#L20-L65)
 
 ## Conclusion
 

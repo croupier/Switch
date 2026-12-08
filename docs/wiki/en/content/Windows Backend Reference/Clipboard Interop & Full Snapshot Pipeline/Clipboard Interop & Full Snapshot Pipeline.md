@@ -81,7 +81,7 @@ The main type is `WinClipboard`, carrying retry counts for an often-contentious 
 The struct embeds these values rather than passing them through every call because a bare `dyn Clipboard` cannot own a Win32-owned handle.
 
 **Section sources**
-- [clipboard.rs:211-236](file://crates/win/src/clipboard.rs#L211-L236)
+- [clipboard.rs:224-249](file://crates/win/src/clipboard.rs#L224-L249)
 
 ### `open()` and `close()`
 
@@ -90,14 +90,14 @@ The struct embeds these values rather than passing them through every call becau
 Because `OpenClipboard` can be held briefly by Explorer, browsers, or the Clipboard history service, both sides poll instead of failing immediately.
 
 **Section sources**
-- [clipboard.rs:247-269](file://crates/win/src/clipboard.rs#L247-L269)
+- [clipboard.rs:271-293](file://crates/win/src/clipboard.rs#L271-L293)
 
 ### `list_formats` and `format_ids`
 
 `list_formats` opens the clipboard, enumerates every format ID starting from zero, resolves each ID to a human-readable name through `GetClipboardFormatNameW`, and falls back to a textual constant name or `"формат #{id}"` for unrecognized IDs. It repeats once if the first enumeration returns nothing, because `CloseClipboard` followed immediately by a new `OpenClipboard` can report an empty set even when formats are present.
 
 **Section sources**
-- [clipboard.rs:544-562](file://crates/win/src/clipboard.rs#L544-L562)
+- [clipboard.rs:577-595](file://crates/win/src/clipboard.rs#L577-L595)
 - [clipboard.rs (format_ids):272-283](file://crates/win/src/clipboard.rs#L272-L283)
 
 ### `read_blocks` and `copy_format`
@@ -105,7 +105,7 @@ Because `OpenClipboard` can be held briefly by Explorer, browsers, or the Clipbo
 After the list is known, `read_blocks` reopens the clipboard once per attempt and maps each listed format through `copy_format`. A `None` in the returned triple means either delay rendering did not supply data or the handle is an object reference rather than movable memory. After the loop, `close` releases ownership.
 
 **Section sources**
-- [clipboard.rs:522-540](file://crates/win/src/clipboard.rs#L522-L540)
+- [clipboard.rs:555-573](file://crates/win/src/clipboard.rs#L555-L573)
 - [clipboard.rs (copy_format):338-347](file://crates/win/src/clipboard.rs#L338-L347)
 
 ### `peek`
@@ -113,7 +113,7 @@ After the list is known, `read_blocks` reopens the clipboard once per attempt an
 `peek` opens the clipboard exactly once per call, reads `CF_UNICODETEXT` through `read_text`, builds the full format list, computes `buffer_kind`, collects non-text format names for diagnostics and whole-line detection, and closes again. It is intentionally lightweight compared to `snapshot` because it does not grab arbitrary global memory or ask OLE to render anything.
 
 **Section sources**
-- [clipboard.rs:566-593](file://crates/win/src/clipboard.rs#L566-L593)
+- [clipboard.rs:599-626](file://crates/win/src/clipboard.rs#L599-L626)
 
 ## Architecture Overview
 
@@ -477,10 +477,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [clipboard.rs:598-674](file://crates/win/src/clipboard.rs#L598-L674)
+- [clipboard.rs:631-707](file://crates/win/src/clipboard.rs#L631-L707)
 
 **Section sources**
-- [clipboard.rs:598-674](file://crates/win/src/clipboard.rs#L598-L674)
+- [clipboard.rs:631-707](file://crates/win/src/clipboard.rs#L631-L707)
 
 ### `set_text`, `put_bytes`, and restoration integrity
 
@@ -496,7 +496,7 @@ flowchart TD
 If either check fails, `restore` reports the format name and failure mode so callers can refuse further editing. Restoring exactly the original bytes matters because encoding, truncation, or replacement of an unexpected extra format would otherwise look indistinguishable from success.
 
 **Section sources**
-- [clipboard.rs:680-691](file://crates/win/src/clipboard.rs#L680-L691)
+- [clipboard.rs:713-724](file://crates/win/src/clipboard.rs#L713-L724)
 - [clipboard.rs (put_bytes):364-378](file://crates/win/src/clipboard.rs#L364-L378)
 - [clipboard.rs (restore):704-749](file://crates/win/src/clipboard.rs#L704-L749)
 

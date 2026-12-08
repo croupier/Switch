@@ -73,7 +73,7 @@ graph TB
 The binary resolves its config and log paths from `--print-config` and `--print-log`, which lets `switch.bat` drive the user-facing menu without hardcoding file locations.
 
 **Section sources**
-- [main.rs:160-171](file://crates/app/src/main.rs#L160-L171)
+- [main.rs:175-186](file://crates/app/src/main.rs#L175-L186)
 - [switch.bat:29-39](file://switch.bat#L29-L39)
 - [Cargo.toml:1-16](file://Cargo.toml#L1-L16)
 
@@ -125,7 +125,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [main.rs:132-236](file://crates/app/src/main.rs#L132-L236)
+- [main.rs:147-254](file://crates/app/src/main.rs#L147-L254)
 - [engine.rs:92-106](file://crates/core/src/engine.rs#L92-L106)
 - [journal.rs:54-95](file://crates/core/src/journal.rs#L54-L95)
 
@@ -147,10 +147,10 @@ Default timing values come from `Options::default()`:
 The distinction matters for operations because `--settle-ms` controls how long the code waits after `Ctrl+V` before capturing the clipboard — applications read the clipboard asynchronously, so capturing too early returns stale content.
 
 **Section sources**
-- [main.rs:74-105](file://crates/app/src/main.rs#L74-L105)
-- [main.rs:1468-1534](file://crates/app/src/main.rs#L1468-L1534)
-- [main.rs:107-131](file://crates/app/src/main.rs#L107-L131)
-- [main.rs:1796-1819](file://crates/app/src/main.rs#L1796-L1819)
+- [main.rs:89-120](file://crates/app/src/main.rs#L89-L120)
+- [main.rs:1619-1685](file://crates/app/src/main.rs#L1619-L1685)
+- [main.rs:122-146](file://crates/app/src/main.rs#L122-L146)
+- [main.rs:1947-1970](file://crates/app/src/main.rs#L1947-L1970)
 
 ### Self-Test Verification
 
@@ -159,8 +159,8 @@ The distinction matters for operations because `--settle-ms` controls how long t
 An important operational detail: when running `--selftest`, `ignore_injected` is forcibly disabled, otherwise the listener would ignore its own `SendInput`-generated events and the test would appear broken.
 
 **Section sources**
-- [main.rs:680-704](file://crates/app/src/main.rs#L680-L704)
-- [main.rs:1721-1722](file://crates/app/src/main.rs#L1721-L1722)
+- [main.rs:704-728](file://crates/app/src/main.rs#L704-L728)
+- [main.rs:1872-1873](file://crates/app/src/main.rs#L1872-L1873)
 - [switch.bat:110-118](file://switch.bat#L110-L118)
 
 ### Journal Format and Post-Mortem Inspection
@@ -174,8 +174,8 @@ Expected log lines include spy observations (`spy: ...`), total event counts obs
 **Section sources**
 - [journal.rs:109-137](file://crates/core/src/journal.rs#L109-L137)
 - [config.rs:200-217](file://crates/core/src/config.rs#L200-L217)
-- [main.rs:216-236](file://crates/app/src/main.rs#L216-L236)
-- [main.rs:1478-1534](file://crates/app/src/main.rs#L1478-L1534)
+- [main.rs:231-254](file://crates/app/src/main.rs#L231-L254)
+- [main.rs:1629-1685](file://crates/app/src/main.rs#L1629-L1685)
 - [switch.bat:29-39](file://switch.bat#L29-L39)
 
 ### Stale Gap and Timing Correlation
@@ -223,9 +223,9 @@ Recode selection works by backing up the selected text, translating characters a
 1. `CF_UNICODETEXT` swaps must be atomic with respect to readers. Applications may begin reading the clipboard after `Ctrl+V` but before the swap completes, producing corrupted output. That is precisely why `--settle-ms` exists: the code deliberately pauses before returning the snapshot so applications that race can observe consistent content.
 2. Ambiguous punctuation pairs cannot be safely swapped. The `skipped()` function enumerates them and documents them as intentional no-ops rather than lost keys.
 
-One more quirk comes from the application side rather than from the pipeline: `Ctrl+C` in a Chromium chat field returns each contenteditable line with a trailing U+200B zero-width space. Since `865c024` the recode pipeline counts it as a word boundary, so an expansion no longer stops on an invisible character and the tail is pasted back byte for byte ([clipboard.rs:212-247](file://crates/core/src/clipboard.rs#L212-L247)).
+One more quirk comes from the application side rather than from the pipeline: `Ctrl+C` in a Chromium chat field returns each contenteditable line with a trailing U+200B zero-width space. Since `865c024` the recode pipeline counts it as a word boundary, so an expansion no longer stops on an invisible character and the tail is pasted back byte for byte ([clipboard.rs:207-242](file://crates/core/src/clipboard.rs#L207-L242)).
 
-If you observe corrupted clipboard content during heavy use, reduce contention first, then inspect the clipboard-related error variants reported by `BackendError::Clipboard`.
+If you observe corrupted clipboard content during heavy use, reduce contention first, then inspect the clipboard-related error variants reported by `BackendError::Clipboard`. Since commit `d9ef66f` any recode failure after our own `Ctrl+C` tries to restore the snapshot on its own, and when that restore fails it appends «буфер остался с нашей копией, снимок не вернулся: …» to the error ([clipboard.rs:312-343](file://crates/core/src/clipboard.rs#L312-L343)).
 
 **Section sources**
 - [recode.rs:26-96](file://crates/core/src/recode.rs#L26-L96)
@@ -348,7 +348,7 @@ Diagnostic steps:
 **Section sources**
 - [engine.rs:272-278](file://crates/core/src/engine.rs#L272-L278)
 - [journal.rs:54-81](file://crates/core/src/journal.rs#L54-L81)
-- [main.rs:218-236](file://crates/app/src/main.rs#L218-L236)
+- [main.rs:233-254](file://crates/app/src/main.rs#L233-L254)
 
 ### A New Instance Displaces the Running One
 
@@ -387,7 +387,7 @@ Corruption usually means a reader beat the writer. Mitigation steps:
 
 **Section sources**
 - [input.rs:29-41](file://crates/core/src/input.rs#L29-L41)
-- [main.rs:94-100](file://crates/app/src/main.rs#L94-L100)
+- [main.rs:109-115](file://crates/app/src/main.rs#L109-L115)
 
 ### `ignore_injected` Preventing Intended Triggers
 
@@ -399,7 +399,7 @@ Diagnosis:
 - If genuine actions are not firing after `Ctrl+V`, consider whether your workflow depends on synthetic keystrokes arriving at the same listener.
 
 **Section sources**
-- [main.rs:680-690](file://crates/app/src/main.rs#L680-L690)
+- [main.rs:704-714](file://crates/app/src/main.rs#L704-L714)
 - [engine.rs:269-271](file://crates/core/src/engine.rs#L269-L271)
 - [config.rs:51-58](file://crates/core/src/config.rs#L51-L58)
 
@@ -414,7 +414,7 @@ Operational consequence: enabling `consume_hotkey` makes the double rule's keyst
 **Section sources**
 - [engine.rs:445-466](file://crates/core/src/engine.rs#L445-L466)
 - [config.rs:51-58](file://crates/core/src/config.rs#L51-L58)
-- [main.rs:641-661](file://crates/app/src/main.rs#L641-L661)
+- [main.rs:665-685](file://crates/app/src/main.rs#L665-L685)
 
 ## Conclusion
 

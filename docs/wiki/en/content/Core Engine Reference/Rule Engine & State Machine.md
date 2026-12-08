@@ -32,7 +32,7 @@ This document describes the rule-matching state machine that drives every hotkey
 The engine is intentionally platform-free: it works purely on monotonically increasing timestamps supplied in each `KeyEvent`.
 
 **Section sources**
-- [engine.rs:1-190](file://crates/core/src/engine.rs#L1-L190)
+- [engine.rs:1-197](file://crates/core/src/engine.rs#L1-L197)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 
 ## Project Structure
@@ -67,9 +67,9 @@ graph TB
 **Diagram sources**
 - [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 - [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)
-- [hotkey.rs:239-417](file://crates/core/src/hotkey.rs#L239-L417)
+- [hotkey.rs:190-402](file://crates/core/src/hotkey.rs#L190-L402)
 - [config.rs:28-276](file://crates/core/src/config.rs#L28-L276)
-- [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
+- [action.rs:1-104](file://crates/core/src/action.rs#L1-L104)
 - [recode.rs:30-90](file://crates/core/src/recode.rs#L30-L90)
 
 **Section sources**
@@ -118,7 +118,7 @@ Four private structures support this:
 - `CapsPressState { down_ms, disqualified }` — the open Caps press, when it started, and whether a foreign key spoiled it.
 
 **Section sources**
-- [engine.rs:111-190](file://crates/core/src/engine.rs#L111-L190)
+- [engine.rs:111-197](file://crates/core/src/engine.rs#L111-L197)
 
 ## Architecture Overview
 The following diagram shows how the engine integrates with the input backend, configuration loader, action launcher, and text recoding pipeline.
@@ -168,7 +168,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
+- [engine.rs:278-482](file://crates/core/src/engine.rs#L278-L482)
 - [input.rs:10-29](file://crates/core/src/input.rs#L10-L29)
 
 ## Detailed Component Analysis
@@ -182,8 +182,8 @@ flowchart TD
 The staleness check prevents a modifier pressed across long delays — such as a UAC prompt outside the hook — from being remembered as still held.
 
 **Section sources**
-- [engine.rs:269-285](file://crates/core/src/engine.rs#L269-L285)
-- [engine.rs:531-542](file://crates/core/src/engine.rs#L531-L542)
+- [engine.rs:279-295](file://crates/core/src/engine.rs#L279-L295)
+- [engine.rs:547-558](file://crates/core/src/engine.rs#L547-L558)
 - [engine.rs:105-108](file://crates/core/src/engine.rs#L105-L108)
 
 ### Release handling and auto-repeat suppression
@@ -196,15 +196,15 @@ For key-up events the engine:
 Before rule matching, if the incoming down event shares a key with an existing held entry, it is treated as an OS auto-repeat. Only the previously decided consume status is propagated; no armed slot advances and no fire is recorded. This is essential: auto-repeats must not count as a second tap for double-hotkey rules. A held Caps Lock with an open press takes the same shortcut just before it, so its timer is never restarted.
 
 **Section sources**
-- [engine.rs:288-367](file://crates/core/src/engine.rs#L288-L367)
-- [engine.rs:508-529](file://crates/core/src/engine.rs#L508-L529)
+- [engine.rs:298-379](file://crates/core/src/engine.rs#L298-L379)
+- [engine.rs:524-545](file://crates/core/src/engine.rs#L524-L545)
 
 ### Foreign key resets double-tap armed slots
 After pushing a new held key, any rule whose `Spec::accepts(key)` is false has its armed slot cleared. This implements the invariant that “any unrelated key interrupts a double-tap progression.” Consequently, pressing another character while waiting for a second shift tap invalidates that rule’s wait. For single-shot rules the same key does more damage: it sets `foreign`, which disqualifies the episode until every key is released. Caps Lock is the exception — it is a switch, not a member of the chord, so it only sets `caps`.
 
 **Section sources**
-- [engine.rs:369-418](file://crates/core/src/engine.rs#L369-L418)
-- [engine.rs:457-464](file://crates/core/src/engine.rs#L457-L464)
+- [engine.rs:381-434](file://crates/core/src/engine.rs#L381-L434)
+- [engine.rs:473-480](file://crates/core/src/engine.rs#L473-L480)
 
 ### Single-shot matching (press_count == 1)
 A single-shot rule never fires on a press, and `Spec::completes` is not part of its path — that helper is only consulted by the double rules. Instead the engine tracks an “episode”: from the first press of any key until no key is held at all. Inside an episode each rule keeps an `Episode`: `keys` collects the group's physical keys (the same group typed with other hands is a different value), `complete` records that the group fully gathered without foreign keys, and `foreign` records that a key outside the group was pressed.
@@ -215,9 +215,9 @@ Because the decision arrives after the keys have already reached applications, `
 
 **Section sources**
 - [engine.rs:124-141](file://crates/core/src/engine.rs#L124-L141)
-- [engine.rs:324-345](file://crates/core/src/engine.rs#L324-L345)
-- [engine.rs:375-407](file://crates/core/src/engine.rs#L375-L407)
-- [engine.rs:763-779](file://crates/core/src/engine.rs#L763-L779)
+- [engine.rs:336-357](file://crates/core/src/engine.rs#L336-L357)
+- [engine.rs:387-419](file://crates/core/src/engine.rs#L387-L419)
+- [engine.rs:779-795](file://crates/core/src/engine.rs#L779-L795)
 
 ### Two-step double-tap matching (press_count == 2)
 For `DoubleHotkey`, matching still closes on the press; the loop skips every rule with `press_count == 1`:
@@ -230,14 +230,14 @@ Two important consequences follow:
 - The second press consumes both its own down and its corresponding up once matched.
 
 **Section sources**
-- [engine.rs:411-456](file://crates/core/src/engine.rs#L411-L456)
+- [engine.rs:427-472](file://crates/core/src/engine.rs#L427-L472)
 
 ### Consume finalization and fire collection
 `Outcome.consume` becomes true if any rule’s `consume` bit is set for this event. That single flag is sufficient because the engine hides only the specific physical key whose down event completed a double rule — not every held modifier. Single-shot rules never raise `consume`: their decision comes on release. A hidden Caps Lock press raises the flag too, and `Outcome.caps` then says whether the worker thread should switch the layout or restore the toggle. Downstream input code uses the boolean to decide whether to suppress the OS event.
 
 **Section sources**
-- [engine.rs:447-464](file://crates/core/src/engine.rs#L447-L464)
-- [engine.rs:288-323](file://crates/core/src/engine.rs#L288-L323)
+- [engine.rs:463-480](file://crates/core/src/engine.rs#L463-L480)
+- [engine.rs:298-335](file://crates/core/src/engine.rs#L298-L335)
 
 ### State transition sequences
 
@@ -269,8 +269,8 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [engine.rs:369-407](file://crates/core/src/engine.rs#L369-L407)
-- [engine.rs:288-345](file://crates/core/src/engine.rs#L288-L345)
+- [engine.rs:381-419](file://crates/core/src/engine.rs#L381-L419)
+- [engine.rs:298-357](file://crates/core/src/engine.rs#L298-L357)
 
 #### Sequence 2: pressing the same combination twice within window_ms
 For `shift` double-tap with a short window:
@@ -289,20 +289,20 @@ stateDiagram-v2
 ```
 
 **Diagram sources**
-- [engine.rs:423-443](file://crates/core/src/engine.rs#L423-L443)
+- [engine.rs:439-459](file://crates/core/src/engine.rs#L439-L459)
 
 #### Sequence 3: past STALE_GAP_MS behaviour
 A delay longer than `STALE_GAP_MS` calls `reset()`: `held` is cleared, every `armed` slot becomes `None`, every `episode` returns to its default, and an open Caps press is forgotten. A modifier held through that gap is released from `held`, so a later completion cannot succeed until the missing key arrives again. Subsequent events after the gap start fresh without carrying over previous partial states.
 
 **Section sources**
-- [engine.rs:272-277](file://crates/core/src/engine.rs#L272-L277)
-- [engine.rs:531-542](file://crates/core/src/engine.rs#L531-L542)
+- [engine.rs:282-287](file://crates/core/src/engine.rs#L282-L287)
+- [engine.rs:547-558](file://crates/core/src/engine.rs#L547-L558)
 
 #### Sequence 4: releasing a held key early
 On key-up, the engine searches `held` for the same physical key. If it was hidden, `consume` becomes true for the release. The entry is then removed, so the next press of the same key re-enters normal rule matching rather than being mistaken for a repeat. Releasing a non-Caps key while a hidden Caps press is still open marks that press disqualified, so its own release resolves as `CapsPress::Hold` instead of a layout switch.
 
 **Section sources**
-- [engine.rs:288-323](file://crates/core/src/engine.rs#L288-L323)
+- [engine.rs:298-335](file://crates/core/src/engine.rs#L298-L335)
 
 ### Post-match behaviour controlled by Config and Action
 Configuration sets policy before the engine runs:
@@ -314,7 +314,7 @@ The `Action` struct carries the program, the arguments and the environment; the 
 
 **Section sources**
 - [config.rs:28-124](file://crates/core/src/config.rs#L28-L124)
-- [engine.rs:165-190](file://crates/core/src/engine.rs#L165-L190)
+- [engine.rs:165-197](file://crates/core/src/engine.rs#L165-L197)
 
 ## Dependency Analysis
 
@@ -343,7 +343,7 @@ graph LR
 **Diagram sources**
 - [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 - [engine.rs:8-106](file://crates/core/src/engine.rs#L8-L106)
-- [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
+- [action.rs:1-104](file://crates/core/src/action.rs#L1-L104)
 
 ### Contract between Engine and Action launcher
 Every `Fire` provides four pieces of data passed into the child process environment:
@@ -355,7 +355,7 @@ Every `Fire` provides four pieces of data passed into the child process environm
 The launcher resolves the configured executable relative to the config directory or binary directory, defaults the working directory to the config location, and spawns the process with null standard streams.
 
 **Section sources**
-- [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)
+- [action.rs:69-104](file://crates/core/src/action.rs#L69-L104)
 - [engine.rs:55-75](file://crates/core/src/engine.rs#L55-L75)
 
 ### Text remapping via recode.rs
@@ -375,8 +375,8 @@ Each `on_key` invocation performs:
 Overall cost is approximately `O(rules × held_keys)`, where every rule owns one armed slot and one episode slot, and the `press_count` test skips the irrelevant half. Both arrays are allocated once during construction, because their length equals the number of rules, so the hot path does no repeated allocation. Time complexity per event is dominated by constant-factor scans over a bounded token set rather than by arbitrary collections, making the engine suitable for high-frequency key events.
 
 **Section sources**
-- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
-- [hotkey.rs:372-399](file://crates/core/src/hotkey.rs#L372-L399)
+- [engine.rs:278-482](file://crates/core/src/engine.rs#L278-L482)
+- [hotkey.rs:361-384](file://crates/core/src/hotkey.rs#L361-L384)
 
 ## Troubleshooting Guide
 - **Double-tap never fires**: Check that the second press falls within `double_press_window_ms` and that the pressed key set matches exactly, including left/right side.
@@ -387,8 +387,8 @@ Overall cost is approximately `O(rules × held_keys)`, where every rule owns one
 - **Paused engine appears alive**: While paused, the engine resets on every event, so no fire or consume occurs. Rules resume only after `set_enabled(true)` and fresh key presses. The settings window mutes independently through `set_muted`, and closing it must not lift a tray pause.
 
 **Section sources**
-- [engine.rs:239-285](file://crates/core/src/engine.rs#L239-L285)
-- [engine.rs:324-456](file://crates/core/src/engine.rs#L324-L456)
+- [engine.rs:249-295](file://crates/core/src/engine.rs#L249-L295)
+- [engine.rs:336-472](file://crates/core/src/engine.rs#L336-L472)
 
 ## Conclusion
 The engine cleanly separates three concerns: parsing and completeness checking live in `hotkey.rs`; rule loading and policy live in `config.rs`; and the event-driven state machine lives in `engine.rs`. It achieves low-latency decisions with predictable bounds by using a fixed-length rule list, index-aligned armed and episode arrays allocated once at construction, cheap ordinal comparisons for physical keys, and conservative state clearing across stale gaps. The `Outcome { fires, consume, caps }` contract gives downstream code precise control over action spawning, input suppression, and the Caps Lock verdict.
@@ -404,4 +404,4 @@ The engine cleanly separates three concerns: parsing and completeness checking l
 - **Disabled engine**: reset and return an empty outcome for every event.
 
 **Section sources**
-- [engine.rs:268-466](file://crates/core/src/engine.rs#L268-L466)
+- [engine.rs:278-482](file://crates/core/src/engine.rs#L278-L482)

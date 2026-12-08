@@ -112,7 +112,7 @@ graph TB
 
 **Источники раздела**
 - [tray.rs:334-339](file://crates/app/src/tray.rs#L334-L339)
-- [main.rs:739-744](file://crates/app/src/main.rs#L739-L744)
+- [main.rs:763-768](file://crates/app/src/main.rs#L763-L768)
 
 ### Цикл сообщений message-only окна
 
@@ -146,7 +146,7 @@ IPC-обработчик в `main.rs` в ветке `Reload` также вызы
 
 **Источники раздела**
 - [tray.rs:345-356](file://crates/app/src/tray.rs#L345-L356)
-- [main.rs:268-336](file://crates/app/src/main.rs#L268-L336)
+- [main.rs:286-354](file://crates/app/src/main.rs#L286-L354)
 - [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ### Подтверждение выхода («Да/Нет»)
@@ -252,7 +252,7 @@ sequenceDiagram
 
 **Источники диаграммы**
 - [tray.rs:578-754](file://crates/app/src/tray.rs#L578-L754)
-- [main.rs:369-477](file://crates/app/src/main.rs#L369-L477)
+- [main.rs:389-501](file://crates/app/src/main.rs#L389-L501)
 - [engine.rs:228-249](file://crates/core/src/engine.rs#L228-L249)
 
 ## Подробный разбор компонентов
@@ -408,7 +408,7 @@ sequenceDiagram
 - `DETACHED_PROCESS` = `0x0000_0008` (исправлено с `0x0000_0010`, что было `CREATE_NEW_CONSOLE`); комбинируется с `CREATE_NEW_PROCESS_GROUP = 0x0000_0200`.
 
 **Источники раздела**
-- [main.rs:268-336](file://crates/app/src/main.rs#L268-L336)
+- [main.rs:286-354](file://crates/app/src/main.rs#L286-L354)
 - [tray.rs:345-356](file://crates/app/src/tray.rs#L345-L356)
 
 ## UX balloon-подтверждений
@@ -477,7 +477,7 @@ sequenceDiagram
 - [tray.rs:104-197](file://crates/app/src/tray.rs#L104-L197)
 - [tray.rs:696-753](file://crates/app/src/tray.rs#L696-L753)
 - [tray.rs:769-850](file://crates/app/src/tray.rs#L769-L850)
-- [clipboard.rs:198-433](file://crates/core/src/clipboard.rs#L198-L433)
+- [clipboard.rs:193-489](file://crates/core/src/clipboard.rs#L193-L489)
 - [recode.rs:127-186](file://crates/core/src/recode.rs#L127-L186)
 
 ## Анализ зависимостей

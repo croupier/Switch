@@ -32,7 +32,10 @@ fn build_number() -> String {
         return "0".to_string();
     }
     let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
-    let count = match git(&dir, &["rev-list", "--count", "HEAD"]).trim().parse::<u32>() {
+    let count = match git(&dir, &["rev-list", "--count", "HEAD"])
+        .trim()
+        .parse::<u32>()
+    {
         Ok(n) => n,
         Err(_) => return "0".to_string(),
     };

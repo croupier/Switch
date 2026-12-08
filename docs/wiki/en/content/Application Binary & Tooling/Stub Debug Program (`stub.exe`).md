@@ -44,7 +44,7 @@ Stub is part of the released Windows package installed by the installer. It is b
 
 **Section sources**
 - [crates/stub/src/main.rs:1-9](file://crates/stub/src/main.rs#L1-L9)
-- [crates/core/src/action.rs:64-77](file://crates/core/src/action.rs#L64-L77)
+- [crates/core/src/action.rs:69-82](file://crates/core/src/action.rs#L69-L82)
 - [installer/product.wxs:52-58](file://installer/product.wxs#L52-L58)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
 
@@ -129,7 +129,7 @@ Because `env_or` uses `unwrap_or_else`, the function evaluates the fallback only
 
 **Section sources**
 - [crates/stub/src/main.rs:59-61](file://crates/stub/src/main.rs#L59-L61)
-- [crates/core/src/action.rs:64-77](file://crates/core/src/action.rs#L64-L77)
+- [crates/core/src/action.rs:69-82](file://crates/core/src/action.rs#L69-L82)
 
 ### Log-file handling
 
@@ -189,7 +189,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [crates/core/src/action.rs:79-98](file://crates/core/src/action.rs#L79-L98)
+- [crates/core/src/action.rs:84-103](file://crates/core/src/action.rs#L84-L103)
 - [crates/stub/src/main.rs:16-61](file://crates/stub/src/main.rs#L16-L61)
 
 ## Detailed Component Analysis
@@ -387,7 +387,7 @@ Stub is designed for near-zero cost per hook event:
 The only measurable growth is the growing log file when `--log` is enabled. That is intentional and desirable for debugging repeated hooks. Do not leave `--log` enabled in long-lived deployments unless you rotate or monitor the file externally.
 
 **Section sources**
-- [crates/core/src/action.rs:88-98](file://crates/core/src/action.rs#L88-L98)
+- [crates/core/src/action.rs:93-103](file://crates/core/src/action.rs#L93-L103)
 - [crates/stub/src/main.rs:29-52](file://crates/stub/src/main.rs#L29-L52)
 
 ## Troubleshooting Guide
@@ -403,8 +403,8 @@ Check these conditions in order:
 5. Check whether `action.env` in the config overrides any `QEX_*` variable.
 
 **Section sources**
-- [crates/core/src/action.rs:28-77](file://crates/core/src/action.rs#L28-L77)
-- [crates/core/src/action.rs:79-98](file://crates/core/src/action.rs#L79-L98)
+- [crates/core/src/action.rs:28-82](file://crates/core/src/action.rs#L28-L82)
+- [crates/core/src/action.rs:84-103](file://crates/core/src/action.rs#L84-L103)
 
 ### Only the timestamp and `pid` appear
 
@@ -473,7 +473,7 @@ This workflow requires no tooling beyond the generated log file and confirms the
 
 **Section sources**
 - [crates/stub/src/main.rs:29-52](file://crates/stub/src/main.rs#L29-L52)
-- [crates/core/src/action.rs:79-98](file://crates/core/src/action.rs#L79-L98)
+- [crates/core/src/action.rs:84-103](file://crates/core/src/action.rs#L84-L103)
 - [installer/product.wxs:50-79](file://installer/product.wxs#L50-L79)
 
 ### Exact environment contract reference
@@ -488,7 +488,7 @@ This workflow requires no tooling beyond the generated log file and confirms the
 Treat this four-variable list as the public interface to stub. Anything else is operational machinery and may change without notice.
 
 **Section sources**
-- [crates/core/src/action.rs:64-77](file://crates/core/src/action.rs#L64-L77)
+- [crates/core/src/action.rs:69-82](file://crates/core/src/action.rs#L69-L82)
 
 ### Installed binary set reference
 

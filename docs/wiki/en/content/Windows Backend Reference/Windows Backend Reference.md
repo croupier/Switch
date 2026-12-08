@@ -78,11 +78,11 @@ graph TB
 
 **Diagram sources**
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [crates/win/src/hook.rs:1-78](file://crates/win/src/hook.rs#L1-L78)
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
-- [crates/win/src/clipboard.rs:1-1047](file://crates/win/src/clipboard.rs#L1-L1047)
+- [crates/win/src/clipboard.rs:1-1102](file://crates/win/src/clipboard.rs#L1-L1102)
 - [crates/win/src/console.rs:1-187](file://crates/win/src/console.rs#L1-L187)
-- [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
+- [crates/win/src/instance.rs:1-113](file://crates/win/src/instance.rs#L1-L113)
 - [crates/win/src/ipc.rs:1-251](file://crates/win/src/ipc.rs#L1-L251)
 - [crates/win/src/focus.rs:1-246](file://crates/win/src/focus.rs#L1-L246)
 - [crates/win/src/window.rs:1-115](file://crates/win/src/window.rs#L1-L115)
@@ -142,7 +142,7 @@ sequenceDiagram
 
 **Diagram sources**
 - [crates/win/src/lib.rs:25-51](file://crates/win/src/lib.rs#L25-L51)
-- [crates/win/src/hook.rs:44-121](file://crates/win/src/hook.rs#L44-L121)
+- [crates/win/src/hook.rs:39-78](file://crates/win/src/hook.rs#L39-L78)
 
 A second, independent pump lives in `ipc.rs` and routes `Reload`/`Takeover` signals from another process through a message-only window class. A third window object lives in `window.rs` and is created per thread solely to satisfy `OpenClipboard`'s ownership requirement.
 
@@ -166,9 +166,9 @@ flowchart TD
 
 **Diagram sources**
 - [crates/win/src/console.rs:108-187](file://crates/win/src/console.rs#L108-L187)
-- [crates/win/src/instance.rs:60-84](file://crates/win/src/instance.rs#L60-L84)
+- [crates/win/src/instance.rs:71-113](file://crates/win/src/instance.rs#L71-L113)
 - [crates/win/src/ipc.rs:99-198](file://crates/win/src/ipc.rs#L99-L198)
-- [crates/win/src/hook.rs:64-121](file://crates/win/src/hook.rs#L64-L121)
+- [crates/win/src/hook.rs:59-78](file://crates/win/src/hook.rs#L59-L78)
 
 ## Detailed Component Analysis
 
@@ -204,10 +204,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [crates/win/src/hook.rs:64-121](file://crates/win/src/hook.rs#L64-L121)
+- [crates/win/src/hook.rs:59-78](file://crates/win/src/hook.rs#L59-L78)
 
 **Section sources**
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [crates/win/src/hook.rs:1-78](file://crates/win/src/hook.rs#L1-L78)
 
 ### inject.rs — synthetic input emission
 
@@ -293,7 +293,7 @@ Because a low-level hook is installed per process and hooks fire in reverse inst
 | Error path | Returns `String` — CLI prints reason and stops listening |
 
 **Section sources**
-- [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
+- [crates/win/src/instance.rs:1-113](file://crates/win/src/instance.rs#L1-L113)
 
 ### ipc.rs — signal routing via a message window
 
@@ -510,10 +510,10 @@ If two copies of the program run, the second wins the hook but steals the key ev
 After a hotkey fires, the user may still physically hold Ctrl/Shift. A plain synthetic Ctrl+C is then read by the target as Ctrl+Shift+C. Use `wait_for_release` followed by `force_release` before issuing synthetic input, as the injection module documents. Without this, the following synthetic key-up arrives late, and the app sees a genuine (non-injected) release that simply removes the key from its held-set.
 
 **Section sources**
-- [crates/win/src/hook.rs:64-121](file://crates/win/src/hook.rs#L64-L121)
+- [crates/win/src/hook.rs:59-78](file://crates/win/src/hook.rs#L59-L78)
 - [crates/win/src/clipboard.rs:1-200](file://crates/win/src/clipboard.rs#L1-L200)
 - [crates/win/src/console.rs:108-187](file://crates/win/src/console.rs#L108-L187)
-- [crates/win/src/instance.rs:60-84](file://crates/win/src/instance.rs#L60-L84)
+- [crates/win/src/instance.rs:71-113](file://crates/win/src/instance.rs#L71-L113)
 - [crates/win/src/inject.rs:70-108](file://crates/win/src/inject.rs#L70-L108)
 
 ## Conclusion

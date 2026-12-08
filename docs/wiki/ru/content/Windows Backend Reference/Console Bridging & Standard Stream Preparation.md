@@ -69,7 +69,7 @@ graph TB
 
 **Источники диаграммы**
 - [main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [main.rs:132-144](file://crates/app/src/main.rs#L132-L144)
+- [main.rs:147-159](file://crates/app/src/main.rs#L147-L159)
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
@@ -137,7 +137,7 @@ flowchart TD
 
 **Источники диаграммы**
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
-- [main.rs:132-144](file://crates/app/src/main.rs#L132-L144)
+- [main.rs:147-159](file://crates/app/src/main.rs#L147-L159)
 
 ## Подробный анализ компонентов
 
@@ -188,11 +188,11 @@ sequenceDiagram
 
 **Источники диаграммы**
 - [crates/win/src/console.rs:1-200](file://crates/win/src/console.rs#L1-L200)
-- [main.rs:132-144](file://crates/app/src/main.rs#L132-L144)
+- [main.rs:147-159](file://crates/app/src/main.rs#L147-L159)
 
 **Источники раздела**
 - [crates/win/src/console.rs:101-143](file://crates/win/src/console.rs#L101-L143)
-- [main.rs:132-144](file://crates/app/src/main.rs#L132-L144)
+- [main.rs:147-159](file://crates/app/src/main.rs#L147-L159)
 
 ### `flush_input()` — очистка буфера ввода консоли
 
@@ -224,11 +224,11 @@ flowchart TD
 
 **Источники диаграммы**
 - [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
-- [main.rs:587-596](file://crates/app/src/main.rs#L587-L596)
+- [main.rs:611-620](file://crates/app/src/main.rs#L611-L620)
 
 **Источники раздела**
 - [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
-- [main.rs:587-596](file://crates/app/src/main.rs#L587-L596)
+- [main.rs:611-620](file://crates/app/src/main.rs#L611-L620)
 
 ### `open_device(name, write)` — открытие `CONIN$`, `CONOUT$`, `NUL`
 
@@ -344,7 +344,7 @@ stateDiagram-v2
 
 **Источники диаграммы**
 - [crates/win/src/console.rs:146-177](file://crates/win/src/console.rs#L146-L177)
-- [main.rs:141-145](file://crates/app/src/main.rs#L141-L145)
+- [main.rs:156-160](file://crates/app/src/main.rs#L156-L160)
 
 **Источники раздела**
 - [crates/win/src/console.rs:146-177](file://crates/win/src/console.rs#L146-L177)
@@ -386,7 +386,7 @@ stateDiagram-v2
 **Источники раздела**
 - [crates/win/src/window.rs:126-185](file://crates/win/src/window.rs#L126-L185)
 - [crates/win/src/console.rs:90-155](file://crates/win/src/console.rs#L90-L155)
-- [crates/app/src/tray.rs:451-530](file://crates/app/src/tray.rs#L451-L530)
+- [crates/app/src/tray.rs:447-526](file://crates/app/src/tray.rs#L447-L526)
 
 ## Анализ зависимостей
 
@@ -424,8 +424,8 @@ graph LR
 
 **Источники раздела**
 - [main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [main.rs:132-144](file://crates/app/src/main.rs#L132-L144)
-- [main.rs:587-596](file://crates/app/src/main.rs#L587-L596)
+- [main.rs:147-159](file://crates/app/src/main.rs#L147-L159)
+- [main.rs:611-620](file://crates/app/src/main.rs#L611-L620)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 ## Соображения по производительности
@@ -448,7 +448,7 @@ graph LR
 
 **Источники раздела**
 - [main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
-- [main.rs:132-144](file://crates/app/src/main.rs#L132-L144)
+- [main.rs:147-159](file://crates/app/src/main.rs#L147-L159)
 
 ### Симптом: вывод пропадает при запуске `--print-config` из `cmd`
 
@@ -459,7 +459,7 @@ graph LR
 **Решение.** Убедитесь, что `prepare_stdio()` отрабатывает в `main` самым первым — до разбора аргументов и до любого `println!`. Ветки `--print-config` и `--print-log` в `main` исполняются *после* `prepare_stdio()`, так что они под защитой. Проверьте, что `switch.bat` не оборачивает исполняемый файл так, что тот изолируется от своей консоли (текущий скрипт использует прямой вызов `%EXE%` — это правильно).
 
 **Источники раздела**
-- [main.rs:132-144](file://crates/app/src/main.rs#L132-L144)
+- [main.rs:147-159](file://crates/app/src/main.rs#L147-L159)
 - [crates/win/src/console.rs:76-95](file://crates/win/src/console.rs#L76-L95)
 
 ### Симптом: тесты ломаются, потому что stdio заменён на `NUL`
@@ -481,7 +481,7 @@ graph LR
 
 **Источники раздела**
 - [crates/win/src/console.rs:136-142](file://crates/win/src/console.rs#L136-L142)
-- [crates/win/src/instance.rs:43-60](file://crates/win/src/instance.rs#L43-L60)
+- [crates/win/src/instance.rs:45-71](file://crates/win/src/instance.rs#L45-L71)
 
 ### Симптом: рекордер завершился раньше, чем пользователь увидел строку `применено` / `отменено`
 
@@ -493,7 +493,7 @@ graph LR
 
 **Источники раздела**
 - [crates/win/src/console.rs:179-194](file://crates/win/src/console.rs#L179-L194)
-- [main.rs:587-596](file://crates/app/src/main.rs#L587-L596)
+- [main.rs:611-620](file://crates/app/src/main.rs#L611-L620)
 
 ## Заключение
 
