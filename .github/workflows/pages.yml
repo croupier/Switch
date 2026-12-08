@@ -2,7 +2,7 @@ name: Deploy presentation site
 
 on:
   push:
-    branches: [master, "release/**"]
+    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -55,9 +55,12 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     needs: build
-    # Окружение github-pages принимает деплой только с ветки по умолчанию: без этого условия
-    # каждый пуш в фичевую ветку падал бы красным крестом на пустом шаге.
-    if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/')
+    # Окружение github-pages принимает деплой только с ветки по умолчанию: деплой с фичевой ветки
+    # падал красным на пустом шаге. Ветку release/** убрали и из триггера по той же причине —
+    # замер run 48166389489 (пуш release/0.3.3): build прошёл, deploy отклонён окружением
+    # «Branch "release/0.3.3" is not allowed to deploy to github-pages due to environment
+    # protection rules».
+    if: github.ref == 'refs/heads/master'
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
