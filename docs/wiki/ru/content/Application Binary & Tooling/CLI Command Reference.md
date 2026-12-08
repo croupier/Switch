@@ -409,7 +409,7 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:119](file://crates/app/src/main.rs#L119)
-- [main.rs:202-215](file://crates/app/src/main.rs#L202-L215)
+- [main.rs:218-243](file://crates/app/src/main.rs#L218-L243)
 
 #### `--autostart on|off|status`
 
