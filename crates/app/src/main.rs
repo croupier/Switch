@@ -505,20 +505,27 @@ fn restart_self(journal: &Journal, restarts: u32) {
     }
 }
 
-/// Занять имя «боевого» слушателя, вытеснив работающую копию программы.
+/// Занять имя слушателя — единственное, чем система отличает боевую копию от диагностического
+/// запуска.
 ///
-/// Зачем, а не просто «второй выходит»: человек обновил exe или конфиг и запускает его повторно.
-/// Прежний экземпляр держит мьютекс, поэтому новый отказывается слушать, а в лотке остаётся иконка
-/// процесса со СТАРЫМИ правилами. Со стороны это выглядит так, будто программа проигнорировала
-/// новую сборку, — и есть она, старая.
+/// `name` — ключ мьютекса ([`switch_win::instance::LISTENER`]). Параметром, а не константой внутри:
+/// иначе проверка отказа трогала бы имя рабочей копии на машине.
 ///
-/// Порядок попыток сознательный: сначала штатная просьба ([`switch_win::ipc::Signal::Takeover`]),
-/// и только по истечении ожидания — [`switch_win::process::terminate`]. Вежливый путь дописывает
-/// журнал и снимает иконку, грубый оставляет мёртвую иконку до наведения курсора.
+/// `allow_takeover` — можно ли вытеснять работающую копию. Боевой запуск может: человек обновил exe
+/// или конфиг и запускает его повторно, прежняя копия держит мьютекс, и в лотке остаётся иконка
+/// процесса со СТАРЫМИ правилами. Со стороны это выглядит так, будто программа проигнорировала новую
+/// сборку, — и есть она, старая.
 ///
-/// Принудительно снимаем только тот pid, которому писали: проверяем владельца окна слушателя ещё
-/// раз. Иначе при двух одновременных запусках проигравший убил бы победителя, уже держащего мьютекс.
-fn acquire_listener(journal: &Journal) -> Result<switch_win::instance::Guard, String> {
+/// `--selftest` — нет: режим ставит свой хук на секунду и завершает процесс сам, поэтому после его
+/// «диагностики» клавиши остались бы без слушателя, и ни одна строка в журнале об этом не сказала бы
+/// (пункт 1.4 аудита 2026-12-08: раньше самопроверка шла тем же путём, что обычный запуск).
+///
+/// Как именно вытесняем — в [`takeover`].
+fn acquire_listener(
+    journal: &Journal,
+    name: &str,
+    allow_takeover: bool,
+) -> Result<switch_win::instance::Guard, String> {
     // Пауза между попытками занять имя и сколько их всего. 50 мс × 40 = две секунды на вежливый
     // выход: за это время поток хука успевает получить WM_QUIT, дописать журнал и освободить ручку.
     const STEP: Duration = Duration::from_millis(50);
@@ -527,24 +534,48 @@ fn acquire_listener(journal: &Journal) -> Result<switch_win::instance::Guard, St
     // мгновенно, а гонять цикл без паузы смысла нет.
     const FORCE_TRIES: u32 = 20;
 
-    match switch_win::instance::acquire(switch_win::instance::LISTENER) {
-        Ok(guard) => return Ok(guard),
+    match switch_win::instance::acquire(name) {
+        Ok(guard) => Ok(guard),
+        // Хозяина ищем в момент отказа: имя держит либо живой слушатель (его можно штатно попросить
+        // выйти), либо остаток от сбитого процесса (просить некого, и совет «--stop-listener» уводит
+        // человека по ложному следу).
+        Err(reason) if !allow_takeover => Err(takeover_refusal(&reason, switch_win::ipc::owner())),
         Err(reason) => {
             journal.line(&format!(
                 "takeover: {reason} — вытесняю работающий экземпляр"
             ));
+            takeover(journal, name, STEP, POLITE_TRIES, FORCE_TRIES)
         }
     }
+}
 
+/// Вытеснить работающую копию программы и занять её имя.
+///
+/// Отделено от [`acquire_listener`], чтобы у режима «занять, только если имя свободно» не было
+/// пути сюда: этот блок пишет в систему сигнал `Takeover` и умеет снимать процесс.
+///
+/// Порядок попыток сознательный: сначала штатная просьба ([`switch_win::ipc::Signal::Takeover`]), и
+/// только по истечении ожидания — [`switch_win::process::terminate`]. Вежливый путь дописывает
+/// журнал и снимает иконку, грубый оставляет мёртвую иконку до наведения курсора.
+///
+/// Принудительно снимаем только тот pid, которому писали: проверяем владельца окна слушателя ещё
+/// раз. Иначе при двух одновременных запусках проигравший убил бы победителя, уже держащего мьютекс.
+fn takeover(
+    journal: &Journal,
+    name: &str,
+    step: Duration,
+    polite_tries: u32,
+    force_tries: u32,
+) -> Result<switch_win::instance::Guard, String> {
     let pid = switch_win::ipc::post(switch_win::ipc::Signal::Takeover)
         .map_err(|err| format!("второй экземпляр не запущен, и вытеснить некого: {err}"))?;
     journal.line(&format!(
         "takeover: прошу pid {pid} освободить имя слушателя"
     ));
 
-    for _ in 0..POLITE_TRIES {
-        thread::sleep(STEP);
-        if let Ok(guard) = switch_win::instance::acquire(switch_win::instance::LISTENER) {
+    for _ in 0..polite_tries {
+        thread::sleep(step);
+        if let Ok(guard) = switch_win::instance::acquire(name) {
             journal.line(&format!("takeover: pid {pid} вышел штатно, слушаю я"));
             return Ok(guard);
         }
@@ -558,13 +589,13 @@ fn acquire_listener(journal: &Journal) -> Result<switch_win::instance::Guard, St
     }
     journal.line(&format!(
         "takeover: pid {pid} не вышел за {} мс — снимаю принудительно",
-        STEP.as_millis() as u64 * POLITE_TRIES as u64
+        step.as_millis() as u64 * polite_tries as u64
     ));
     switch_win::process::terminate(pid)?;
 
-    for _ in 0..FORCE_TRIES {
-        thread::sleep(STEP);
-        if let Ok(guard) = switch_win::instance::acquire(switch_win::instance::LISTENER) {
+    for _ in 0..force_tries {
+        thread::sleep(step);
+        if let Ok(guard) = switch_win::instance::acquire(name) {
             journal.line(&format!("takeover: pid {pid} снят, имя свободно"));
             return Ok(guard);
         }
@@ -572,6 +603,28 @@ fn acquire_listener(journal: &Journal) -> Result<switch_win::instance::Guard, St
     Err(format!(
         "мьютекс слушателя так и не освободился (pid {pid})"
     ))
+}
+
+/// Почему `--selftest` отказался занимать имя и что с этим делать.
+///
+/// Живой слушатель и остаток мьютекса от сбитого процесса требуют разных слов: первому можно
+/// предложить штатный уход (`--stop-listener`) и проверку рядом (`--send`), второму — только снять
+/// процесс, иначе совет уводит человека по ложному следу.
+fn takeover_refusal(reason: &str, live: Option<u32>) -> String {
+    match live {
+        Some(pid) => format!(
+            "selftest: слушатель (pid {pid}) уже работает, и вытеснять я его не буду — \
+             самопроверка ставит свой хук и завершает процесс, после неё клавиши остались бы \
+             неслушанными. Живую копию проверяй ключом --send, а --selftest запускай после \
+             switch.exe --stop-listener. Занято потому что: {reason}"
+        ),
+        None => format!(
+            "selftest: имя слушателя занято, окна слушателя в системе нет — держит его не рабочий \
+             экземпляр, а остаток прежнего запуска или копия из другой учётной записи. \
+             --stop-listener не поможет: слушать некому. Сними процесс switch.exe (диспетчер задач \
+             или taskkill /IM switch.exe /F) и повтори. Занято потому что: {reason}"
+        ),
+    }
 }
 
 /// Сколько жить сторожу паузы между проверками. Секунду: `OpenProcess` раз в секунду — не
@@ -774,7 +827,7 @@ fn autostart_cmd(mode: &str) -> Result<String, String> {
 /// поднимается ОТСОЕДИНЁННАЯ копия себя, а этот процесс живёт миллисекунды.
 ///
 /// Занятое имя слушателя — не ошибка: установщик просит «чтобы программа работала», а не «вытесни
-/// работающую копию». Вытеснение делает обычный запуск, и ему для этого есть `acquire_listener`.
+/// работающую копию». Вытеснение делает обычный запуск, и ему для этого есть `takeover`.
 fn start_listener_cmd(opts: &Options) -> Result<String, String> {
     use std::process::Stdio;
 
@@ -949,13 +1002,18 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     // там, где программа исправно слушает. Выше специально пропущены режимы, которые рассчитаны
     // на соседство: --set-hotkey, --spy-keys и --send.
     //
-    // Занятое имя — не повод выходить: человек обновил программу и запустил новый exe, а в лотке
-    // осталась иконка процесса со старыми правилами. Новый экземпляр вытесняет прежний.
-    //
     // Переменная с подчёркиванием в начале — не «мусор»: Guard должен жить до конца run(), а
     // освободить имя раньше времени значит разрешить ещё один запуск.
-    let _single_instance = acquire_listener(journal)?;
-    journal.line("instance: слушатель единственный (мьютекс занят)");
+    //
+    // Вытеснение — поведение боевого запуска. `--selftest` имени не касается: иначе диагностика
+    // снимала бы рабочий слушатель и оставляла клавиши без хозяина (пункт 1.4 аудита).
+    let selftest = opts.selftest.is_some();
+    let _single_instance = acquire_listener(journal, switch_win::instance::LISTENER, !selftest)?;
+    journal.line(if selftest {
+        "instance: имени слушателя не трогаю — проверяю свою копию хука"
+    } else {
+        "instance: слушатель единственный (мьютекс занят)"
+    });
 
     let mut rules = loaded.config.rules().map_err(|e| e.to_string())?;
     if rules.is_empty() {
@@ -2448,7 +2506,9 @@ qexSwitcher — переключатель раскладки по горячи�
   switch --signal resume                   разбудить перекодировку после окна
   switch --send \"ctrl+shift\" [--count 2]     отправить комбинацию в систему (проверка)
   switch --selftest \"rctrl\" --count 2        слушать и сразу отправить самому себе
-  switch --selftest \"\"                       то же, но с комбинацией из конфига
+  switch --selftest \"\"                       то же, но с комбинацией из конфига. Живого слушателя
+                                           режим не вытесняет: сначала switch --stop-listener, для
+                                           работающей копии — --send
   switch --consume                           слушать и прятать срабатывание, не меняя конфиг
   switch --settle-ms 150                     ждать столько после Ctrl+V перед возвратом буфера
   switch --gap-ms 120                        пауза между нажатиями, когда --count больше одного
@@ -2575,7 +2635,7 @@ mod tests {
 
     use switch_core::journal::Journal;
 
-    use super::{Arc, Options, RuleKind, guarded, parse_args};
+    use super::{Arc, Options, RuleKind, acquire_listener, guarded, parse_args, takeover_refusal};
     #[cfg(windows)]
     use super::{Duration, child_restart_counter, worker_restart_plan};
 
@@ -2786,6 +2846,60 @@ mod tests {
                 "сообщение про {args:?}: {err}"
             );
         }
+    }
+
+    #[test]
+    fn selftest_never_evicts_the_live_listener() {
+        // Пункт 1.4 аудита 2026-12-08: раньше --selftest шёл через вытеснение, снимал живую копию,
+        // а нить-инжектор завершала процесс — после «диагностики» клавиши оставались без слушателя.
+        // Ключ имени берём тестовый: боевое имя в этот момент держит рабочая копия на машине, и
+        // трогать её из теста нельзя.
+        let name = "Local\\QEX.Switch.test.selftest-claim";
+        let journal = Journal::console_only(false);
+        let live =
+            acquire_listener(&journal, name, false).expect("свободное имя режим берёт на себя");
+        let err = acquire_listener(&journal, name, false)
+            .err()
+            .expect("занятое имя обязано отказать, а не вытеснять хозяина");
+        assert!(err.contains("selftest"), "причина помечена режимом: {err}");
+        // Хозяин не пострадал: имя всё ещё занято тем же охранником, а не снято из вежливости.
+        assert!(
+            switch_win::instance::acquire(name).is_err(),
+            "после отказа имя остаётся занятым"
+        );
+        drop(live);
+        drop(
+            acquire_listener(&journal, name, false).expect("после освобождения имя снова свободно"),
+        );
+    }
+
+    #[test]
+    fn selftest_refusal_names_a_way_out_for_each_holder() {
+        // Живому слушателю можно предложить штатный уход и проверку рядом (--send); тому, кто
+        // держит имя без окна, --stop-listener не поможет — слушать некому, нужно снять процесс.
+        let live = takeover_refusal("мьютекс занят", Some(4242));
+        assert!(live.contains("pid 4242"), "отказ называет хозяина: {live}");
+        assert!(
+            live.contains("--send"),
+            "живую копию есть чем проверить: {live}"
+        );
+        assert!(
+            live.contains("--stop-listener"),
+            "и есть как освободить место: {live}"
+        );
+        assert!(
+            live.contains("мьютекс занят"),
+            "системная причина сохранена: {live}"
+        );
+        let stale = takeover_refusal("мьютекс занят", None);
+        assert!(
+            stale.contains("switch.exe"),
+            "остаток снимается процессом: {stale}"
+        );
+        assert!(
+            !stale.contains("pid "),
+            "несуществующий pid выдумывать нельзя: {stale}"
+        );
     }
 
     #[test]
