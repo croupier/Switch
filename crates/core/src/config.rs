@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -354,6 +355,10 @@ fn flag_fields() -> Vec<String> {
 }
 
 /// Записать одно поле `field` в значение `value`, сохранив всё остальное байт в байт по порядку.
+///
+/// Запись идёт через временный файл и переезд на место ([`write_atomically`]): читатель не видит
+/// усечённый конфиг. Порядок ключей и остальные настройки сохраняются по той же причине, по
+/// которой они сохраняются в [`set_flag`], — человек читает свой конфиг глазами.
 fn set_field(path: &Path, field: &str, value: serde_json::Value) -> Result<(), ConfigError> {
     let read = |source: std::io::Error| ConfigError::Read {
         path: path.to_path_buf(),
@@ -382,17 +387,58 @@ fn set_field(path: &Path, field: &str, value: serde_json::Value) -> Result<(), C
         path: path.to_path_buf(),
         source,
     })?;
-    fs::write(
-        path,
-        format!(
-            "{text}
-"
-        ),
-    )
-    .map_err(|source| ConfigError::Write {
+    write_atomically(path, &format!("{text}\n")).map_err(|source| ConfigError::Write {
         path: path.to_path_buf(),
         source,
     })
+}
+
+/// Сколько раз пробовать переезд временного файла на место конфига и с какой паузой.
+///
+/// Читателя может держать файл открытым в момент переезда: слушатель перечитывает конфиг по
+/// сигналу `Reload`, а на Windows переименование поверх открытого файла отклоняется. Пять попыток
+/// с паузой 20 мс — это до 80 мс ожидания в худшем случае; клик в трее или в окне настройки этой
+/// задержки не заметит, зато отказ единичного читателя не превращается в ошибку записи.
+const RENAME_TRIES: usize = 5;
+const RENAME_PAUSE: Duration = Duration::from_millis(20);
+
+/// Записать текст в файл, не оставляя читателя с усечённой копией (пункт 2.2 аудита).
+///
+/// `fs::write` обрезает файл перед записью: процесс, перечитывающий конфиг в этот момент, видит
+/// пустой файл или его половину, а `deny_unknown_fields` превращает это в «битый JSON». Пишем в
+/// соседний временный файл и переезжаем на место: читатель видит либо старый файл, либо новый, и
+/// оба целыми.
+fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
+    let tmp = temp_path_for(path);
+    fs::write(&tmp, text)?;
+    let mut last = match fs::rename(&tmp, path) {
+        Ok(()) => return Ok(()),
+        Err(err) => err,
+    };
+    for _ in 1..RENAME_TRIES {
+        std::thread::sleep(RENAME_PAUSE);
+        match fs::rename(&tmp, path) {
+            Ok(()) => return Ok(()),
+            Err(err) => last = err,
+        }
+    }
+    // Временный файл не бросаем рядом с конфигом: установщик и человек читают эту папку глазами.
+    let _ = fs::remove_file(&tmp);
+    Err(last)
+}
+
+/// Временный файл рядом с конфигом: переименование в пределах одного тома, а pid в имени не
+/// сталкивает два процесса, которые пишут конфиг одновременно (трей и окно настройки).
+fn temp_path_for(path: &Path) -> PathBuf {
+    let mut name = path
+        .file_name()
+        .map(|part| part.to_os_string())
+        .unwrap_or_else(|| std::ffi::OsString::from(CONFIG_FILE_NAME));
+    name.push(format!(".tmp{}", std::process::id()));
+    path.parent()
+        .map(PathBuf::from)
+        .unwrap_or_default()
+        .join(std::path::Path::new(&name))
 }
 
 impl Config {
@@ -962,6 +1008,90 @@ mod tests {
                 .unwrap_or_else(|err| panic!("поле {field} делает конфиг нечитаемым: {err}"));
             fs::remove_file(&path).ok();
         }
+    }
+
+    #[test]
+    fn write_atomically_cleans_up_when_the_move_is_refused() {
+        // На место каталога переименование не уходит ни на Windows, ни на Unix — это
+        // детерминированный отказ переезда. Временный файл обязан быть убран, каталог — остаться.
+        let dir = std::env::temp_dir().join(format!(
+            "qex-switch-test-{}-{}",
+            std::process::id(),
+            uuid_like()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(CONFIG_FILE_NAME);
+        fs::create_dir(&path).unwrap();
+        assert!(
+            write_atomically(&path, "{}\n").is_err(),
+            "переезд на каталог обязан отказать"
+        );
+        let leftovers: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            leftovers,
+            vec![CONFIG_FILE_NAME.to_string()],
+            "временный файл остался рядом: {leftovers:?}"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_parallel_reader_never_sees_a_truncated_config() {
+        // Пункт 2.2 аудита: `fs::write` обрезает файл перед записью, и слушатель, перечитывающий
+        // конфиг по сигналу `Reload`, ловил пустой файл или его половину — а `deny_unknown_fields`
+        // превращает это в «битый JSON». Читаем в другом потоке, пока пишем: каждое удачное
+        // чтение обязано разбираться как JSON.
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::sync::{Arc, Mutex};
+
+        let path = temp_config(&serde_json::to_string_pretty(&Config::default()).unwrap());
+        let stop = Arc::new(AtomicBool::new(false));
+        let reads = Arc::new(AtomicUsize::new(0));
+        let broken = Arc::new(Mutex::new(Vec::new()));
+
+        let reader = {
+            let (stop, reads, broken, path) =
+                (stop.clone(), reads.clone(), broken.clone(), path.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    // Отказ доступа (файл занят в момент переезда) — не усечённое содержимое:
+                    // молчим и читаем дальше.
+                    if let Ok(raw) = fs::read_to_string(&path) {
+                        reads.fetch_add(1, Ordering::Relaxed);
+                        if serde_json::from_str::<serde_json::Value>(&raw).is_err() {
+                            broken.lock().unwrap().push(raw.len());
+                        }
+                    }
+                }
+            })
+        };
+
+        for i in 0..300 {
+            set_flag(&path, "caps_switches_layout", i % 2 == 0)
+                .unwrap_or_else(|err| panic!("запись {i}: {err}"));
+        }
+        stop.store(true, Ordering::Relaxed);
+        reader.join().expect("читатель не паниковал");
+
+        assert!(
+            reads.load(Ordering::Relaxed) > 0,
+            "читатель вообще ничего не прочитал — тест ничего не проверяет"
+        );
+        let broken = broken.lock().unwrap();
+        assert!(
+            broken.is_empty(),
+            "читатель видел нечитаемый конфиг {} раз, длины: {broken:?}",
+            broken.len()
+        );
+        drop(broken);
+        let tmp = temp_path_for(&path);
+        assert!(!tmp.exists(), "временный файл остался: {}", tmp.display());
+        load(Some(&path)).expect("конфиг читается после 300 записей");
+        fs::remove_file(&path).ok();
     }
 
     #[test]
