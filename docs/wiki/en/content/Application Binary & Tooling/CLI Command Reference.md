@@ -426,6 +426,7 @@ Example: `switch --autostart on` · `switch --autostart status`
 - [main.rs:204-217](file://crates/app/src/main.rs#L204-L217)
 - [main.rs:569-620](file://crates/app/src/main.rs#L569-L620)
 - [autostart.rs:1-102](file://crates/win/src/autostart.rs#L1-L102)
+- [main.rs:1941-2019](file://crates/app/src/main.rs#L1941-L2019)
 
 #### `--help` / `-h`
 
@@ -436,8 +437,8 @@ Example: `switch --autostart on` · `switch --autostart status`
 Example: `switch --help`
 
 **Section sources**
-- [main.rs:171-173](file://crates/app/src/main.rs#L171-L173)
-- [main.rs:1942-2055](file://crates/app/src/main.rs#L1942-L2055)
+- [main.rs:175-178](file://crates/app/src/main.rs#L175-L178)
+- [main.rs:2035-2162](file://crates/app/src/main.rs#L2035-L2162)
 
 ### Argument Parsing (`parse_args`)
 
@@ -518,13 +519,13 @@ flowchart TD
 `usage()` returns a multi-line static string containing:
 
 - Program description (`qexSwitcher — переключатель раскладки по горячим клавишам (аналог Punto Switcher)`).
-- `Использование:` section listing the canonical forms of every flag combination, including `--gap-ms 120`, `--hold-ms 40`, `--linger-ms 700`, and `--settle-ms 150` with their actual defaults from `Options::default()`, plus `--signal reload`, `--signal takeover`, `--signal pause`, and `--signal resume`, and the three `--autostart status|on|off` lines.
+- `Использование:` section listing the canonical forms of every flag combination, including `--gap-ms 120`, `--hold-ms 70`, `--linger-ms 700`, and `--settle-ms 150` with their actual defaults from `Options::default()`, plus `--signal reload`, `--signal takeover`, `--signal pause`, and `--signal resume`, and the three `--autostart status|on|off` lines.
 - Notes on flag naming insensitivity, recording workflow, tray menu, intercept-check procedure with `--spy-keys`, what `--autostart` writes and why the scheduler is not used, the second-instance restriction, console gate, clipboard pipeline steps 1.1–1.5, selection restoration, `--settle-ms` rationale, config format and fields (including `log_file`, `log_max_bytes`, `caps_switches_layout`, `caps_hold_ms`, and `recode_switches_layout`), and journal/config location.
 
 The help branch prints it verbatim via `print!(usage())`. The error branch embeds it under `switch: <err>\n\n`.
 
 **Section sources**
-- [main.rs:1942-2055](file://crates/app/src/main.rs#L1942-L2055)
+- [main.rs:2035-2162](file://crates/app/src/main.rs#L2035-L2162)
 
 ## Dependency Analysis
 
@@ -577,7 +578,7 @@ Coupling summary:
 
 ## Performance Considerations
 
-- **Early returns**: help, print-config, print-log, signal, and init avoid the costly `config::load()` and `Journal::open()` paths entirely. Only the full listener path pays these costs.
+- **Early returns**: help, print-config, print-log, signal, autostart, and init avoid the costly `config::load()` and `Journal::open()` paths entirely. Only the full listener path pays these costs.
 - **Injector startup**: `start_injector` always sleeps 500 ms before the first send so the target application is ready; this is fixed overhead regardless of `--count`.
 - **Hold vs gap trade-off**: increasing `--hold-ms` lengthens each synthetic press; increasing `--gap-ms` increases delay between repetitions. Tune `--hold-ms` for slow applications that miss rapid synthetic key-ups.
 - **Settle window**: `--settle-ms` prevents a race where the destination app reads the clipboard before the injected paste completes. Larger values are safer for heavy editors; smaller values make the tool feel snappier.
@@ -624,7 +625,7 @@ Coupling summary:
 
 The `switch` CLI is a small, deliberate control surface built around `Options`, `parse_args()`, and `usage()`. Its design philosophy centers on three ideas:
 
-- **Explicit short-circuits**: every single-purpose mode (help, print-config, print-log, signal, init) returns early, preventing accidental overlap with the heavy listener/injection path.
+- **Explicit short-circuits**: every single-purpose mode (help, print-config, print-log, signal, autostart, init) returns early, preventing accidental overlap with the heavy listener/injection path.
 - **Normalized flag names**: `flag_key()` makes dashes, casing, and underscores interchangeable, reducing friction for users while preserving the original token in error messages.
 - **Separation of injection and listening**: `--send` talks to an existing listener and needs no rules; `--selftest` becomes its own listener and temporarily disables `ignore_injected`; `--set-hotkey` and `--set-double-hotkey` record to disk and notify the running listener to reload; `--signal` dispatches to an external listener without owning either role.
 
