@@ -83,7 +83,7 @@ The user-facing surface consists of four cooperating pieces:
 
 **Section sources**
 - [main.rs:89-146](file://crates/app/src/main.rs#L89-L146)
-- [main.rs:1498-1618](file://crates/app/src/main.rs#L1498-L1618)
+- [main.rs:1510-1630](file://crates/app/src/main.rs#L1510-L1630)
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/stub/src/main.rs:1-80](file://crates/stub/src/main.rs#L1-L80)
 
@@ -120,7 +120,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [main.rs:1498-1618](file://crates/app/src/main.rs#L1498-L1618)
+- [main.rs:1510-1630](file://crates/app/src/main.rs#L1510-L1630)
 - [crates/core/src/record.rs:97-148](file://crates/core/src/record.rs#L97-L148)
 - [crates/core/src/hotkey.rs:302-333](file://crates/core/src/hotkey.rs#L302-L333)
 - [crates/stub/src/main.rs:11-37](file://crates/stub/src/main.rs#L11-L37)
@@ -194,7 +194,7 @@ A Windows-only global restart flag records that the application received a Reloa
 **Section sources**
 - [main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
 - [main.rs:188-200](file://crates/app/src/main.rs#L188-L200)
-- [main.rs:529-576](file://crates/app/src/main.rs#L529-L576)
+- [main.rs:541-588](file://crates/app/src/main.rs#L541-L588)
 - [crates/app/Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 
 ### `--set-hotkey` and `--set-double-hotkey` Recorder Loop
@@ -222,8 +222,8 @@ The loop waits per-event with a timeout derived from elapsed milliseconds. Each 
 After `record::record` returns, `record_and_save` parses the string back through `Spec::parse`, validates the field being edited, warns about redundant or risky patterns, prompts once for confirmation, saves only the affected field through `config::set_hotkey`, logs the exact value written, notifies the running listener so it restarts, and reloads the configuration again so the console shows the same warnings the listener will encounter. Once the branch returns, `run()` clears the console input buffer (`switch_win::console::flush_input`), otherwise the `pause` at the end of a `switch.bat` item would consume the keys of the chord that was just recorded and the user would never see the result.
 
 **Section sources**
-- [main.rs:1494-1508](file://crates/app/src/main.rs#L1494-L1508)
-- [main.rs:1508-1597](file://crates/app/src/main.rs#L1508-L1597)
+- [main.rs:1506-1520](file://crates/app/src/main.rs#L1506-L1520)
+- [main.rs:1520-1609](file://crates/app/src/main.rs#L1520-L1609)
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/core/src/record.rs:45-95](file://crates/core/src/record.rs#L45-L95)
 - [crates/core/src/record.rs:97-216](file://crates/core/src/record.rs#L97-L216)
@@ -262,7 +262,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [main.rs:1518-1588](file://crates/app/src/main.rs#L1518-L1588)
+- [main.rs:1530-1600](file://crates/app/src/main.rs#L1530-L1600)
 - [crates/core/src/record.rs:185-274](file://crates/core/src/record.rs#L185-L274)
 - [crates/core/src/hotkey.rs:302-333](file://crates/core/src/hotkey.rs#L302-L333)
 
@@ -440,7 +440,7 @@ Recovery steps:
 The recorder returns a clean, normalized combination string precisely because manual edits are prone to formatting mistakes. Letting it produce the JSON-compatible token sequence minimizes round trips between editing and validation. The caller additionally re-parses the string through `Spec::parse` before writing anything to disk, so an impossible result is rejected immediately rather than corrupting the file.
 
 **Section sources**
-- [main.rs:1521-1600](file://crates/app/src/main.rs#L1521-L1600)
+- [main.rs:1533-1612](file://crates/app/src/main.rs#L1533-L1612)
 - [crates/core/src/hotkey.rs:302-333](file://crates/core/src/hotkey.rs#L302-L333)
 
 ### Missing `QEX_*` Variables in Child Processes
@@ -471,7 +471,7 @@ Tray integration is compiled only for Windows and declared in the Windows featur
 
 **Section sources**
 - [main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
-- [main.rs:254-297](file://crates/app/src/main.rs#L254-L297)
+- [main.rs:254-309](file://crates/app/src/main.rs#L254-L309)
 - [crates/app/Cargo.toml:12-21](file://crates/app/Cargo.toml#L12-L21)
 
 ### Recorder Hangs Because No New Keystroke Arrives After Release
@@ -491,7 +491,7 @@ If recording fails with a failure message instead of a timeout, the underlying i
 **Section sources**
 - [crates/core/src/record.rs:1-45](file://crates/core/src/record.rs#L1-L45)
 - [crates/core/src/record.rs:185-274](file://crates/core/src/record.rs#L185-L274)
-- [main.rs:1498-1597](file://crates/app/src/main.rs#L1498-L1597)
+- [main.rs:1510-1609](file://crates/app/src/main.rs#L1510-L1609)
 
 ## Conclusion
 The user-facing layer is organized around predictable entry points and explicit contracts. `main.rs` translates short commands into clearly separated responsibilities: instant informational requests, IPC signaling, configuration bootstrapping, recording, or launching the listener. Recording no longer duplicates its loop in the application crate; instead it delegates to `switch_core::record`, whose `record` function owns the keyboard thread, the per-event timeout, auto-repeat filtering, backspace undo, escape cancellation, token capping, and deterministic termination, while the app side only formats console notes, reparses the outcome, prompts for confirmation, persists the changed field, and notifies the running listener. This separation lets the Tauri webview reuse identical recording behavior without rebuilding its own event machinery. `stub.exe` makes the hotkey-to-action pipeline observable by printing exactly the metadata that `action::resolve` and the action runner prepared. Finally, `switch.bat` wraps the whole workflow in a consistent launcher that finds binaries in a known order, asks the binary for its own configuration paths, isolates interactive modes in child consoles, and prevents multiple simultaneous listeners. Together, these pieces keep troubleshooting focused on a small set of well-understood interfaces: arguments, configuration files, environment variables, child process paths, IPC signals, and operating-system hooks.

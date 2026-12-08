@@ -207,7 +207,7 @@ flowchart TD
 
 **Источники раздела**
 - [crates/core/src/config.rs:39-124](file://crates/core/src/config.rs#L39-L124)
-- [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
+- [crates/core/src/config.rs:171-227](file://crates/core/src/config.rs#L171-L227)
 - [main.rs:175-186](file://crates/app/src/main.rs#L175-L186)
 
 ## Как bat-обёртка программно запрашивает пути
@@ -244,12 +244,12 @@ sequenceDiagram
 **Источники схемы **
 - [switch.bat:27-39](file://switch.bat#L27-L39)
 - [main.rs:164-186](file://crates/app/src/main.rs#L164-L186)
-- [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
+- [crates/core/src/config.rs:171-227](file://crates/core/src/config.rs#L171-L227)
 
 **Источники раздела**
 - [switch.bat:27-39](file://switch.bat#L27-L39)
-- [main.rs:1869-1880](file://crates/app/src/main.rs#L1869-L1880)
-- [crates/core/src/config.rs:171-217](file://crates/core/src/config.rs#L171-L217)
+- [main.rs:1881-1892](file://crates/app/src/main.rs#L1881-L1892)
+- [crates/core/src/config.rs:171-227](file://crates/core/src/config.rs#L171-L227)
 
 ## Минимальный справочник по config.json
 На первый раз править файл руками не нужно — пункты 2 и 3 создадут записи сами. Но если конфигурацию удобнее написать или сгенерировать вручную, вот минимальный полезный набор полей.
@@ -296,8 +296,8 @@ sequenceDiagram
 **Источники раздела**
 - [crates/core/src/record.rs:1-24](file://crates/core/src/record.rs#L1-L24)
 - [crates/core/src/config.rs:96-124](file://crates/core/src/config.rs#L96-L124)
-- [main.rs:1498-1600](file://crates/app/src/main.rs#L1498-L1600)
-- [main.rs:781-787](file://crates/app/src/main.rs#L781-L787)
+- [main.rs:1510-1612](file://crates/app/src/main.rs#L1510-L1612)
+- [main.rs:793-799](file://crates/app/src/main.rs#L793-L799)
 
 ## Руководство по устранению неполадок
 
@@ -336,8 +336,8 @@ sequenceDiagram
 
 **Источники раздела**
 - [switch.bat:9-39](file://switch.bat#L9-L39)
-- [main.rs:369-428](file://crates/app/src/main.rs#L369-L428)
-- [crates/core/src/config.rs:200-217](file://crates/core/src/config.rs#L200-L217)
+- [main.rs:381-440](file://crates/app/src/main.rs#L381-L440)
+- [crates/core/src/config.rs:210-227](file://crates/core/src/config.rs#L210-L227)
 
 ## Обзор архитектуры
 Работа во время исполнения делится на четыре сотрудничающие части: бэкенд Windows (хуки, инъекция, IPC, мьютекс экземпляра, консоль, помощники окон), ядро (правила, спецификация хоткеев, запись комбинации, конвейер буфера, журнал), точку входа приложения (разбор аргументов, режимы, одиночность слушателя, трей) и цель-заглушку.
@@ -390,7 +390,7 @@ graph TB
 **Источники схемы **
 - [main.rs:8-40](file://crates/app/src/main.rs#L8-L40)
 - [crates/core/src/record.rs:1-24](file://crates/core/src/record.rs#L1-L24)
-- [crates/core/src/config.rs:171-227](file://crates/core/src/config.rs#L171-L227)
+- [crates/core/src/config.rs:171-237](file://crates/core/src/config.rs#L171-L237)
 - [crates/stub/src/main.rs:1-37](file://crates/stub/src/main.rs#L1-L37)
 
 Несколько важных деталей дизайна, о которых стоит знать сразу:

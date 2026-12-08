@@ -192,7 +192,7 @@ Flag-name normalization treats different spellings such as `--set-hotkey`, `--Se
 **Section sources**
 - [main.rs:55-124](file://crates/app/src/main.rs#L55-L124)
 - [main.rs:125-164](file://crates/app/src/main.rs#L125-L164)
-- [main.rs:1403-1518](file://crates/app/src/main.rs#L1403-L1518)
+- [main.rs:1415-1530](file://crates/app/src/main.rs#L1415-L1530)
 
 ### Main entry sequence
 
@@ -295,7 +295,7 @@ At runtime:
 - The stub program proves that hotkey invocation reaches the action stage.
 
 **Diagram sources**
-- [main.rs:219-578](file://crates/app/src/main.rs#L219-L578)
+- [main.rs:219-590](file://crates/app/src/main.rs#L219-L590)
 - [record.rs:60-150](file://crates/core/src/record.rs#L60-L150)
 - [tray.rs:101-261](file://crates/app/src/tray.rs#L101-L261)
 - [switch.bat:1-142](file://switch.bat#L1-L142)
@@ -339,8 +339,8 @@ Validation rejects:
 This design keeps non-invasive inspection tools compatible with a running listener while forcing mutually exclusive modes into explicit errors.
 
 **Section sources**
-- [main.rs:1403-1518](file://crates/app/src/main.rs#L1403-L1518)
-- [main.rs:1599-1667](file://crates/app/src/main.rs#L1599-L1667)
+- [main.rs:1415-1530](file://crates/app/src/main.rs#L1415-L1530)
+- [main.rs:1611-1679](file://crates/app/src/main.rs#L1611-L1679)
 
 ### Main run loop
 
@@ -408,11 +408,11 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [main.rs:302-548](file://crates/app/src/main.rs#L302-L548)
-- [main.rs:548-628](file://crates/app/src/main.rs#L548-L628)
+- [main.rs:314-560](file://crates/app/src/main.rs#L314-L560)
+- [main.rs:560-640](file://crates/app/src/main.rs#L560-L640)
 
 **Section sources**
-- [main.rs:362-578](file://crates/app/src/main.rs#L362-L578)
+- [main.rs:374-590](file://crates/app/src/main.rs#L374-L590)
 
 ### Signal handling
 
@@ -446,11 +446,11 @@ stateDiagram-v2
 ```
 
 **Diagram sources**
-- [main.rs:219-322](file://crates/app/src/main.rs#L219-L322)
-- [main.rs:478-578](file://crates/app/src/main.rs#L478-L578)
+- [main.rs:219-334](file://crates/app/src/main.rs#L219-L334)
+- [main.rs:490-590](file://crates/app/src/main.rs#L490-L590)
 
 **Section sources**
-- [main.rs:219-322](file://crates/app/src/main.rs#L219-L322)
+- [main.rs:219-334](file://crates/app/src/main.rs#L219-L334)
 
 ### Worker failure and bounded self-restart
 
@@ -479,9 +479,9 @@ it per task, so the restart path is reserved for a thread that is genuinely gone
 
 **Section sources**
 - [main.rs:84-97](file://crates/app/src/main.rs#L84-L97)
-- [main.rs:297-340](file://crates/app/src/main.rs#L297-L340)
-- [main.rs:362-430](file://crates/app/src/main.rs#L362-L430)
-- [main.rs:1202-1262](file://crates/app/src/main.rs#L1202-L1262)
+- [main.rs:309-352](file://crates/app/src/main.rs#L309-L352)
+- [main.rs:374-442](file://crates/app/src/main.rs#L374-L442)
+- [main.rs:1214-1274](file://crates/app/src/main.rs#L1214-L1274)
 
 ### Interactive hotkey recording
 
@@ -763,7 +763,7 @@ Common root causes are missing arguments, incompatible flag combinations, stale 
 
 **Section sources**
 - [main.rs:125-219](file://crates/app/src/main.rs#L125-L219)
-- [main.rs:302-578](file://crates/app/src/main.rs#L302-L578)
+- [main.rs:314-590](file://crates/app/src/main.rs#L314-L590)
 - [tray.rs:101-261](file://crates/app/src/tray.rs#L101-L261)
 - [switch.bat:1-142](file://switch.bat#L1-L142)
 - [make-tray-icons.py:1-97](file://tools/make-tray-icons.py#L1-L97)

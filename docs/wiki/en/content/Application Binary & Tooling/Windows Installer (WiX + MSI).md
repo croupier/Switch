@@ -514,7 +514,7 @@ flowchart TD
 
 **Diagram sources**
 - [build.ps1:48-120](file://installer/build.ps1#L48-L120)
-- [config.rs:173-251](file://crates/core/src/config.rs#L173-L251)
+- [config.rs:173-261](file://crates/core/src/config.rs#L173-L261)
 - [main.rs:200-215](file://crates/app/src/main.rs#L200-L215)
 
 #### Configuration Defaults Are Programmed Behavior, Not Documentation Only
@@ -534,7 +534,7 @@ These guarantees matter for the installer because packaging a different default 
 - [product.wxs:96-104](file://installer/product.wxs#L96-L104)
 - [build.ps1:1-120](file://installer/build.ps1#L1-L120)
 - [Cargo.toml:6-19](file://Cargo.toml#L6-L19)
-- [config.rs:41-771](file://crates/core/src/config.rs#L41-L771)
+- [config.rs:41-793](file://crates/core/src/config.rs#L41-L793)
 - [main.rs:89-215](file://crates/app/src/main.rs#L89-L215)
 
 ## Dependency Analysis
@@ -589,7 +589,7 @@ There are no circular dependencies between the installer and the compiled binari
 **Section sources**
 - [product.wxs:120-124](file://installer/product.wxs#L120-L124)
 - [build.ps1:48-120](file://installer/build.ps1#L48-L120)
-- [config.rs:173-251](file://crates/core/src/config.rs#L173-L251)
+- [config.rs:173-261](file://crates/core/src/config.rs#L173-L261)
 
 ## Performance Considerations
 
@@ -668,7 +668,7 @@ Two operational notes from the 2026-12-08 runs. `/l*v` logs are Unicode — read
 **Section sources**
 - [build.ps1:1-120](file://installer/build.ps1#L1-L120)
 - [product.wxs:43-180](file://installer/product.wxs#L43-L180)
-- [config.rs:173-251](file://crates/core/src/config.rs#L173-L251)
+- [config.rs:173-261](file://crates/core/src/config.rs#L173-L261)
 - [make-installer-art.py:1-135](file://tools/make-installer-art.py#L1-L135)
 
 ## Conclusion

@@ -82,7 +82,7 @@ graph TB
 - [crates/win/src/hook.rs:1-78](file://crates/win/src/hook.rs#L1-L78)
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [crates/win/src/vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
-- [main.rs:1288-1393](file://crates/app/src/main.rs#L1288-L1393)
+- [main.rs:1300-1405](file://crates/app/src/main.rs#L1300-L1405)
 
 В манифесте крейт объявляет четыре зависимости: `switch-core` — платформенно-нейтральная поверхность API, `thiserror` — форматирование ошибок, `windows` — все биндинги Win32, плюс неявная зависимость от хэндла собственного исполняемого модуля процесса, который используют все компоненты цикла сообщений.
 
@@ -105,7 +105,7 @@ graph TB
 
 **Источники раздела**
 - [crates/core/src/input.rs:28-53](file://crates/core/src/input.rs#L28-L53)
-- [main.rs:1328-1348](file://crates/app/src/main.rs#L1328-L1348)
+- [main.rs:1340-1360](file://crates/app/src/main.rs#L1340-L1360)
 
 ### `WindowsBackend`
 
@@ -135,7 +135,7 @@ graph TB
 **Источники раздела**
 - [crates/win/src/lib.rs:47-51](file://crates/win/src/lib.rs#L47-L51)
 - [crates/win/src/hook.rs:25-48](file://crates/win/src/hook.rs#L25-L48)
-- [main.rs:1308-1323](file://crates/app/src/main.rs#L1308-L1323)
+- [main.rs:1320-1335](file://crates/app/src/main.rs#L1320-L1335)
 
 ## Обзор архитектуры
 
@@ -321,7 +321,7 @@ flowchart TD
 
 **Источники раздела**
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
-- [main.rs:1340-1366](file://crates/app/src/main.rs#L1340-L1366)
+- [main.rs:1352-1378](file://crates/app/src/main.rs#L1352-L1378)
 
 #### Ошибки отравения мьютекса считаются невосстановимыми
 
@@ -413,7 +413,7 @@ graph TD
 
 **Источники раздела**
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
-- [main.rs:1288-1348](file://crates/app/src/main.rs#L1288-L1348)
+- [main.rs:1300-1360](file://crates/app/src/main.rs#L1300-L1360)
 
 ## Соображения по производительности
 

@@ -358,10 +358,10 @@ sequenceDiagram
 6. Поднять именованный поток-воркер (`worker`), принимающий `Task::Deliver(Fire)` и делающий тяжёлую по вводу-выводу работу вне диспетчера хука; каждое его действие завёрнуто в `guarded`.
 7. Заблокироваться на `backend.listen(...)`, дождаться воркера и перевести полученный `BackendError` в понятный пользователю текст. Если рабочий поток умер, `run()` отдаёт ошибку `рабочий поток умер: перекодировка больше невозможна`, и процесс выходит вместе с иконкой трея.
 
-`deliver` выполняется в именованном потоке-воркере, чтобы журнал, доступ к буферу обмена, запуск процессов и паузы синтетических нажатий не морили голодом колбэк хука. Голых `println!` на путях воркера не осталось: в консоль смотрит только зеркало журнала, а паника одной задачи не останавливает поток ([main.rs:74-87](file://crates/app/src/main.rs#L74-L87), [main.rs:918-969](file://crates/app/src/main.rs#L918-L969)).
+`deliver` выполняется в именованном потоке-воркере, чтобы журнал, доступ к буферу обмена, запуск процессов и паузы синтетических нажатий не морили голодом колбэк хука. Голых `println!` на путях воркера не осталось: в консоль смотрит только зеркало журнала, а паника одной задачи не останавливает поток ([main.rs:74-87](file://crates/app/src/main.rs#L74-L87), [main.rs:930-981](file://crates/app/src/main.rs#L930-L981)).
 
 **Источники раздела**
-- [main.rs:548-664](file://crates/app/src/main.rs#L548-L664)
+- [main.rs:560-676](file://crates/app/src/main.rs#L560-L676)
 
 ### Полный конвейер событий: от нажатия до переменных окружения
 
@@ -399,7 +399,7 @@ sequenceDiagram
 **Источники диаграмм**
 - [hook.rs:97-121](file://crates/win/src/hook.rs#L97-L121)
 - [engine.rs:92-216](file://crates/core/src/engine.rs#L92-L216)
-- [main.rs:548-778](file://crates/app/src/main.rs#L548-L778)
+- [main.rs:560-790](file://crates/app/src/main.rs#L560-L790)
 - [action.rs:15-99](file://crates/core/src/action.rs#L15-L99)
 
 `Action::describe` превращает `Fire` в карту переменных окружения `QEX_*`:
@@ -417,7 +417,7 @@ sequenceDiagram
 
 **Источники раздела**
 - [action.rs:15-99](file://crates/core/src/action.rs#L15-L99)
-- [main.rs:665-827](file://crates/app/src/main.rs#L665-L827)
+- [main.rs:677-839](file://crates/app/src/main.rs#L677-L839)
 
 ### Политика устаревания разрыва (`STALE_GAP_MS = 3_000`)
 
@@ -567,8 +567,8 @@ graph LR
 **Источники раздела**
 - [engine.rs:111-190](file://crates/core/src/engine.rs#L111-L190)
 - [hook.rs:86-95](file://crates/win/src/hook.rs#L86-L95)
-- [main.rs:569-664](file://crates/app/src/main.rs#L569-L664)
-- [main.rs:665-743](file://crates/app/src/main.rs#L665-L743)
+- [main.rs:581-676](file://crates/app/src/main.rs#L581-L676)
+- [main.rs:677-755](file://crates/app/src/main.rs#L677-L755)
 
 ## Руководство по устранению неполадок
 
@@ -588,7 +588,7 @@ graph LR
 **Источники раздела**
 - [engine.rs:92-118](file://crates/core/src/engine.rs#L92-L118)
 - [engine.rs:143-163](file://crates/core/src/engine.rs#L143-L163)
-- [main.rs:569-778](file://crates/app/src/main.rs#L569-L778)
+- [main.rs:581-790](file://crates/app/src/main.rs#L581-L790)
 
 ## Заключение
 

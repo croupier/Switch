@@ -67,14 +67,14 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [config.rs:1-553](file://crates/core/src/config.rs#L1-L553)
+- [config.rs:1-575](file://crates/core/src/config.rs#L1-L575)
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
 - [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
-- [main.rs:1-1667](file://crates/app/src/main.rs#L1-L1667)
+- [main.rs:1-1679](file://crates/app/src/main.rs#L1-L1679)
 - [tray.rs:1-201](file://crates/app/src/tray.rs#L1-L201)
 
 **Источники раздела**
-- [config.rs:1-553](file://crates/core/src/config.rs#L1-L553)
+- [config.rs:1-575](file://crates/core/src/config.rs#L1-L575)
 - [lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
 
 ## Основные компоненты
@@ -180,7 +180,7 @@ flowchart TD
 
 **Источники диаграммы**
 - [config.rs:173-193](file://crates/core/src/config.rs#L173-L193)
-- [config.rs:226-276](file://crates/core/src/config.rs#L226-L276)
+- [config.rs:236-296](file://crates/core/src/config.rs#L236-L296)
 
 Порядок поиска `locate()` строго такой:
 
@@ -194,7 +194,7 @@ flowchart TD
 
 **Источники раздела**
 - [config.rs:173-193](file://crates/core/src/config.rs#L173-L193)
-- [config.rs:226-276](file://crates/core/src/config.rs#L226-L276)
+- [config.rs:236-296](file://crates/core/src/config.rs#L236-L296)
 
 ## Детальный разбор компонентов
 
@@ -212,7 +212,7 @@ flowchart TD
 `log_path` намеренно без побочных эффектов: обёртка (`switch.bat`) вызывает `--print-config` и `--print-log` только чтобы сказать пользователю, где что лежит, поэтому создавать файл было бы неожиданно. Хелпер также полезен любому хосту, который хочет показать расположение журнала до запуска слушателя.
 
 **Источники раздела**
-- [config.rs:173-225](file://crates/core/src/config.rs#L173-L225)
+- [config.rs:173-235](file://crates/core/src/config.rs#L173-L235)
 
 ### Десериализация и проверка
 
@@ -228,10 +228,14 @@ flowchart TD
 
 `Config::rules()` превращает сырые поля в объекты `Rule`. Для каждого непустого поля создаётся `Rule` с `press_count` `1` (hotkey) или `2` (double_hotkey), настроенным `window_ms` и `consume` из `consume_hotkey`. Важно: оба правила добавляются независимо, поэтому конфигурация `hotkey="ctrl+shift"` плюс `double_hotkey="shift"` даёт два параллельных правила — отсюда и предупреждение об общих клавишах выше.
 
-Выбор действия в ядре больше не живёт: `prepare_actions` ([main.rs:1742-1756](file://crates/app/src/main.rs#L1742-L1756)) готовит `hotkey` из `action` и `double` из `double_action.unwrap_or(&action)` один раз при старте, а `Actions::for_kind` ([main.rs:1139-1148](file://crates/app/src/main.rs#L1139-L1148)) выбирает из них по виду срабатывания; отсутствие `double_action` откатывается к тому же обработчику.
+Выбор действия в ядре больше не живёт: `prepare_actions` ([main.rs:1963-1977](file://crates/app/src/main.rs#L1963-L1977)) готовит `hotkey` из `action` и `double` из `double_action.unwrap_or(&action)` один раз при старте, а `Actions::for_kind` ([main.rs:1358-1370](file://crates/app/src/main.rs#L1358-L1370)) выбирает из них по виду срабатывания; отсутствие `double_action` откатывается к тому же обработчику.
+
+UTF-8 BOM в начале файла срезается до разбора: `strip_bom` ([config.rs:200-208](file://crates/core/src/config.rs#L200-L208)) работает во всех трёх местах чтения — `load`, `log_path` и `set_field`. Его приносят редакторы: Windows PowerShell 5.1 дописывает `EF BB BF` и через `Set-Content -Encoding UTF8`, и через `Out-File -Encoding utf8`, pwsh 7.7 пишет без него. `serde_json` на `U+FEFF` падает с «expected value», и до правки 2026-12-08 слушатель умирал с кодом 1 ещё до открытия журнала; при запуске из трея это выглядит как «иконка есть, перекодировки нет, журнал пуст». Теперь разбор проходит, а `warnings` получает первой строку «config.json начинается с UTF-8 BOM: срезали перед разбором, файл не переписан» — она уходит и в stderr, и в журнал (`run` пишет все предупреждения). Самого файла это не касается: BOM исчезает только когда `set_field` перезапишет конфиг после правки из окна настройки.
 
 **Источники раздела**
-- [config.rs:341-499](file://crates/core/src/config.rs#L341-L499)
+- [config.rs:200-208](file://crates/core/src/config.rs#L200-L208)
+- [config.rs:236-293](file://crates/core/src/config.rs#L236-L293)
+- [config.rs:363-521](file://crates/core/src/config.rs#L363-L521)
 
 ### Правка конфигурации без полной перезаписи
 
@@ -245,8 +249,8 @@ flowchart TD
 Так сохраняются порядок ключей и нетронутые поля: не происходит того, что дала бы обратная сборка через типизированную структуру, — перестановки записей и потери null. Тесты проверяют, что меняется только `double_hotkey`, что остальные поля остаются теми же по значению, что JSON остаётся валидным и что битый входной файл при неудаче не трогается.
 
 **Источники раздела**
-- [config.rs:277-333](file://crates/core/src/config.rs#L277-L333)
-- [config.rs:542-600](file://crates/core/src/config.rs#L542-L600)
+- [config.rs:297-355](file://crates/core/src/config.rs#L297-L355)
+- [config.rs:564-622](file://crates/core/src/config.rs#L564-L622)
 
 ### Связь с `Journal`
 
@@ -258,7 +262,7 @@ flowchart TD
 
 **Источники раздела**
 - [journal.rs:21-143](file://crates/core/src/journal.rs#L21-L143)
-- [config.rs:203-218](file://crates/core/src/config.rs#L203-L218)
+- [config.rs:213-228](file://crates/core/src/config.rs#L213-L228)
 - [main.rs:233-253](file://crates/app/src/main.rs#L233-L253)
 
 ### Полный пример `config.json`
@@ -331,14 +335,14 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [main.rs:775-787](file://crates/app/src/main.rs#L775-L787)
-- [main.rs:556-569](file://crates/app/src/main.rs#L556-L569)
-- [config.rs:277-333](file://crates/core/src/config.rs#L277-L333)
+- [main.rs:787-799](file://crates/app/src/main.rs#L787-L799)
+- [main.rs:568-581](file://crates/app/src/main.rs#L568-L581)
+- [config.rs:297-355](file://crates/core/src/config.rs#L297-L355)
 
 **Источники раздела**
 - [tray.rs:451-530](file://crates/app/src/tray.rs#L451-L530)
 - [main.rs:258-262](file://crates/app/src/main.rs#L258-L262)
-- [main.rs:286-362](file://crates/app/src/main.rs#L286-L362)
+- [main.rs:298-374](file://crates/app/src/main.rs#L298-L374)
 
 ### Разрешение программы в действиях
 
@@ -446,6 +450,7 @@ graph LR
 | Лог-файл не пишется | `log_file` указывает куда-то без права записи или не удалось `Journal::open` | Проверьте права; `journal.file_failed()` покажет, что дескриптора нет. |
 | `--print-config` или `--print-log` ничего не выводят | `config.json` не найден ни в одном ожидаемом месте | Сначала выполните `--init`: он создаст файл по умолчанию в каталоге приложения. |
 | Дочерний процесс не находит свой исполняемый файл | Относительный `program` не лежит рядом с конфигом или exe | Используйте абсолютный путь, положите файл рядом с конфигурацией или рассчитывайте на `PATH`. |
+| Иконка есть, перекодировки нет, журнал пуст | Конфиг не разобран: BOM в начале файла, битый JSON или неизвестный ключ | Запустите `switch --init` — предупреждение и ошибка видны в stderr. С 2026-12-08 BOM срезается, а любая ошибка разбора пишется ещё и в журнал по умолчанию строкой `config error:`. |
 
 Диагностические короткие пути на уровне CLI:
 
@@ -458,7 +463,7 @@ graph LR
 - [config.rs:41-124](file://crates/core/src/config.rs#L41-L124)
 - [config.rs:126-166](file://crates/core/src/config.rs#L126-L166)
 - [main.rs:171-225](file://crates/app/src/main.rs#L171-L225)
-- [main.rs:286-362](file://crates/app/src/main.rs#L286-L362)
+- [main.rs:298-374](file://crates/app/src/main.rs#L298-L374)
 - [journal.rs:21-96](file://crates/core/src/journal.rs#L21-L96)
 
 ## Заключение
@@ -468,5 +473,5 @@ graph LR
 Главная ответственность за безопасность лежит на том, кто контролирует `config.json`, ведь `program` + `args` и `env` передаются в `process::Command` напрямую. Поэтому верная позиция — считать файл доверенным конфигурационным материалом, а этот документ ясно показывает, какие поля создают эту поверхность риска.
 
 **Источники раздела**
-- [config.rs:12-500](file://crates/core/src/config.rs#L12-L500)
+- [config.rs:12-522](file://crates/core/src/config.rs#L12-L522)
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)

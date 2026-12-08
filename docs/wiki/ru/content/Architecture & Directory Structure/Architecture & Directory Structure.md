@@ -132,7 +132,7 @@ graph TB
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 - [crates/core/src/engine.rs:8-137](file://crates/core/src/engine.rs#L8-L137)
 - [crates/core/src/action.rs:1-104](file://crates/core/src/action.rs#L1-L104)
-- [crates/core/src/config.rs:171-295](file://crates/core/src/config.rs#L171-L295)
+- [crates/core/src/config.rs:171-315](file://crates/core/src/config.rs#L171-L315)
 - [crates/core/src/recode.rs:26-90](file://crates/core/src/recode.rs#L26-L90)
 - [crates/core/src/journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
 - [clipboard.rs:21-151](file://crates/core/src/clipboard.rs#L21-L151)
@@ -309,7 +309,7 @@ flowchart TD
 
 **Источники раздела**
 - [crates/core/src/config.rs:41-125](file://crates/core/src/config.rs#L41-L125)
-- [crates/core/src/config.rs:155-277](file://crates/core/src/config.rs#L155-L277)
+- [crates/core/src/config.rs:155-297](file://crates/core/src/config.rs#L155-L297)
 
 ### Ведение журнала
 `Journal` открывает настроенный путь журнала в режиме дополнения (создавая файл), ставит в начало строки `stamp()` в локальном формате `%Y-%m-%d %H:%M:%S%.3f` и два пробела, пишет под одним `Mutex<Sink>`, у которого поле `file` — это `Option<File>`, и при желании дублирует строки в stderr. После `log_max_bytes` (по умолчанию 1 МиБ) файл перекатывается в `<name>.1`, а всё, что было в этой копии, теряется — кольцо из одного перекатывания, а не архив; `log_max_bytes = 0` снимает потолок, пустой `log_file` значит «только консоль». Неоткрываемый журнал не фатален: журнал продолжает работать и сообщает `file_failed()`. Запись потому с метками времени, но ограниченная.
@@ -358,8 +358,8 @@ flowchart TD
 Заметное ограничение: `main.rs` монолитен — разбор CLI, сборка опций и оркестрация конвейера лежат в одном большом файле вместо более дробных модулей.
 
 **Источники раздела**
-- [main.rs:147-273](file://crates/app/src/main.rs#L147-L273)
-- [main.rs:1851-1898](file://crates/app/src/main.rs#L1851-L1898)
+- [main.rs:147-285](file://crates/app/src/main.rs#L147-L285)
+- [main.rs:1863-1910](file://crates/app/src/main.rs#L1863-L1910)
 - [crates/core/src/record.rs:97-274](file://crates/core/src/record.rs#L97-L274)
 
 ### Проверочная заглушка

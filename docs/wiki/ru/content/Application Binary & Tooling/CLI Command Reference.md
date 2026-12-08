@@ -140,7 +140,7 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [main.rs:147-273](file://crates/app/src/main.rs#L147-L273)
+- [main.rs:147-285](file://crates/app/src/main.rs#L147-L285)
 
 ## Подробный разбор компонентов
 
@@ -163,7 +163,7 @@ flowchart TD
 Из-за этой цепочки в режимах короткого возврата (help, print-config, print-log, signal, autostart, init) флаги `--send`, `--selftest`, `--set-hotkey`, `--set-double-hotkey`, `--spy-keys`, `--consume`, `--count`, `--gap-ms`, `--hold-ms`, `--linger-ms`, `--settle-ms` и `--pause` никогда не наблюдаются во время работы, хотя всё равно разбираются.
 
 **Источники раздела**
-- [main.rs:147-273](file://crates/app/src/main.rs#L147-L273)
+- [main.rs:147-285](file://crates/app/src/main.rs#L147-L285)
 
 ### Справочник по флагам
 
@@ -178,7 +178,7 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:90](file://crates/app/src/main.rs#L90)
-- [main.rs:319-333](file://crates/app/src/main.rs#L319-L333)
+- [main.rs:331-345](file://crates/app/src/main.rs#L331-L345)
 
 #### `--send <spec>`
 
@@ -194,7 +194,7 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:91](file://crates/app/src/main.rs#L91)
-- [main.rs:1780-1808](file://crates/app/src/main.rs#L1780-L1808)
+- [main.rs:1792-1820](file://crates/app/src/main.rs#L1792-L1820)
 
 #### `--selftest [spec]`
 
@@ -213,7 +213,7 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:92](file://crates/app/src/main.rs#L92)
-- [main.rs:1780-1808](file://crates/app/src/main.rs#L1780-L1808)
+- [main.rs:1792-1820](file://crates/app/src/main.rs#L1792-L1820)
 
 #### `--set-hotkey` / `--set-double-hotkey`
 
@@ -229,7 +229,7 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:94](file://crates/app/src/main.rs#L94)
-- [main.rs:1498-1597](file://crates/app/src/main.rs#L1498-L1597)
+- [main.rs:1510-1609](file://crates/app/src/main.rs#L1510-L1609)
 
 #### `--spy-keys [--spy-ms <ms>]`
 
@@ -246,7 +246,7 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:96-98](file://crates/app/src/main.rs#L96-L98)
-- [main.rs:1619-1684](file://crates/app/src/main.rs#L1619-L1684)
+- [main.rs:1631-1696](file://crates/app/src/main.rs#L1631-L1696)
 
 #### `--consume`
 
@@ -259,7 +259,7 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:101](file://crates/app/src/main.rs#L101)
-- [main.rs:659-664](file://crates/app/src/main.rs#L659-L664)
+- [main.rs:671-676](file://crates/app/src/main.rs#L671-L676)
 
 #### `--count N`
 
@@ -272,7 +272,7 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:109](file://crates/app/src/main.rs#L109)
-- [main.rs:1780-1808](file://crates/app/src/main.rs#L1780-L1808)
+- [main.rs:1792-1820](file://crates/app/src/main.rs#L1792-L1820)
 
 #### `--gap-ms`
 
@@ -285,7 +285,7 @@ flowchart TD
 **Источники раздела**
 - [main.rs:110](file://crates/app/src/main.rs#L110)
 - [main.rs:1874](file://crates/app/src/main.rs#L1874)
-- [main.rs:1780-1808](file://crates/app/src/main.rs#L1780-L1808)
+- [main.rs:1792-1820](file://crates/app/src/main.rs#L1792-L1820)
 
 #### `--hold-ms`
 
@@ -298,7 +298,7 @@ flowchart TD
 **Источники раздела**
 - [main.rs:111](file://crates/app/src/main.rs#L111)
 - [main.rs:1875](file://crates/app/src/main.rs#L1875)
-- [main.rs:910-937](file://crates/app/src/main.rs#L910-L937)
+- [main.rs:922-949](file://crates/app/src/main.rs#L922-L949)
 
 #### `--linger-ms`
 
@@ -311,7 +311,7 @@ flowchart TD
 **Источники раздела**
 - [main.rs:112](file://crates/app/src/main.rs#L112)
 - [main.rs:1877](file://crates/app/src/main.rs#L1877)
-- [main.rs:1780-1808](file://crates/app/src/main.rs#L1780-L1808)
+- [main.rs:1792-1820](file://crates/app/src/main.rs#L1792-L1820)
 
 #### `--settle-ms`
 
@@ -324,7 +324,7 @@ flowchart TD
 **Источники раздела**
 - [main.rs:115](file://crates/app/src/main.rs#L115)
 - [main.rs:1876](file://crates/app/src/main.rs#L1876)
-- [main.rs:1319-1322](file://crates/app/src/main.rs#L1319-L1322)
+- [main.rs:1331-1334](file://crates/app/src/main.rs#L1331-L1334)
 
 #### `--signal reload|takeover|pause|resume`
 
@@ -350,8 +350,8 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:104](file://crates/app/src/main.rs#L104)
-- [main.rs:529-543](file://crates/app/src/main.rs#L529-L543)
-- [main.rs:1918-1926](file://crates/app/src/main.rs#L1918-L1926)
+- [main.rs:541-555](file://crates/app/src/main.rs#L541-L555)
+- [main.rs:1930-1938](file://crates/app/src/main.rs#L1930-L1938)
 - [ipc.rs:61-63](file://crates/win/src/ipc.rs#L61-L63)
 - [ipc.rs:70-82](file://crates/win/src/ipc.rs#L70-L82)
 - [ipc.rs:350-374](file://crates/win/src/ipc.rs#L350-L374)
@@ -368,11 +368,11 @@ flowchart TD
 **Источники раздела**
 - [main.rs:429](file://crates/app/src/main.rs#L429)
 - [main.rs:108](file://crates/app/src/main.rs#L108)
-- [main.rs:316-333](file://crates/app/src/main.rs#L316-L333)
-- [main.rs:478-513](file://crates/app/src/main.rs#L478-L513)
-- [main.rs:439-459](file://crates/app/src/main.rs#L439-L459)
-- [main.rs:797-804](file://crates/app/src/main.rs#L797-L804)
-- [main.rs:1930-1937](file://crates/app/src/main.rs#L1930-L1937)
+- [main.rs:328-345](file://crates/app/src/main.rs#L328-L345)
+- [main.rs:490-525](file://crates/app/src/main.rs#L490-L525)
+- [main.rs:451-471](file://crates/app/src/main.rs#L451-L471)
+- [main.rs:809-816](file://crates/app/src/main.rs#L809-L816)
+- [main.rs:1942-1949](file://crates/app/src/main.rs#L1942-L1949)
 
 #### `--print-config`
 
@@ -424,9 +424,9 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:204-217](file://crates/app/src/main.rs#L204-L217)
-- [main.rs:569-620](file://crates/app/src/main.rs#L569-L620)
+- [main.rs:581-632](file://crates/app/src/main.rs#L581-L632)
 - [autostart.rs:1-102](file://crates/win/src/autostart.rs#L1-L102)
-- [main.rs:1941-2019](file://crates/app/src/main.rs#L1941-L2019)
+- [main.rs:1953-2031](file://crates/app/src/main.rs#L1953-L2031)
 
 #### `--help` / `-h`
 
@@ -438,7 +438,7 @@ flowchart TD
 
 **Источники раздела**
 - [main.rs:175-178](file://crates/app/src/main.rs#L175-L178)
-- [main.rs:2035-2162](file://crates/app/src/main.rs#L2035-L2162)
+- [main.rs:2047-2174](file://crates/app/src/main.rs#L2047-L2174)
 
 ### Разбор аргументов (`parse_args`)
 
@@ -463,7 +463,7 @@ flowchart TD
 | Pause только для слушателя | `opts.pause.is_some()` + (`send` / `selftest` / `record` / `spy` / `signal`) | `--pause работает только у слушателя` |
 
 **Источники раздела**
-- [main.rs:1851-1940](file://crates/app/src/main.rs#L1851-L1940)
+- [main.rs:1863-1952](file://crates/app/src/main.rs#L1863-L1952)
 
 ### Путь ошибки при неверных аргументах
 
@@ -479,7 +479,7 @@ switch: <err>
 
 **Источники раздела**
 - [main.rs:164-170](file://crates/app/src/main.rs#L164-L170)
-- [main.rs:1851-1940](file://crates/app/src/main.rs#L1851-L1940)
+- [main.rs:1863-1952](file://crates/app/src/main.rs#L1863-L1952)
 
 ### Машина таймингов инъекции (`start_injector` и `tap`)
 
@@ -506,13 +506,13 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [main.rs:1780-1808](file://crates/app/src/main.rs#L1780-L1808)
-- [main.rs:1811-1821](file://crates/app/src/main.rs#L1811-L1821)
+- [main.rs:1792-1820](file://crates/app/src/main.rs#L1792-L1820)
+- [main.rs:1823-1833](file://crates/app/src/main.rs#L1823-L1833)
 
 `tap(backend, keys, hold_ms)` нажимает клавиши в порядке объявления, спит `hold_ms`, затем отпускает их в обратном порядке. Клавиши конкретизируются, чтобы стороны модификаторов стали точными (`Side::Any` разрешается в `Left`).
 
 **Источники раздела**
-- [main.rs:1780-1821](file://crates/app/src/main.rs#L1780-L1821)
+- [main.rs:1792-1833](file://crates/app/src/main.rs#L1792-L1833)
 
 ### Текст `usage()`
 
@@ -525,7 +525,7 @@ flowchart TD
 Ветка справки печатает её дословно через `print!(usage())`. Ветка ошибки встраивает её под `switch: <err>\n\n`.
 
 **Источники раздела**
-- [main.rs:2035-2162](file://crates/app/src/main.rs#L2035-L2162)
+- [main.rs:2047-2174](file://crates/app/src/main.rs#L2047-L2174)
 
 ## Анализ зависимостей
 
@@ -574,7 +574,7 @@ graph LR
 
 **Источники раздела**
 - [main.rs:1-109](file://crates/app/src/main.rs#L1-L109)
-- [main.rs:529-543](file://crates/app/src/main.rs#L529-L543)
+- [main.rs:541-555](file://crates/app/src/main.rs#L541-L555)
 
 ## Вопросы производительности
 
@@ -616,10 +616,10 @@ graph LR
 
 **Источники раздела**
 - [main.rs:164-170](file://crates/app/src/main.rs#L164-L170)
-- [main.rs:529-543](file://crates/app/src/main.rs#L529-L543)
-- [main.rs:659-664](file://crates/app/src/main.rs#L659-L664)
-- [main.rs:1619-1684](file://crates/app/src/main.rs#L1619-L1684)
-- [main.rs:1780-1808](file://crates/app/src/main.rs#L1780-L1808)
+- [main.rs:541-555](file://crates/app/src/main.rs#L541-L555)
+- [main.rs:671-676](file://crates/app/src/main.rs#L671-L676)
+- [main.rs:1631-1696](file://crates/app/src/main.rs#L1631-L1696)
+- [main.rs:1792-1820](file://crates/app/src/main.rs#L1792-L1820)
 
 ## Заключение
 
