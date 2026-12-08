@@ -15,28 +15,31 @@ if exist "%ROOT%app\switch.exe" set "EXE=%ROOT%app\switch.exe"
 if not defined EXE if exist "%ROOT%target\release\switch.exe" set "EXE=%ROOT%target\release\switch.exe"
 if not defined EXE if exist "%ROOT%target\debug\switch.exe" set "EXE=%ROOT%target\debug\switch.exe"
 if not defined EXE (
-    echo Бинарник switch.exe не найден. Соберите: cargo build --release -p switch-app -p switch-stub
-    echo (окно настройки, если нужно: cargo build --release -p switch-ui)
-    echo Одной --workspace --release нельзя: Cargo объединяет features крейта windows между
-    echo пакетами, у switch.exe появляется импорт TaskDialogIndirect из comctl32 v6, и он
-    echo не стартует (0xC0000139, в журнале ни строки).
+    echo Бинарник switch.exe не найден. Соберите по отдельности:
+    echo     cargo build --release -p switch-app -p switch-stub
+    echo     cargo build --release -p switch-ui - это окно настройки
+    echo Одной командой --workspace --release нельзя: Cargo объединяет features крейта windows между
+    echo пакетами, у switch.exe появляется импорт TaskDialogIndirect из comctl32 v6, и он не стартует
+    echo с кодом 0xC0000139, в журнале ни строки.
     pause
     exit /b 1
 )
 
 rem Пути спрашиваем у самой программы, а не собираем из %~dp0: конфиг, имя журнала и
 rem относительные пути действий живут в конфиге - угадать их значит однажды показать не тот файл.
+rem
+rem Но спрашиваем вежливо, с запасным вариантом: switch.exe собран как GUI-процесс, а cmd такому
+rem ребёнку не ждёт (об этом же сказано у :run). Строка вывода успевает потеряться, и тогда меню
+rem умирало на «Программа не вернула путь к конфигу». Запасной путь - рядом с бинарником: это и
+rem есть значение по умолчанию, то же, что печатает сама программа без --config.
+for %%i in ("%EXE%") do set "BINDIR=%%~dpi"
 set "CFG="
 for /f "usebackq delims=" %%i in (`"%EXE%" --print-config`) do set "CFG=%%i"
-if not defined CFG (
-    echo Программа не вернула путь к конфигу
-    pause
-    exit /b 1
-)
+if not defined CFG set "CFG=%BINDIR%config.json"
 
 set "LOG="
 for /f "usebackq delims=" %%i in (`"%EXE%" --print-log`) do set "LOG=%%i"
-if not defined LOG set "LOG=%ROOT%switch.log"
+if not defined LOG set "LOG=%BINDIR%switch.log"
 
 set "NPP=%ProgramFiles(x86)%\Notepad++\notepad++.exe"
 if not exist "%NPP%" set "NPP=%ProgramFiles%\Notepad++\notepad++.exe"
@@ -56,7 +59,8 @@ echo.
 echo   1  слушать клавиши
 echo   2  записать hotkey
 echo   3  записать double_hotkey
-echo   4  самопроверка: отправить комбинацию и посмотреть, видит ли её слушатель
+echo   4  самопроверка на себе: слушает и отправляет себе (живого слушателя не вытесняет)
+echo   9  отправить комбинацию живому слушателю (--send, ничего не меняя в нём)
 echo   5  открыть конфиг в Notepad++
 echo   6  открыть журнал
 echo   7  слушать и прятать срабатывание от приложений (--consume)
@@ -83,6 +87,7 @@ if "%SEL%"=="3" (
     goto after
 )
 if "%SEL%"=="4" goto selftest
+if "%SEL%"=="9" goto send
 if "%SEL%"=="8" goto autostart
 if "%SEL%"=="5" (
     start "Конфиг" "%NPP%" "%CFG%"
@@ -111,12 +116,34 @@ goto after
 
 :selftest
 rem Пустой ответ = пустая строка в --selftest: программа сама возьмёт комбинацию из конфига.
+rem Живого слушателя режим не вытесняет (пункт 1.4 аудита 2026-12-08): он ставит свой хук и сам же
+rem завершает процесс, поэтому после него клавиши остались бы без слушателя. Для рабочей копии -
+rem пункт 9 (--send), для самопроверки сначала switch.exe --stop-listener.
+echo (живой слушатель остаётся на месте: для него пункт 9; здесь проверка на себе)
+echo.
 set "COMBO="
 set /p "COMBO=Комбинация (по Enter - hotkey из конфига): "
 set "TIMES="
 set /p "TIMES=Сколько раз (по Enter - 2): "
 if not defined TIMES set "TIMES=2"
 start "" /wait "%EXE%" --selftest "%COMBO%" --count "%TIMES%"
+goto after
+
+:send
+rem Проверка живой копии: --send только впрыскивает комбинацию, хук не ставит и слушателя не трогает.
+rem Комбинацию из конфига тут не подставить: --send требует свой ключ, пустая строка - ошибка разбора.
+set "COMBO="
+set /p "COMBO=Комбинация (например ctrl+shift): "
+if not defined COMBO (
+    echo пустая комбинация не отправляется: для hotkey из конфига - пункт 4
+    goto after
+)
+set "TIMES="
+set /p "TIMES=Сколько раз (по Enter - 2): "
+if not defined TIMES set "TIMES=2"
+start "" /wait "%EXE%" --send "%COMBO%" --count "%TIMES%"
+echo.
+echo Отправлено. Сработало ли - видно в журнале (пункт 6).
 goto after
 
 :autostart
