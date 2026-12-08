@@ -135,7 +135,7 @@ graph TB
 - [crates/core/src/config.rs:171-295](file://crates/core/src/config.rs#L171-L295)
 - [crates/core/src/recode.rs:26-90](file://crates/core/src/recode.rs#L26-L90)
 - [crates/core/src/journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
-- [crates/core/src/clipboard.rs:21-156](file://crates/core/src/clipboard.rs#L21-L156)
+- [clipboard.rs:21-156](file://crates/core/src/clipboard.rs#L21-L156)
 
 ## Обзор архитектуры
 Во время работы приложение поднимает поток с циклом сообщений Windows, который ставит низкоуровневый хук клавиатуры. Входящие нажатия превращаются в `KeyEvent` и подаются в движок, а тот отдаёт `Outcome{fires, consume, caps}`. Потреблённое событие не доходит до приложений; срабатывание запускает действие или перекодировку буфера обмена. Одинарная комбинация решается на отпускании всего набора, поэтому задним числом она ничего не прячет; `consume` — у двойного правила и тапа Caps.
@@ -403,7 +403,7 @@ graph LR
 - `Peek`, `Backup`, `BufferKind`, `Outcome` (приложение импортирует его как `RecodeOutcome`) — протокол буфера обмена, который показывает `core::clipboard`.
 
 **Источники раздела**
-- [crates/core/src/clipboard.rs:50-156](file://crates/core/src/clipboard.rs#L50-L156)
+- [clipboard.rs:50-156](file://crates/core/src/clipboard.rs#L50-L156)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 
 ## Вопросы производительности

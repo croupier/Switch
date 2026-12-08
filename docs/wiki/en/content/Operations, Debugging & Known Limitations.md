@@ -223,6 +223,8 @@ Recode selection works by backing up the selected text, translating characters a
 1. `CF_UNICODETEXT` swaps must be atomic with respect to readers. Applications may begin reading the clipboard after `Ctrl+V` but before the swap completes, producing corrupted output. That is precisely why `--settle-ms` exists: the code deliberately pauses before returning the snapshot so applications that race can observe consistent content.
 2. Ambiguous punctuation pairs cannot be safely swapped. The `skipped()` function enumerates them and documents them as intentional no-ops rather than lost keys.
 
+One more quirk comes from the application side rather than from the pipeline: `Ctrl+C` in a Chromium chat field returns each contenteditable line with a trailing U+200B zero-width space. Since `865c024` the recode pipeline counts it as a word boundary, so an expansion no longer stops on an invisible character and the tail is pasted back byte for byte ([clipboard.rs:212-247](file://crates/core/src/clipboard.rs#L212-L247)).
+
 If you observe corrupted clipboard content during heavy use, reduce contention first, then inspect the clipboard-related error variants reported by `BackendError::Clipboard`.
 
 **Section sources**
