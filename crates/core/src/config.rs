@@ -159,6 +159,8 @@ pub enum ConfigError {
         path: PathBuf,
         source: serde_json::Error,
     },
+    #[error("поля {field} в конфиге нет: set_flag принимает только булевы поля схемы")]
+    UnknownField { field: String },
     #[error("hotkey: {0}")]
     Hotkey(#[source] SpecError),
     #[error("double_hotkey: {0}")]
@@ -321,8 +323,34 @@ pub fn set_hotkey(path: &Path, kind: RuleKind, spec: &str) -> Result<(), ConfigE
 /// Отдельная функция вместо обобщения `set_hotkey` на произвольный тип значения: имя поля здесь —
 /// строка, а не `RuleKind`, потому что галочек два и они не правила. Порядок ключей сохраняется по
 /// той же причине, что и у записи хоткея, — человек читает свой конфиг глазами.
+///
+/// Имя проверяется по схеме ([`flag_fields`]): записать можно только булево поле, которое есть в
+/// `Config`. Без этой проверки опечатка в одном вызове дописывала бы в конфиг ключ, которого схема
+/// не знает, а `deny_unknown_fields` не даёт его прочитать — то есть один неудачный клик в трее
+/// ломал бы запуск слушателя целиком.
 pub fn set_flag(path: &Path, field: &str, value: bool) -> Result<(), ConfigError> {
+    if !flag_fields().iter().any(|known| known == field) {
+        return Err(ConfigError::UnknownField {
+            field: field.to_string(),
+        });
+    }
     set_field(path, field, serde_json::Value::Bool(value))
+}
+
+/// Булевы поля схемы: единственное, что имеет право писать [`set_flag`].
+///
+/// Список выводится из сериализованного [`Config::default`], а не написан руками: руками
+/// написанный список устаревает вместе с конфигом, и тогда галочка трея пишет поле, которого в
+/// схеме уже нет. Сериализация не падает по построению — в схеме только данные.
+fn flag_fields() -> Vec<String> {
+    let default = serde_json::to_value(Config::default()).expect("схема Config сериализуется");
+    default
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, value)| value.is_boolean())
+        .map(|(key, _)| key.clone())
+        .collect()
 }
 
 /// Записать одно поле `field` в значение `value`, сохранив всё остальное байт в байт по порядку.
@@ -883,6 +911,57 @@ mod tests {
         assert!(matches!(err, ConfigError::Parse { .. }), "{err}");
         assert_eq!(fs::read_to_string(&path).unwrap(), "{ это не json");
         fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn set_flag_refuses_a_field_the_schema_does_not_have() {
+        // Пункт 2.3 аудита: вместе с `deny_unknown_fields` запись постороннего ключа делала бы
+        // конфиг нечитаемым для самой программы. Отказ обязан приходить до обращения к файлу.
+        let path = temp_config(
+            r#"{
+  "hotkey": "lctrl+lshift",
+  "caps_switches_layout": false
+}
+"#,
+        );
+        let before = fs::read_to_string(&path).unwrap();
+        let err = set_flag(&path, "caps_switches_layout_typo", true).unwrap_err();
+        assert!(matches!(err, ConfigError::UnknownField { .. }), "{err}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), before, "файл не тронут");
+        fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn every_boolean_field_of_the_schema_is_writable() {
+        // Обратная сторона той же проверки: список выводится из схемы, поэтому новое булево поле
+        // в `Config` сразу получает право на запись, а старый список имён обогнать схему не может.
+        let default = serde_json::to_value(Config::default()).unwrap();
+        let bools: Vec<String> = default
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(_, value)| value.is_boolean())
+            .map(|(key, _)| key.clone())
+            .collect();
+        assert!(
+            bools.len() >= 5,
+            "булевых полей в схеме слишком мало: {bools:?}"
+        );
+        assert!(flag_fields().iter().all(|field| bools.contains(field)));
+        for field in &bools {
+            let path = temp_config(&serde_json::to_string_pretty(&Config::default()).unwrap());
+            set_flag(&path, field, !default[field].as_bool().unwrap())
+                .unwrap_or_else(|err| panic!("поле {field} обязано записываться: {err}"));
+            let value: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(
+                value[field].as_bool(),
+                Some(!default[field].as_bool().unwrap())
+            );
+            load(Some(&path))
+                .unwrap_or_else(|err| panic!("поле {field} делает конфиг нечитаемым: {err}"));
+            fs::remove_file(&path).ok();
+        }
     }
 
     #[test]
