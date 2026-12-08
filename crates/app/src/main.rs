@@ -47,6 +47,12 @@ use switch_core::journal::Journal;
 #[cfg(windows)]
 static RESTART: AtomicBool = AtomicBool::new(false);
 
+/// Тот же перезапуск, но запрошенный человеком: сигнал `Reload` пришёл из окна настройки или из
+/// меню трея. Нужен отдельным флагом, потому что `RESTART` ставит и наблюдатель рабочего потока,
+/// а по одному лишь ему не отличить волю человека от аварии — см. [`child_restart_counter`].
+#[cfg(windows)]
+static RELOAD_REQUESTED: AtomicBool = AtomicBool::new(false);
+
 /// Pid окна настройки, из-за которого перекодировка сейчас притуплена. Ноль — паузы нет.
 /// По нему сторож понимает, за кем следить, а `restart_self` — что паузу надо передать новой
 /// копии, а не проспать её в момент перезапуска.
@@ -339,7 +345,15 @@ pub fn main() -> ExitCode {
     // слушателя, и поднимает копию себя с теми же аргументами командной строки.
     #[cfg(windows)]
     if RESTART.load(Ordering::SeqCst) {
-        restart_self(&journal, revive.unwrap_or(opts.restarts));
+        let reload = RELOAD_REQUESTED.load(Ordering::SeqCst);
+        let next = child_restart_counter(reload, revive, opts.restarts);
+        if reload && opts.restarts > 0 {
+            journal.line(&format!(
+                "restart: Reload от человека — счётчик отказов {}/ {} обнуляем",
+                opts.restarts, MAX_WORKER_RESTARTS
+            ));
+        }
+        restart_self(&journal, next);
     } else {
         // Выход без перезапуска — это вытеснение новым экземпляром или пункт меню «Выход». Свою
         // иконку и message-only окно снимаем здесь: `restart_self` делает это сам, а здесь иначе в
@@ -367,9 +381,9 @@ pub fn main() -> ExitCode {
 /// чем человек воспользовался. Конфиг при этом читается заново, поэтому запись хоткея через
 /// `--set-hotkey` применяется именно новым процессом.
 ///
-/// `restarts` — что положить ребёнку в служебный `--restarts`: при Reload это текущее значение
-/// (перезапуск просил человек, счётчик не растёт), при смерти рабочего потока — следующий шаг
-/// цепочки, который посчитал [`worker_restart_plan`].
+/// `restarts` — что положить ребёнку в служебный `--restarts`: после Reload ноль (просил человек,
+/// цепочка отказов на этом обрывается), при смерти рабочего потока — следующий шаг цепочки,
+/// который посчитал [`worker_restart_plan`]. Считает [`child_restart_counter`].
 #[cfg(windows)]
 fn restart_self(journal: &Journal, restarts: u32) {
     use std::os::windows::process::CommandExt;
@@ -932,6 +946,7 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
                     // выглядит только пока этих мест пять, а не пятнадцать.
                     switch_win::ipc::Signal::Reload => {
                         RESTART.store(true, Ordering::SeqCst);
+                        RELOAD_REQUESTED.store(true, Ordering::SeqCst);
                         journal.line("ipc: выхожу, новый экземпляр перечитает конфиг");
                         // Тот же путь, что у пункта меню «Выход»: поток хука получает WM_QUIT,
                         // backend.listen() возвращается, run() освобождает мьютекс экземпляра.
@@ -1275,6 +1290,24 @@ fn worker_restart_plan(attempts: u32, uptime: Duration) -> Option<u32> {
         attempts
     };
     (base < MAX_WORKER_RESTARTS).then_some(base + 1)
+}
+
+/// Какое значение служебного `--restarts` получит новый экземпляр (пункт 8 очереди плана).
+///
+/// Reload — действие человека, а не следствие аварии, поэтому счётчик обнуляется. Иначе две
+/// вчерашние смерти рабочего потока доставались бы по argv каждой следующей копии: после
+/// сохранённого хоткея ребёнок стартовал бы с `--restarts 2`, и первый же свежий отказ дал бы
+/// «остаюсь выключенным, запускай вручную» без единой попытки подъёма.
+///
+/// Вынесено в чистую функцию: проверить это иначе как подменяя флаги — значит гонять живой
+/// процесс, который умеет только умирать по-настоящему.
+#[cfg(windows)]
+fn child_restart_counter(reload: bool, revive: Option<u32>, inherited: u32) -> u32 {
+    if reload {
+        0
+    } else {
+        revive.unwrap_or(inherited)
+    }
 }
 
 /// Запомнить журнал для паник: хук ставится один раз на процесс и контекста не получает, а
@@ -2336,7 +2369,7 @@ mod tests {
 
     use super::{Arc, Options, RuleKind, guarded, parse_args};
     #[cfg(windows)]
-    use super::{Duration, worker_restart_plan};
+    use super::{Duration, child_restart_counter, worker_restart_plan};
 
     fn flags(args: &[&str]) -> Options {
         // разобрать аргументы, упасть с объяснением при ошибке
@@ -2388,6 +2421,19 @@ mod tests {
         assert_eq!(worker_restart_plan(2, short), None);
         // Прожил дольше окна — счётчик обнуляется: вчерашняя авария не должна съедать сегодняшнюю.
         assert_eq!(worker_restart_plan(2, long), Some(1));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn reload_from_a_human_leaves_the_child_a_full_restart_budget() {
+        // Пункт 8 очереди плана: раньше Reload переносил счётчик в ребёнка как есть, и после двух
+        // отказов подряд любое сохранение конфига рождало слушателя с исчерпанным потолком.
+        assert_eq!(child_restart_counter(true, None, 2), 0);
+        // Даже если отказ потока случился в том же процессе, воля человека приоритетнее.
+        assert_eq!(child_restart_counter(true, Some(1), 2), 0);
+        // Без Reload — как считал наблюдатель, а если он отказал, остаётся унаследованное значение.
+        assert_eq!(child_restart_counter(false, Some(1), 0), 1);
+        assert_eq!(child_restart_counter(false, None, 2), 2);
     }
 
     #[test]
