@@ -15,6 +15,34 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use crate::vk;
 
 pub fn send_keys(keys: &[PhysicalKey], down: bool) -> Result<(), BackendError> {
+    let inputs = build(keys, down)?;
+    let sent = raw(&inputs);
+    if sent == inputs.len() {
+        return Ok(());
+    }
+    // Пункт 2.10 аудита 2026-12-08: `SendInput` берёт события по порядку и отвечает только числом,
+    // поэтому «какие именно» принять не узнать. Неполный приём — это половина нажатой комбинации:
+    // система остаётся с зажатым модификатором, и приложение читает наш `Ctrl+C` как `Ctrl+Shift+C`
+    // (меню), а не как копирование. Прежний код только возвращал ошибку, оставляя принятые key-down
+    // висеть в системе.
+    //
+    // Догасаем вторым `SendInput` именно отпускание всего списка, и в обе стороны намеренно:
+    //   • принятая часть нажатия обязана быть погашена, иначе залипание остаётся;
+    //   • если не приняли сами key-up, клавиша осталась зажатой, и повтор её отпускает.
+    // Key-up для клавиши, которой не было, приложению — пустое место: оно игнорирует отпускание без
+    // нажатия. Повторно не зовём: второй отказ значит, что систему не берут даже отпускания, и
+    // гнать дальше нечем — человек увидит число в этой строке журнала.
+    let fix = build(keys, false)?;
+    let fixed = raw(&fix);
+    Err(BackendError::Inject(format!(
+        "SendInput принял {sent} из {} — догасили {fixed} из {}",
+        inputs.len(),
+        fix.len()
+    )))
+}
+
+/// Собрать пачку `INPUT`: по одному событию на клавишу, вниз или вверх.
+fn build(keys: &[PhysicalKey], down: bool) -> Result<Vec<INPUT>, BackendError> {
     let mut inputs = Vec::with_capacity(keys.len());
     for key in keys {
         let (vk_code, extended) =
@@ -40,14 +68,13 @@ pub fn send_keys(keys: &[PhysicalKey], down: bool) -> Result<(), BackendError> {
             },
         });
     }
-    let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
-    if sent as usize != inputs.len() {
-        return Err(BackendError::Inject(format!(
-            "SendInput принял {sent} из {}",
-            inputs.len()
-        )));
-    }
-    Ok(())
+    Ok(inputs)
+}
+
+/// Один `SendInput`. Возвращает число принятых событий: меньше длины пачки — значит часть отброшена.
+fn raw(inputs: &[INPUT]) -> usize {
+    // SAFETY: пачка описана по полям, указатель на неё жив до конца вызова.
+    unsafe { SendInput(inputs, size_of::<INPUT>() as i32) as usize }
 }
 
 /// Дождаться физического отпускания клавиш, которыми сработал хоткей.
@@ -105,4 +132,39 @@ pub fn force_release(keys: &[PhysicalKey]) -> Result<Vec<String>, BackendError> 
     }
     send_keys(&held, false)?;
     Ok(held.iter().map(|key| key.display()).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use switch_core::hotkey::{KeyId, PhysicalKey, Side};
+
+    #[test]
+    fn a_key_the_system_has_no_code_for_is_refused_before_injection() {
+        // Проверка кода стоит до первого `SendInput` (пункт 2.10 аудита 2026-12-08): иначе часть
+        // комбинации ушла бы в систему, а ошибка пришла бы уже после инъекции.
+        let bad = PhysicalKey::new(KeyId::Char('.'), Side::Any);
+        assert!(vk::encode(bad).is_none());
+        assert!(send_keys(&[bad], true).is_err());
+    }
+
+    #[test]
+    fn the_release_batch_carries_the_keyup_flag() {
+        // Отпускание отличается от нажатия одним флагом; перепутать их — значит оставить клавишу
+        // зажатой. Пачка строится без системы, поэтому проверка безопасна.
+        let keys = [PhysicalKey::new(KeyId::Char('A'), Side::Left)];
+        let down = build(&keys, true).expect("код есть");
+        let up = build(&keys, false).expect("код есть");
+        assert_eq!(down.len(), 1);
+        assert_eq!(up.len(), 1);
+        assert!(!unsafe { down[0].Anonymous.ki.dwFlags }.contains(KEYEVENTF_KEYUP));
+        assert!(unsafe { up[0].Anonymous.ki.dwFlags }.contains(KEYEVENTF_KEYUP));
+    }
+
+    #[test]
+    fn an_empty_list_is_not_a_failure() {
+        // `SendInput` с нулём записей отвечает нулём: «принято 0 из 0» — успех, а не отказ.
+        assert!(send_keys(&[], true).is_ok());
+        assert!(send_keys(&[], false).is_ok());
+    }
 }
