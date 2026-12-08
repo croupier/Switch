@@ -24,7 +24,7 @@
 
 This document is a complete reference for every command-line flag exposed by the `switch` executable (`crates/app/src/main.rs`, compiled as binary name `switch` per `crates/app/Cargo.toml`). The CLI controls how the program starts, whether it listens for hotkeys, injects synthetic key events into the system, records a combo interactively, communicates with an already-running listener, or prints diagnostic locations.
 
-The flag set is defined by the `Options` struct and its `Default` implementation in `crates/app/src/main.rs`, consumed by `parse_args()`, and printed by `usage()`. Every short-circuit mode (help, print-config, print-log, signal, autostart, init) returns early from `main()` before the expensive load/run stages, so flags that only affect injection timing and runtime behaviour are unreachable in those paths.
+The flag set is defined by the `Options` struct and its `Default` implementation in `crates/app/src/main.rs`, consumed by `parse_args()`, and printed by `usage()`. Every short-circuit mode (help, print-config, print-log, signal, autostart, start-listener, stop-listener, init) returns early from `main()` before the expensive load/run stages, so flags that only affect injection timing and runtime behaviour are unreachable in those paths.
 
 ## Project Structure
 
@@ -98,7 +98,9 @@ Every flag is a field on `Options`. Defaults live in `Options::default()`.
 | `print_config` | `bool` | `false` | Print resolved config path and exit. |
 | `print_log` | `bool` | `false` | Print journal path and exit. |
 | `init` | `bool` | `false` | Create default config and print its path. |
-| `autostart` | `Option<String>` | `None` | Logon autostart mode: `on`, `off` or `status`. Reads and writes one `REG_SZ` value named `qexSwitcher` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; the configuration file is not touched. |
+| `start_listener` | `bool` | `false` | Short-lived launcher for the installer: raise a detached copy of the listener and exit immediately. |
+| `stop_listener` | `bool` | `false` | Stop the running listener and exit only when the process is gone (for the installer: before `InstallValidate`). |
+| `autostart` | `Option<String>` | `None` | Logon autostart mode: `on`, `off`, `off-mine` or `status`. Reads and writes one `REG_SZ` value named `qexSwitcher` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; the configuration file is not touched. |
 
 **Section sources**
 - [main.rs:89-148](file://crates/app/src/main.rs#L89-L148)
@@ -155,12 +157,14 @@ The chain runs in this exact order, and each successful branch exits immediately
 5. **print-log** — if `opts.print_log`, `println!("{}", config::log_path(opts.config.as_deref()).display())` and exit. No config load or file creation.
 6. **signal** — if `opts.signal.is_some()`, call `send_signal(name)` and return immediately (success prints text, failure prints `switch: <err>`). Nothing else runs.
 7. **autostart** — if `opts.autostart.is_some()`, call `autostart_cmd(mode)` and return immediately: success prints one Russian sentence describing what happened to the registry value, failure prints `switch: <err>` and `ExitCode::FAILURE`. Neither the config file nor the journal is opened, so the mode works with a broken or missing `config.json`.
-8. **init** — if `opts.init`, `config::load(opts.config.as_deref())` prints diagnostics to stderr (`конфиг создан значениями по умолчанию` or `конфиг уже был`, plus warnings), then `println!("{}", loaded.path.display())` to stdout and exits.
-9. **load** — normal `config::load()`.
-10. **journal** — `Journal::open(resolve(&loaded.dir, &loaded.config.log_file), true)` when `log_file` is non-empty, otherwise `Journal::console_only(true)`. Right after it the process-wide panic hook is installed (`install_panic_hook`) so that a panic reaches the journal and not only `stderr`.
-11. **run** — full listener/injector lifecycle.
+8. **start-listener** — if `opts.start_listener`, call `start_listener_cmd(&opts)`: exit immediately when a listener is alive, otherwise spawn a detached copy and exit within ~50 ms. A short-circuit mode for the installer.
+9. **stop-listener** — if `opts.stop_listener`, call `stop_listener_cmd()`: post `Takeover`, wait for the process to end (2 s politely, then forcibly) and return only when the process is gone. Also a short-circuit mode.
+10. **init** — if `opts.init`, `config::load(opts.config.as_deref())` prints diagnostics to stderr (`конфиг создан значениями по умолчанию` or `конфиг уже был`, plus warnings), then `println!("{}", loaded.path.display())` to stdout and exits.
+11. **load** — normal `config::load()`.
+12. **journal** — `Journal::open(resolve(&loaded.dir, &loaded.config.log_file), true)` when `log_file` is non-empty, otherwise `Journal::console_only(true)`. Right after it the process-wide panic hook is installed (`install_panic_hook`) so that a panic reaches the journal and not only `stderr`.
+13. **run** — full listener/injector lifecycle.
 
-Because of this chain, in short-circuit modes (help, print-config, print-log, signal, autostart, init) the flags `--send`, `--selftest`, `--set-hotkey`, `--set-double-hotkey`, `--spy-keys`, `--consume`, `--count`, `--gap-ms`, `--hold-ms`, `--linger-ms`, `--settle-ms`, and `--pause` are never observed at runtime even though they are still parsed.
+Because of this chain, in short-circuit modes (help, print-config, print-log, signal, autostart, start-listener, stop-listener, init) the flags `--send`, `--selftest`, `--set-hotkey`, `--set-double-hotkey`, `--spy-keys`, `--consume`, `--count`, `--gap-ms`, `--hold-ms`, `--linger-ms`, `--settle-ms`, and `--pause` are never observed at runtime even though they are still parsed.
 
 **Section sources**
 - [main.rs:147-285](file://crates/app/src/main.rs#L147-L285)
@@ -415,14 +419,36 @@ Example: `switch --init`
 - [main.rs:119](file://crates/app/src/main.rs#L119)
 - [main.rs:218-243](file://crates/app/src/main.rs#L218-L243)
 
-#### `--autostart on|off|status`
+#### `--start-listener`
 
-- **Type**: string value required (`on`, `off`, `status`); case and dashes in the flag name are irrelevant, the value is lower-cased by `parse_args`.
+- **Type**: boolean flag.
+- **Default**: `false`.
+- **Behavior**: `start_listener_cmd()` checks the instance mutex: if a listener is alive it exits immediately, otherwise it raises a **detached** copy of itself (`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`, all three stdio to null) and exits within ~50 ms. The listener keeps living as a grandchild outside the caller's process tree. The switch exists for the installer: an exe CustomAction with `Return="ignore"` (type 82) synchronously waits for the direct child, so launching the listener itself would hang msiexec (measured 2026-12-08). The MSI action `StartApp` calls this switch after `InstallFinalize`.
+- **Interaction**: not combinable with any other action (`--start-listener не совмещается ни с одним другим действием`).
+
+Example: `switch --start-listener`
+
+#### `--stop-listener`
+
+- **Type**: boolean flag.
+- **Default**: `false`.
+- **Behavior**: `stop_listener_cmd()` posts `Takeover` to the running listener and waits for the process to end itself: 2 s for a graceful exit (40 probes of 50 ms), then a forced kill and up to 1 s more of waiting. It returns control only when the process is gone; if no listener is running there is nothing to stop, which is success; if the pid has already been replaced, the new process is not touched. Unlike `--signal takeover`, which only posts a message and returns at once, this switch gives the installer the invariant “nobody is left holding the files”. The MSI action `StopListener` calls it before `InstallValidate`. On non-Windows builds it returns an error.
+- **Interaction**: not combinable with any other action (`--stop-listener не совмещается ни с одним другим действием`).
+
+Example: `switch --stop-listener`
+
+**Section sources**
+- [main.rs:778-855](file://crates/app/src/main.rs#L778-L855)
+- [product.wxs:193-240](file://installer/product.wxs#L193-L240)
+
+#### `--autostart on|off|off-mine|status`
+
+- **Type**: string value required (`on`, `off`, `off-mine`, `status`); case and dashes in the flag name are irrelevant, the value is lower-cased by `parse_args`.
 - **Default**: `None`.
-- **Behavior**: `autostart_cmd(mode)` asks the operating system for the path of the running executable (`std::env::current_exe()`) and works only with the single `qexSwitcher` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, through `switch_win::autostart`. `on` writes the path in double quotes as `REG_SZ` (quotes always, not only when the path has spaces, because the shell truncates an unquoted command at the first space). `off` deletes the value. `status` never writes. The sentences are fixed and say which state was found, not only that something happened: `on` answers `автозапуск включён: <значение>` for a fresh entry, `автозапуск уже включён: <значение>` when this exact copy was already recorded, `автозапуск переведён на эту копию: было <старое>, стало <новое>` when a different path was replaced; `off` answers `автозапуск выключен: снято <значение>`, `автозапуск выключен: снято устаревшее <значение>` or `автозапуск выключен: значения в реестре нет`; `status` answers `автозапуск включён: <значение>`, `автозапуск выключен · было бы: <значение>` (what `on` would record), or two lines naming the recorded path, this executable, and the command that would move the entry here.
+- **Behavior**: `autostart_cmd(mode)` asks the operating system for the path of the running executable (`std::env::current_exe()`) and works only with the single `qexSwitcher` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, through `switch_win::autostart`. `on` writes the path in double quotes as `REG_SZ` (quotes always, not only when the path has spaces, because the shell truncates an unquoted command at the first space). `off` deletes the value. `off-mine` clears the entry only when it points at THIS copy: with a foreign path (`Stale`, e.g. a portable copy in another folder) it answers `автозапуск оставлен: запись указывает на другой файл (<старое>), а не на эту копию` and touches nothing — the installer uses this switch on uninstall (the `AutostartOff` action) so removing the MSI copy does not switch off the portable copy's autostart. `status` never writes. The sentences are fixed and say which state was found, not only that something happened: `on` answers `автозапуск включён: <значение>` for a fresh entry, `автозапуск уже включён: <значение>` when this exact copy was already recorded, `автозапуск переведён на эту копию: было <старое>, стало <новое>` when a different path was replaced; `off` answers `автозапуск выключен: снято <значение>`, `автозапуск выключен: снято устаревшее <значение>` or `автозапуск выключен: значения в реестре нет`; `status` answers `автозапуск включён: <значение>`, `автозапуск выключен · было бы: <значение>` (what `on` would record), or two lines naming the recorded path, this executable, and the command that would move the entry here.
 - **State model**: `switch_win::autostart::state()` returns `Off` (no value), `On` (value equals this exe) or `Stale(previous)` (value points elsewhere). Path comparison ignores case and treats `/` as `\`, everything else must match — a similar but different path means a different copy will start at logon.
 - **Interaction**: rejected together with `--send`, `--selftest`, `--set-hotkey`, `--set-double-hotkey`, `--spy-keys`, `--signal`, `--init`, `--consume` and `--pause`, and an unknown mode is a parse error, so a typo never looks like a completed action. `--help`, `--print-config` and `--print-log` are not rejected, because their branches return earlier in `main()`: combined with them the registry is not touched at all, and the printed path is what the caller sees.
-- **Ownership**: the program owns this one registry value — the tray checkbox and this flag are its only two writers, and neither touches `config.json`. The MSI has no autostart option yet, so installing does not add a logon entry the user did not ask for.
+- **Ownership**: the program owns this one registry value — the checkboxes in the tray and in the settings window (`set_autostart`) and this flag are its writers, and none of them touches `config.json`. The MSI wizard has no autostart checkbox (WiX cannot make it work, measured), so installing does not add a logon entry the user did not ask for; uninstall clears only the package's own entry through `off-mine`.
 
 Example: `switch --autostart on` · `switch --autostart status`
 
@@ -464,6 +490,9 @@ Validation (post-loop, in order):
 | Spy conflicts | `opts.spy` + (`send` / `selftest` / `record` / `consume`) | `--spy-keys не совмещается с --send, --selftest, записью хоткея и --consume` |
 | Spy-ms standalone | `opts.spy_ms > 0 && !opts.spy` | `--spy-ms работает только вместе с --spy-keys` |
 | Signal conflicts | `opts.signal` + any other action flag | `--signal не совмещается ни с одним другим действием` |
+| Autostart mode | `--autostart` value outside `on` / `off` / `off-mine` / `status` | `--autostart: нужно on, off, off-mine или status, получено {mode:?}` |
+| Start-listener conflicts | `opts.start_listener` + any other action flag | `--start-listener не совмещается ни с одним другим действием` |
+| Stop-listener conflicts | `opts.stop_listener` + any other action flag | `--stop-listener не совмещается ни с одним другим действием` |
 | Pause-only-for-listener | `opts.pause.is_some()` + (`send` / `selftest` / `record` / `spy` / `signal`) | `--pause работает только у слушателя` |
 
 **Section sources**
@@ -523,7 +552,7 @@ flowchart TD
 `usage()` returns a multi-line static string containing:
 
 - Program description (`qexSwitcher — переключатель раскладки по горячим клавишам (аналог Punto Switcher)`).
-- `Использование:` section listing the canonical forms of every flag combination, including `--gap-ms 120`, `--hold-ms 70`, `--linger-ms 700`, and `--settle-ms 150` with their actual defaults from `Options::default()`, plus `--signal reload`, `--signal takeover`, `--signal pause`, and `--signal resume`, and the three `--autostart status|on|off` lines.
+- `Использование:` section listing the canonical forms of every flag combination, including `--gap-ms 120`, `--hold-ms 70`, `--linger-ms 700`, and `--settle-ms 150` with their actual defaults from `Options::default()`, plus `--signal reload`, `--signal takeover`, `--signal pause`, and `--signal resume`, the `--start-listener` and `--stop-listener` lines, and the four `--autostart status|on|off|off-mine` lines.
 - Notes on flag naming insensitivity, recording workflow, tray menu, intercept-check procedure with `--spy-keys`, what `--autostart` writes and why the scheduler is not used, the second-instance restriction, console gate, clipboard pipeline steps 1.1–1.5, selection restoration, `--settle-ms` rationale, config format and fields (including `log_file`, `log_max_bytes`, `caps_switches_layout`, `caps_hold_ms`, and `recode_switches_layout`), and journal/config location.
 
 The help branch prints it verbatim via `print!(usage())`. The error branch embeds it under `switch: <err>\n\n`.

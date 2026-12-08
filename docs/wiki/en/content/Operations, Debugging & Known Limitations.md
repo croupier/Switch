@@ -441,7 +441,7 @@ The full text is [docs/audit-2026-12-08.md](file://docs/audit-2026-12-08.md) (br
 
 | № | Location | Defect | Consequence |
 |---|---|---|---|
-| 1.1 | installer, `StartApp` action (working build of the installer cycle) | exe CustomAction with `Return="ignore"` is type 82, a synchronous wait for the direct child; `switch.exe` lives forever | `/i` and `/qn` never return a code, other MSIs get 1618; killing msiexec = rollback with a listener already alive [measured] |
+| 1.1 | installer, `StartApp` action (working build of the installer cycle) | exe CustomAction with `Return="ignore"` is type 82, a synchronous wait for the direct child; `switch.exe` lives forever | `/i` and `/qn` never return a code, other MSIs get 1618; killing msiexec = rollback with a listener already alive [measured; closed by `fcc28fd`/`41d745a`: `StartApp` calls the short-lived `--start-listener` launcher, `StopListener` removes the listener before `InstallValidate`] |
 | 1.2 | `win/clipboard.rs:59` | `CF_TIFF = 19` instead of 6 (`WinUser.h`, SDK 10.0.22621.0) | format 6 reaches neither `is_content_format` nor `buffer_kind`: a TIFF in the clipboard counts as “empty”, the pipeline does not block on content loss and overwrites the user's picture [SDK measurement] |
 | 1.3 | `win/clipboard.rs:113-115` | `CF_PALETTE` (9) is not in `is_object_handle` | `HPALETTE` is an object, not an `HGLOBAL`; `copy_block` calls `GlobalLock`/`GlobalSize`: the same failure class measured on 2026-12-05 for `CF_BITMAP` — `0xc0000374`, process death without a panic |
 | 1.4 | `app/main.rs:816`, `:500`, `:2075` | `--selftest` goes through `acquire_listener`, sends `Takeover`, and the injector thread ends with `std::process::exit(0)` | diagnostics silently kill the working product and leave nobody behind: hotkeys stop working without a single line shown to the user |
@@ -451,7 +451,7 @@ The full text is [docs/audit-2026-12-08.md](file://docs/audit-2026-12-08.md) (br
 - **Core (2.1–2.6):** on a failed `rename` in `rotate()` the descriptor is already closed and no new one is opened — the journal silently dies until restart; `set_field` writes `config.json` directly, without temp+rename or locking, so a parallel read-modify-write from the tray and the window loses an update; `set_flag` accepts any field name and can write a config the program will no longer read; two word-boundary definitions (`is_whitespace()` vs `is_boundary()`) — inside `recode_smart` a ZWSP glues words together; a lost key-up keeps the key in `held` until the `STALE_GAP_MS` idle; the Caps branch does not check that the key is actually in `held`, so a short tap after a lost release is treated as auto-repeat.
 - **Windows layer (2.7–2.14):** a failed snapshot leaves “taken, empty”, and the next `restore()` wipes the user's clipboard and reports success; an empty enumeration on the second attempt is accepted as truth; the value “0” (the switch turned off in the Windows panel) maps to `None`, and the program injects the fallback Alt+Shift; a partial `SendInput` acceptance does not release the already-accepted key-downs; the `RegisterWindowMessageW` result is unchecked (on failure id = 0 = `WM_NULL`); `quit()` reads `HOOK_THREAD` without a guard flag; a genuine `RegisterClassW` failure is indistinguishable from “no class”; a panic inside a callback unwinds through `extern "system"` — an abort at the nounwind boundary.
 - **Application and settings window (2.15–2.20):** `restart_self` does not carry the tray checkbox state — what the user turned off comes back on after a Reload restart; `usage()` does not describe `--help`, `--config`, `--restarts`, `--pause` although the parser accepts them; a second `switch-ui` instance raises the open window and exits before `read_args()` — `--record` is lost; a `Resume` failure is rolled back and not retried, so recoding stays dead while the window is open; on a core failure the page pops the last code instead of the offending one; the “armed”/`save()` races and `state = null` break the page without a message.
-- **Installer (2.21–2.24):** `config.json` is removed on a full uninstall; rebuilding the same version multiplies ARP registrations; uninstalling the MSI copy clears the portable copy's autostart; the manifest comments contradict the measurements and themselves. Details and the finish-up plan are in the “2026-12-08 Audit” section of the “Windows Installer (WiX + MSI)” page.
+- **Installer (2.21–2.24):** `config.json` was removed on a full uninstall; rebuilding the same version multiplied ARP registrations; uninstalling the MSI copy cleared the portable copy's autostart; the manifest comments contradicted the measurements and themselves. **All four items are closed** by commit `41d745a` (`Permanent`, `AllowSameVersionUpgrades`, `off-mine`, comments aligned with the measurements). Details and the cycle measurements are in the “2026-12-08 Audit” section of the “Windows Installer (WiX + MSI)” page.
 
 ### Auto-tests: the gaps
 
@@ -475,20 +475,39 @@ The order is by risk to the user, not by development convenience; each step = a 
 
 | Queue | Work |
 |---|---|
-| 1 | Installer cycle: silent install < 3 s with a live listener; same-version reinstall = one ARP entry; config survives uninstall |
+| 1 | ~~Installer cycle~~ — done (`fcc28fd`, `41d745a`): the cycle is green on all invariants (one ARP entry, config survives uninstall); remaining: the elevated trace of the uninstall pause and binary signing |
 | 2 | Clipboard: constants and snapshot (1.2, 1.3, 2.7, 2.8) |
 | 3 | `--selftest` must not touch a live listener (1.4) |
 | 4 | Journal and config: write survivability (2.1–2.3) |
 | 5 | Word-boundary consistency + engine (2.4–2.6) |
 | 6 | Windows layer: false success and sticking (2.9–2.14) |
 | 7 | Settings window: races and the second instance (2.15–2.20) |
-| 8 | Checkboxes in the settings window: `caps_switches_layout`, `recode_switches_layout`, `smart_replace`, autostart |
+| 8 | ~~Checkboxes in the settings window~~ — done (`8e7badc`): `caps_switches_layout`, `recode_switches_layout`, `smart_replace`, autostart; commands `set_flag`/`set_autostart`, field whitelist, Reload after `set_flag` |
 | 9 | Hot-path optimizations (§7, first four rows) |
 | 10 | Tests and CI (§6): `switch-ui` and the MSI built in CI, IPC integration and MSI smoke green |
 | 11 | Documentation and wiki: test counts agree everywhere |
 | 12 | Port: move platform code out of the core (§5), cross-check with `docs/plan-linux.md` |
 
 Deliberately deferred (not in the roadmap): a hook liveness watchdog, UIA selection confirmation, the manifest and the MSI autostart checkbox from the old release plan, macOS stages 6.2–6.4.
+
+### Installer cycle: done, measurements and the uninstall pause
+
+Queue 1 is closed by commits `fcc28fd` and `41d745a`, queue 8 by commit `8e7badc` (branch `feat/installer-update-and-first-run`). Listener lifecycle in the installer: `--start-listener` is a short-lived launcher that spawns a detached grandchild and exits in ~50 ms (`Return="ignore"` waits for the direct child, so the action calls the launcher, not the listener itself); `--stop-listener` posts Takeover, waits 2 s politely for the exit, then terminates forcibly, and returns only once the process is gone. `StopListener` sits before `InstallValidate`, `StartApp` after `InstallFinalize`. The config component is `NeverOverwrite` + `Permanent` — it survives repair, major upgrade and full uninstall; `AllowSameVersionUpgrades="yes"` stops a rebuilt same-version MSI from multiplying ARP registrations; uninstall clears autostart with the `off-mine` key — a foreign Run path is left alone.
+
+The `.sandbox/msi-cycle.ps1` cycle (run after reboot, 22:29–22:30, packages 0.3.900/0.3.901) is green on every invariant:
+
+| Step | Time | Invariants |
+|---|---|---|
+| fresh install 0.3.900 | 1 081 ms | listener alive, one ARP entry (HKLM), config created |
+| reinstall with the same file (repair) | 410 ms | one entry, config md5 `3F97831D…` untouched |
+| major upgrade 0.3.900 → 0.3.901 | 852 ms | one entry, listener alive, config intact |
+| uninstall after `--autostart on` | 16 334 ms (note) | ARP 0, own Run cleared, config survived the uninstall |
+| reinstall + a foreign path in Run | 806 ms | the foreign Run was replaced by the portable copy |
+| uninstall with the foreign Run | 16 777 ms (note) | the foreign Run survived, ARP 0 |
+
+The 15–21 s uninstall pause inside `InstallValidate` was investigated (audit §8). Refuted by measurements: the live listener (removed before `InstallValidate`, the pause remains), Restart Manager (`Disable` gives 20 101 / 20 819 / 17 302 ms — no better), the unresponsive Nahimic window (removing it did not remove the pause), network drives (≤ 572 ms), the handle scan and CPU (+0 ms for msiexec/MsMpEng/SearchIndexer/SearchProtocolHost during the pause), the network (not a single TCP connection). The reproducible trigger is a binary hash new to the machine: three different stub.exe hashes gave 15 533 / 15 208 / 15 448 ms against 625 / 652 / 655 ms on known bytes; novelty is sufficient but not necessary — machine state participates, not package logic. The owner of the wait cannot be caught without an elevated trace (procmon/ETW need UAC) — the trace is queued for when the user is available; the mitigation candidate is Authenticode signing of the binaries. This is a hypothesis consistent with the measurements, not a proven cause. The cycle ceiling was raised to 90 s, a pause >10 s is written as a note, the invariants are mandatory.
+
+Details — the “2026-12-08 Audit” section of the “Windows Installer (WiX + MSI)” page and [docs/audit-2026-12-08.md §8](file://docs/audit-2026-12-08.md).
 
 **Section sources**
 - [audit-2026-12-08.md](file://docs/audit-2026-12-08.md)

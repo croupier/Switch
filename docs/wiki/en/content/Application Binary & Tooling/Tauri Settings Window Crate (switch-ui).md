@@ -29,7 +29,7 @@
 
 ## Introduction
 
-`switch-ui` is the small visual replacement for the console hotkey recorder. Its binary, `switch-ui.exe`, opens one non-resizable dialog that records a physical key combination, shows its canonical form, writes the same `config.json` field used by the listener (`hotkey` or `double_hotkey`), and asks the running listener to reload it through an inter-process signal.
+`switch-ui` is the small visual replacement for the console hotkey recorder. Its binary, `switch-ui.exe`, opens one non-resizable dialog that records a physical key combination, shows its canonical form, writes the same `config.json` field used by the listener (`hotkey` or `double_hotkey`), and asks the running listener to reload it through an inter-process signal. Since commit `8e7badc` the window also shows four checkboxes duplicated from the tray menu: three config fields (`caps_switches_layout`, `recode_switches_layout`, `smart_replace`) and autostart from the registry — see [The four checkboxes](#the-four-checkboxes-set_flag-and-set_autostart).
 
 The crate exists because keeping a WebView2 process alive inside the always-on tray/listener would add roughly 100 MB of memory and a child `msedgewebview2.exe` process. Instead, only this short-lived UI process loads the WebView bundle. It launches from the system tray, not as part of the default workspace build: the root workspace intentionally omits `crates/ui` from `default-members` so that the listener stays free of Win32 controls that would otherwise force `comctl32.dll` version 6 on every release build.
 
@@ -98,7 +98,7 @@ The configuration is intentionally narrow: there is exactly one window, no bundl
 | `build.frontendDist` | `web` | Directory treated as the embedded SPA |
 | `app.withGlobalTauri` | `true` | Makes `window.__TAURI__` available to `app.js` so commands can be invoked without a custom bridge |
 | `app.windows[0].title` | `qexSwitcher · запись хоткея` | Must match `switch_win::window::SETTINGS_TITLE`; both tray and single-instance search use it |
-| Width / height | 470 × 396, fixed minimums | Exact pixel dialog; resize, maximize, minimize disabled |
+| Width / height | 470 × 510, fixed minimums (height raised from 396 for the checkbox block, commit `8e7badc`) | Exact pixel dialog; resize, maximize, minimize disabled |
 | `center` / `alwaysOnTop` / `skipTaskbar` | Centered above everything, not pinned to taskbar | Records without becoming a normal application window |
 | `backgroundColor` | `[16, 23, 28, 255]` | Matches `--graphite` CSS variable at load time |
 | `browserAcceleratorKeys` | `false` | Prevents Chromium accelerators from interfering with modifier capture |
@@ -156,18 +156,21 @@ The only declared permission is `core:default`, scoped to the `main` window. Key
 - A large capsule container (`#caps`) acting as both indicator and record button
 - Status text
 - Record, Save, Close buttons
+- A block of four checkboxes (`section.flags`): “Менять раскладку по Caps”, “Менять раскладку при перекодировке”, “Умная замена”, “Запускать при входе в систему” — labels match the tray menu word for word, applied immediately on click, with no separate Save button
 - A custom confirmation sheet replacing `window.confirm`, because Tauri’s WebView silently suppresses the built-in dialog
 
 `styles.css` pulls the project graphite/mint palette from `site/assets/styles.css` and renders each captured key as a capsule with inset highlight and drop shadow. Empty fields show an em dash instead of appearing broken, and unparseable values render with the danger color so users can distinguish “not understood” from “empty”.
 
-Both files are referenced by ID and class names from `app.js`, which wires the tab selector, the capsule interaction, key capture, and command dispatch. The Rust host exposes five Tauri commands consumed by that script:
+Both files are referenced by ID and class names from `app.js`, which wires the tab selector, the capsule interaction, key capture, and command dispatch. The Rust host exposes seven Tauri commands consumed by that script:
 
 | Command | Direction | Contract |
 |---|---|---|
-| `read_state` | Rust → Web | `Snapshot{tab, path, hotkey, double_hotkey, auto_record, warnings}` |
+| `read_state` | Rust → Web | `Snapshot{tab, path, hotkey, double_hotkey, auto_record, warnings, flags}` |
 | `codes_to_spec` | Web → Rust | `[String]` → canonical `LCtrl+RShift` form |
 | `key_trace` | Web → Rust | One-line debug line: `key: {kind} code={code} key={key} repeat={flag}` |
 | `save` | Web → Rust | Persists the chosen field, re-reads disk, emits reload signal |
+| `set_flag` | Web → Rust | Writes one whitelisted config field and emits reload signal |
+| `set_autostart` | Web → Rust | Writes/clears the `HKCU\...\Run` value; does not wake the listener |
 | `quit` | Web → Rust | Clears pause, exits the process |
 
 **Section sources**
@@ -276,6 +279,34 @@ sequenceDiagram
 - [crates/ui/src/main.rs:201-343](file://crates/ui/src/main.rs#L201-L343)
 - [crates/core/src/hotkey.rs:249-383](file://crates/core/src/hotkey.rs#L249-L383)
 
+### The four checkboxes: set_flag and set_autostart
+
+Commit `8e7badc` duplicated the tray's four checkboxes into the window — the promise made to the user instead of an MSI-wizard checkbox that WiX cannot make work (measured, see the installer page). Three checkboxes are `config.json` fields, the fourth is a registry value, so their sources differ and are read separately: the snapshot (`snapshot()`) takes the three fields from the already-loaded config, while autostart queries `switch_win::autostart::state()` on its own.
+
+| Checkbox | Field | Command | Writes to | Reload to listener |
+|---|---|---|---|---|
+| Менять раскладку по Caps | `caps_switches_layout` | `set_flag` | `config.json` | yes |
+| Менять раскладку при перекодировке | `recode_switches_layout` | `set_flag` | `config.json` | yes |
+| Умная замена | `smart_replace` | `set_flag` | `config.json` | yes |
+| Запускать при входе в систему | the `Run` value | `set_autostart` | `HKCU\...\CurrentVersion\Run` | no |
+
+Decisions fixed in the code:
+
+- **A field whitelist.** `set_flag` accepts only names from `FLAG_FIELDS` (`caps_switches_layout`, `recode_switches_layout`, `smart_replace`); an unknown name is the error `неизвестная галка: {name}`. The list is white, not “any name”, because the core's `config::set_flag` accepts any field (item 2.3 of the 2026-12-08 audit), and a typo on the page would write a config the listener can no longer read.
+- **Applied immediately.** The checkboxes have no separate Save button: a click writes the config and sends `Reload` through the same `notify_reload` as `save`. Otherwise a person who closed the window after clicking would lose the setting. Save belongs to the combo being recorded only.
+- **Autostart does not wake the listener.** The value describes the next logon and changes nothing in the running engine — the same argument as in the tray.
+- **The listener's path, not its own.** `listener_exe()` takes `switch.exe` from the folder of `switch-ui.exe`: writing its own path into `Run` would open the settings window at every logon.
+- **A stale entry is cleared before enabling.** The direction is decided by the registry fact: a `Stale` entry (another copy's path) is shown as enabled, and clicking it must clear the dead value rather than add a second one; enabling always writes THIS listener copy's path and never keeps a foreign one. Disabling clears the `qexSwitcher` value — the name is shared by all copies; the gentle “clear only my own” mode (`off-mine`) exists in the CLI and is used by the installer on uninstall.
+- **The checkbox is hidden where unsupported.** `Flags.autostart` is `Option<bool>`: `None` means there is nothing to draw (a non-Windows build or the registry did not answer), the reason lives in `autostart_note`, and the page shows it instead of silently hiding. A registry failure does not drop the snapshot: the person can still edit hotkeys.
+
+Live run of the commit: the checkboxes write the config and the Reload journal line, autostart writes and clears `HKCU\...\Run`, Escape closes the window.
+
+**Section sources**
+- [crates/ui/src/main.rs:167-260](file://crates/ui/src/main.rs#L167-L260)
+- [crates/ui/src/main.rs:381-458](file://crates/ui/src/main.rs#L381-L458)
+- [crates/ui/web/index.html:66-91](file://crates/ui/web/index.html#L66-L91)
+- [crates/app/src/tray.rs:8-15](file://crates/app/src/tray.rs#L8-L15)
+
 ### Packaging alongside `switch.exe` and `stub.exe`
 
 `switch-ui.exe` is not compiled by the default workspace build, but it is still expected to land next to the other two binaries. Evidence for the packaging relationship:
@@ -329,6 +360,8 @@ graph LR
     JS -->|codes_to_spec| MAIN
     JS -->|key_trace| MAIN
     JS -->|save| MAIN
+    JS -->|set_flag| MAIN
+    JS -->|set_autostart| MAIN
     JS -->|quit| MAIN
     MAIN --> CORE
     CORE --> CONF
