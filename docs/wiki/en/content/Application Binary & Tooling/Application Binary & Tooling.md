@@ -192,7 +192,7 @@ Flag-name normalization treats different spellings such as `--set-hotkey`, `--Se
 **Section sources**
 - [main.rs:55-109](file://crates/app/src/main.rs#L55-L109)
 - [main.rs:110-149](file://crates/app/src/main.rs#L110-L149)
-- [main.rs:1234-1349](file://crates/app/src/main.rs#L1234-L1349)
+- [main.rs:1252-1367](file://crates/app/src/main.rs#L1252-L1367)
 
 ### Main entry sequence
 
@@ -339,8 +339,8 @@ Validation rejects:
 This design keeps non-invasive inspection tools compatible with a running listener while forcing mutually exclusive modes into explicit errors.
 
 **Section sources**
-- [main.rs:1234-1349](file://crates/app/src/main.rs#L1234-L1349)
-- [main.rs:1430-1498](file://crates/app/src/main.rs#L1430-L1498)
+- [main.rs:1252-1367](file://crates/app/src/main.rs#L1252-L1367)
+- [main.rs:1448-1516](file://crates/app/src/main.rs#L1448-L1516)
 
 ### Main run loop
 

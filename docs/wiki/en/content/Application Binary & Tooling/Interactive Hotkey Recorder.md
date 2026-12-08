@@ -68,7 +68,7 @@ graph TB
 ```
 
 **Diagram sources**
-- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
+- [main.rs:949-1036](file://crates/app/src/main.rs#L949-L1036)
 - [record.rs:1-60](file://crates/core/src/record.rs#L1-L60)
 - [config.rs](file://crates/core/src/config.rs)
 - [hotkey.rs](file://crates/core/src/hotkey.rs)
@@ -78,7 +78,7 @@ graph TB
 
 **Section sources**
 - [record.rs:1-60](file://crates/core/src/record.rs#L1-L60)
-- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
+- [main.rs:949-1036](file://crates/app/src/main.rs#L949-L1036)
 
 ## Core Components
 
@@ -194,10 +194,10 @@ flowchart TD
 
 **Diagram sources**
 - [main.rs:344-354](file://crates/app/src/main.rs#L344-L354)
-- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
+- [main.rs:949-1036](file://crates/app/src/main.rs#L949-L1036)
 
 **Section sources**
-- [main.rs:1279-1307](file://crates/app/src/main.rs#L1279-L1307)
+- [main.rs:1297-1325](file://crates/app/src/main.rs#L1297-L1325)
 - [main.rs:344-354](file://crates/app/src/main.rs#L344-L354)
 
 ## Detailed Component Analysis
@@ -338,7 +338,7 @@ A future TODO notes that the tool could ask whether side matters and collapse `L
 12. Reload the file and re-print any warnings (for example overlap between `hotkey` and `double_hotkey`) so the user sees exactly what the listener will observe at next startup.
 
 **Section sources**
-- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
+- [main.rs:949-1036](file://crates/app/src/main.rs#L949-L1036)
 
 ### Unit tests — verifying the state machine
 
@@ -386,11 +386,11 @@ graph LR
 
 **Diagram sources**
 - [record.rs:22-28](file://crates/core/src/record.rs#L22-L28)
-- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
+- [main.rs:949-1036](file://crates/app/src/main.rs#L949-L1036)
 
 **Section sources**
 - [record.rs:22-28](file://crates/core/src/record.rs#L22-L28)
-- [main.rs:1139-1169](file://crates/app/src/main.rs#L1139-L1169)
+- [main.rs:1157-1187](file://crates/app/src/main.rs#L1157-L1187)
 
 ## Performance Considerations
 
@@ -420,7 +420,7 @@ Practical check: confirm the process holds the expected hook handle and that `--
 **Section sources**
 - [record.rs:57-103](file://crates/core/src/record.rs#L57-L103)
 - [record.rs:126-170](file://crates/core/src/record.rs#L126-L170)
-- [main.rs:1160-1169](file://crates/app/src/main.rs#L1160-L1169)
+- [main.rs:1178-1187](file://crates/app/src/main.rs#L1178-L1187)
 
 ### "Combination contains random keys"
 
@@ -440,7 +440,7 @@ To recover, cancel with Esc (if before the first key) or Backspace (to roll back
 
 **Section sources**
 - [record.rs:232-270](file://crates/core/src/record.rs#L232-L270)
-- [main.rs:1296-1307](file://crates/app/src/main.rs#L1296-L1307)
+- [main.rs:1314-1325](file://crates/app/src/main.rs#L1314-L1325)
 
 ## Conclusion
 
@@ -461,5 +461,5 @@ The `Recorded` enum cleanly separates success, user cancellation, idle timeout, 
 5. The spec is round-trip-parsed, persisted, journaled, and the running listener is notified for immediate reload. A final config reload reprints any warnings about overlapping fields.
 
 **Section sources**
-- [main.rs:931-1018](file://crates/app/src/main.rs#L931-L1018)
-- [main.rs:1336-1367](file://crates/app/src/main.rs#L1336-L1367)
+- [main.rs:949-1036](file://crates/app/src/main.rs#L949-L1036)
+- [main.rs:1354-1385](file://crates/app/src/main.rs#L1354-L1385)

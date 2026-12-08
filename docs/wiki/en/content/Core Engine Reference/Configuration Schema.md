@@ -70,7 +70,7 @@ graph TB
 - [config.rs:1-553](file://crates/core/src/config.rs#L1-L553)
 - [action.rs:1-99](file://crates/core/src/action.rs#L1-L99)
 - [engine.rs:1-200](file://crates/core/src/engine.rs#L1-L200)
-- [main.rs:1-1498](file://crates/app/src/main.rs#L1-L1498)
+- [main.rs:1-1516](file://crates/app/src/main.rs#L1-L1516)
 - [tray.rs:1-201](file://crates/app/src/tray.rs#L1-L201)
 
 **Section sources**

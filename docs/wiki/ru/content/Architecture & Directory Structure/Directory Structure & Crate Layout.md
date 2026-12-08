@@ -161,7 +161,7 @@ graph TB
 
 **Источники раздела**
 - [crates/app/Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
-- [crates/app/src/main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 
 ### Крейт `stub`
 
@@ -212,7 +212,7 @@ graph TD
 **Источники раздела**
 - [crates/core/src/lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [crates/app/src/main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
 
 ### Диаграмма классов модулей `switch-core`
@@ -354,7 +354,7 @@ sequenceDiagram
 ```
 
 **Источники схемы**
-- [crates/app/src/main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [crates/core/src/config.rs:1-40](file://crates/core/src/config.rs#L1-L40)
 - [crates/core/src/action.rs:1-40](file://crates/core/src/action.rs#L1-L40)
@@ -386,7 +386,7 @@ flowchart TD
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
 
 **Источники раздела**
-- [crates/app/src/main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
 
 ## Анализ зависимостей
@@ -432,7 +432,7 @@ graph LR
 - [.gitignore:1-4](file://.gitignore#L1-L4)
 - [.gitattributes:1-4](file://.gitattributes#L1-L4)
 - [switch.bat:1-118](file://switch.bat#L1-L118)
-- [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
+- [main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
 
 ## Вопросы производительности
 
@@ -459,7 +459,7 @@ graph LR
 **Источники раздела**
 - [switch.bat:1-118](file://switch.bat#L1-L118)
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
-- [crates/app/src/main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 
 ## Заключение
 

@@ -158,7 +158,7 @@ Note that `switch-app` does **not** pin a separate `windows` feature list — it
 
 **Section sources**
 - [crates/app/Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
-- [crates/app/src/main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 
 ### `stub` crate
 
@@ -209,7 +209,7 @@ graph TD
 **Section sources**
 - [crates/core/src/lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [crates/app/src/main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
 
 ### Module-Level Class Diagram for `switch-core`
@@ -351,7 +351,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [crates/app/src/main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [crates/core/src/config.rs:1-40](file://crates/core/src/config.rs#L1-L40)
 - [crates/core/src/action.rs:1-40](file://crates/core/src/action.rs#L1-L40)
@@ -383,7 +383,7 @@ flowchart TD
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
 
 **Section sources**
-- [crates/app/src/main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
 
 ## Dependency Analysis
@@ -429,7 +429,7 @@ graph LR
 - [.gitignore:1-4](file://.gitignore#L1-L4)
 - [.gitattributes:1-4](file://.gitattributes#L1-L4)
 - [switch.bat:1-118](file://switch.bat#L1-L118)
-- [crates/app/src/main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
+- [main.rs:1-10](file://crates/app/src/main.rs#L1-L10)
 
 ## Performance Considerations
 
@@ -456,7 +456,7 @@ Common build/launch issues and their causes, drawn from the actual configuration
 **Section sources**
 - [switch.bat:1-118](file://switch.bat#L1-L118)
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
-- [crates/app/src/main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
 
 ## Conclusion
 

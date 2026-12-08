@@ -174,7 +174,7 @@ Because of this chain, in short-circuit modes (help, print-config, print-log, si
 Example: `switch --config C:\my\settings.json`
 
 **Section sources**
-- [main.rs:75-75](file://crates/app/src/main.rs#L75-L75)
+- [main.rs:75](file://crates/app/src/main.rs#L75)
 - [main.rs:301-315](file://crates/app/src/main.rs#L301-L315)
 
 #### `--send <spec>`
@@ -190,8 +190,8 @@ Example: `switch --send "ctrl+shift"`
 Common pitfall: passing `--send` while no listener is running produces no visible effect other than a thread spawning.
 
 **Section sources**
-- [main.rs:76-76](file://crates/app/src/main.rs#L76-L76)
-- [main.rs:1611-1639](file://crates/app/src/main.rs#L1611-L1639)
+- [main.rs:76](file://crates/app/src/main.rs#L76)
+- [main.rs:1629-1657](file://crates/app/src/main.rs#L1629-L1657)
 
 #### `--selftest [spec]`
 
@@ -209,8 +209,8 @@ Examples:
 - `switch --selftest "rctrl" --count 2` — send twice with the default gap.
 
 **Section sources**
-- [main.rs:77-77](file://crates/app/src/main.rs#L77-L77)
-- [main.rs:1611-1639](file://crates/app/src/main.rs#L1611-L1639)
+- [main.rs:77](file://crates/app/src/main.rs#L77)
+- [main.rs:1629-1657](file://crates/app/src/main.rs#L1629-L1657)
 
 #### `--set-hotkey` / `--set-double-hotkey`
 
@@ -225,8 +225,8 @@ Examples:
 - `switch --set-double-hotkey`
 
 **Section sources**
-- [main.rs:79-79](file://crates/app/src/main.rs#L79-L79)
-- [main.rs:1329-1428](file://crates/app/src/main.rs#L1329-L1428)
+- [main.rs:79](file://crates/app/src/main.rs#L79)
+- [main.rs:1347-1446](file://crates/app/src/main.rs#L1347-L1446)
 
 #### `--spy-keys [--spy-ms <ms>]`
 
@@ -243,7 +243,7 @@ Examples:
 
 **Section sources**
 - [main.rs:81-83](file://crates/app/src/main.rs#L81-L83)
-- [main.rs:1450-1515](file://crates/app/src/main.rs#L1450-L1515)
+- [main.rs:1468-1533](file://crates/app/src/main.rs#L1468-L1533)
 
 #### `--consume`
 
@@ -255,7 +255,7 @@ Examples:
 Example: `switch --consume`
 
 **Section sources**
-- [main.rs:86-86](file://crates/app/src/main.rs#L86-L86)
+- [main.rs:86](file://crates/app/src/main.rs#L86)
 - [main.rs:635-640](file://crates/app/src/main.rs#L635-L640)
 
 #### `--count N`
@@ -268,8 +268,8 @@ Example: `switch --consume`
 Example: `switch --send "ctrl+shift" --count 2`
 
 **Section sources**
-- [main.rs:94-94](file://crates/app/src/main.rs#L94-L94)
-- [main.rs:1611-1639](file://crates/app/src/main.rs#L1611-L1639)
+- [main.rs:94](file://crates/app/src/main.rs#L94)
+- [main.rs:1629-1657](file://crates/app/src/main.rs#L1629-L1657)
 
 #### `--gap-ms`
 
@@ -280,9 +280,9 @@ Example: `switch --send "ctrl+shift" --count 2`
 Example: `switch --send "ctrl+shift" --gap-ms 200`
 
 **Section sources**
-- [main.rs:95-95](file://crates/app/src/main.rs#L95-L95)
-- [main.rs:1705-1705](file://crates/app/src/main.rs#L1705-L1705)
-- [main.rs:1611-1639](file://crates/app/src/main.rs#L1611-L1639)
+- [main.rs:95](file://crates/app/src/main.rs#L95)
+- [main.rs:1723](file://crates/app/src/main.rs#L1723)
+- [main.rs:1629-1657](file://crates/app/src/main.rs#L1629-L1657)
 
 #### `--hold-ms`
 
@@ -293,8 +293,8 @@ Example: `switch --send "ctrl+shift" --gap-ms 200`
 Example: `switch --hold-ms 100`
 
 **Section sources**
-- [main.rs:96-96](file://crates/app/src/main.rs#L96-L96)
-- [main.rs:1706-1706](file://crates/app/src/main.rs#L1706-L1706)
+- [main.rs:96](file://crates/app/src/main.rs#L96)
+- [main.rs:1724](file://crates/app/src/main.rs#L1724)
 - [main.rs:871-891](file://crates/app/src/main.rs#L871-L891)
 
 #### `--linger-ms`
@@ -306,9 +306,9 @@ Example: `switch --hold-ms 100`
 Example: `switch --selftest "rctrl" --linger-ms 1200`
 
 **Section sources**
-- [main.rs:97-97](file://crates/app/src/main.rs#L97-L97)
-- [main.rs:1708-1708](file://crates/app/src/main.rs#L1708-L1708)
-- [main.rs:1611-1639](file://crates/app/src/main.rs#L1611-L1639)
+- [main.rs:97](file://crates/app/src/main.rs#L97)
+- [main.rs:1726](file://crates/app/src/main.rs#L1726)
+- [main.rs:1629-1657](file://crates/app/src/main.rs#L1629-L1657)
 
 #### `--settle-ms`
 
@@ -319,9 +319,9 @@ Example: `switch --selftest "rctrl" --linger-ms 1200`
 Example: `switch --settle-ms 400`
 
 **Section sources**
-- [main.rs:100-100](file://crates/app/src/main.rs#L100-L100)
-- [main.rs:1707-1707](file://crates/app/src/main.rs#L1707-L1707)
-- [main.rs:1150-1153](file://crates/app/src/main.rs#L1150-L1153)
+- [main.rs:100](file://crates/app/src/main.rs#L100)
+- [main.rs:1725](file://crates/app/src/main.rs#L1725)
+- [main.rs:1168-1171](file://crates/app/src/main.rs#L1168-L1171)
 
 #### `--signal reload|takeover|pause|resume`
 
@@ -346,9 +346,9 @@ Common pitfalls:
 - Assuming `pid {}` is the current process. It is the listener's pid. A mismatch against `std::process::id()` is expected and correct by design, because the sender and listener are different processes.
 
 **Section sources**
-- [main.rs:89-89](file://crates/app/src/main.rs#L89-L89)
+- [main.rs:89](file://crates/app/src/main.rs#L89)
 - [main.rs:505-519](file://crates/app/src/main.rs#L505-L519)
-- [main.rs:1749-1757](file://crates/app/src/main.rs#L1749-L1757)
+- [main.rs:1767-1775](file://crates/app/src/main.rs#L1767-L1775)
 - [ipc.rs:61-63](file://crates/win/src/ipc.rs#L61-L63)
 - [ipc.rs:70-82](file://crates/win/src/ipc.rs#L70-L82)
 - [ipc.rs:350-374](file://crates/win/src/ipc.rs#L350-L374)
@@ -363,13 +363,13 @@ Common pitfalls:
 Example: `switch --pause 1234`
 
 **Section sources**
-- [main.rs:405-405](file://crates/app/src/main.rs#L405-L405)
-- [main.rs:93-93](file://crates/app/src/main.rs#L93-L93)
+- [main.rs:405](file://crates/app/src/main.rs#L405)
+- [main.rs:93](file://crates/app/src/main.rs#L93)
 - [main.rs:298-315](file://crates/app/src/main.rs#L298-L315)
 - [main.rs:454-489](file://crates/app/src/main.rs#L454-L489)
 - [main.rs:415-435](file://crates/app/src/main.rs#L415-L435)
 - [main.rs:773-780](file://crates/app/src/main.rs#L773-L780)
-- [main.rs:1761-1768](file://crates/app/src/main.rs#L1761-L1768)
+- [main.rs:1779-1786](file://crates/app/src/main.rs#L1779-L1786)
 
 #### `--print-config`
 
@@ -380,7 +380,7 @@ Example: `switch --pause 1234`
 Example: `switch --print-config`
 
 **Section sources**
-- [main.rs:102-102](file://crates/app/src/main.rs#L102-L102)
+- [main.rs:102](file://crates/app/src/main.rs#L102)
 - [main.rs:160-162](file://crates/app/src/main.rs#L160-L162)
 
 #### `--print-log`
@@ -392,7 +392,7 @@ Example: `switch --print-config`
 Example: `switch --print-log`
 
 **Section sources**
-- [main.rs:103-103](file://crates/app/src/main.rs#L103-L103)
+- [main.rs:103](file://crates/app/src/main.rs#L103)
 - [main.rs:166-168](file://crates/app/src/main.rs#L166-L168)
 
 #### `--init`
@@ -405,7 +405,7 @@ Example: `switch --print-log`
 Example: `switch --init`
 
 **Section sources**
-- [main.rs:104-104](file://crates/app/src/main.rs#L104-L104)
+- [main.rs:104](file://crates/app/src/main.rs#L104)
 - [main.rs:187-200](file://crates/app/src/main.rs#L187-L200)
 
 #### `--help` / `-h`
@@ -418,7 +418,7 @@ Example: `switch --help`
 
 **Section sources**
 - [main.rs:156-158](file://crates/app/src/main.rs#L156-L158)
-- [main.rs:1773-1886](file://crates/app/src/main.rs#L1773-L1886)
+- [main.rs:1791-1904](file://crates/app/src/main.rs#L1791-L1904)
 
 ### Argument Parsing (`parse_args`)
 
@@ -443,7 +443,7 @@ Validation (post-loop, in order):
 | Pause-only-for-listener | `opts.pause.is_some()` + (`send` / `selftest` / `record` / `spy` / `signal`) | `--pause работает только у слушателя` |
 
 **Section sources**
-- [main.rs:1682-1771](file://crates/app/src/main.rs#L1682-L1771)
+- [main.rs:1700-1789](file://crates/app/src/main.rs#L1700-L1789)
 
 ### Failure Path for Invalid Arguments
 
@@ -459,7 +459,7 @@ All of this goes to **stderr**, and the process exits with `ExitCode::FAILURE`. 
 
 **Section sources**
 - [main.rs:149-155](file://crates/app/src/main.rs#L149-L155)
-- [main.rs:1682-1771](file://crates/app/src/main.rs#L1682-L1771)
+- [main.rs:1700-1789](file://crates/app/src/main.rs#L1700-L1789)
 
 ### Injection Timing Engine (`start_injector` and `tap`)
 
@@ -486,13 +486,13 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [main.rs:1611-1639](file://crates/app/src/main.rs#L1611-L1639)
-- [main.rs:1642-1652](file://crates/app/src/main.rs#L1642-L1652)
+- [main.rs:1629-1657](file://crates/app/src/main.rs#L1629-L1657)
+- [main.rs:1660-1670](file://crates/app/src/main.rs#L1660-L1670)
 
 `tap(backend, keys, hold_ms)` presses keys down in declaration order, sleeps `hold_ms`, then releases them in reverse order. Keys are concretized so modifier sides become concrete (`Side::Any` modifiers resolve to `Left`).
 
 **Section sources**
-- [main.rs:1611-1652](file://crates/app/src/main.rs#L1611-L1652)
+- [main.rs:1629-1670](file://crates/app/src/main.rs#L1629-L1670)
 
 ### `usage()` Text
 
@@ -505,7 +505,7 @@ flowchart TD
 The help branch prints it verbatim via `print!(usage())`. The error branch embeds it under `switch: <err>\n\n`.
 
 **Section sources**
-- [main.rs:1773-1886](file://crates/app/src/main.rs#L1773-L1886)
+- [main.rs:1791-1904](file://crates/app/src/main.rs#L1791-L1904)
 
 ## Dependency Analysis
 
@@ -598,8 +598,8 @@ Coupling summary:
 - [main.rs:149-155](file://crates/app/src/main.rs#L149-L155)
 - [main.rs:505-519](file://crates/app/src/main.rs#L505-L519)
 - [main.rs:635-640](file://crates/app/src/main.rs#L635-L640)
-- [main.rs:1450-1515](file://crates/app/src/main.rs#L1450-L1515)
-- [main.rs:1611-1639](file://crates/app/src/main.rs#L1611-L1639)
+- [main.rs:1468-1533](file://crates/app/src/main.rs#L1468-L1533)
+- [main.rs:1629-1657](file://crates/app/src/main.rs#L1629-L1657)
 
 ## Conclusion
 
