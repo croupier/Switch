@@ -85,14 +85,20 @@ impl Signal {
 
     /// Id сообщения в этом процессе. `RegisterWindowMessageW` идемпотентна: повторный вызов с той
     /// же строкой вернёт тот же id, так что звать её можно и в отправителе, и в обработчике.
-    pub fn message_id(self) -> u32 {
+    ///
+    /// `None` — система отказала в регистрации имени. Ноль здесь не «ещё один id», а `WM_NULL`:
+    /// `PostMessageW` такое сообщение принимает и молча выбрасывает, поэтому отправитель обязан
+    /// узнать об отказе, иначе человек увидит «применено», а слушатель не получит ничего
+    /// (пункт 2.11 аудита 2026-12-08).
+    pub fn message_id(self) -> Option<u32> {
         let wide: Vec<u16> = self
             .name()
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
         // SAFETY: буфер живёт до конца вызова, строка ASCII-совместима и оканчивается нулём.
-        unsafe { RegisterWindowMessageW(PCWSTR(wide.as_ptr())) }
+        let id = unsafe { RegisterWindowMessageW(PCWSTR(wide.as_ptr())) };
+        (id != 0).then_some(id)
     }
 }
 
@@ -106,9 +112,10 @@ type Handler = Arc<dyn Fn(Signal, u32) + Send + Sync + 'static>;
 static HANDLER: Mutex<Option<Handler>> = Mutex::new(None);
 
 /// Держим id, чтобы в процедуре не звать `RegisterWindowMessageW` на каждое сообщение.
-/// Пары «id → сигнал» ровно те, что перечислены в [`ALL`]: четыре зарегистрированных имени — это
-/// четыре разных числа, и угадывать по старым двум было бы «сигнал Pause долетит как Takeover».
-static IDS: Mutex<Option<[(u32, Signal); ALL.len()]>> = Mutex::new(None);
+/// Пары «id → сигнал» ровно те, что зарегистрировались: четыре имени — это четыре разных числа, и
+/// угадывать по старым двум было бы «сигнал Pause долетит как Takeover». Невырожденное имя в
+/// таблицу не попадает, а причина уходит в журнал из [`run`].
+static IDS: Mutex<Option<Vec<(u32, Signal)>>> = Mutex::new(None);
 
 /// Нить приёмника: по ней [`shutdown`] стучится в цикл сообщений, когда процесс решает выйти.
 static WORKER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
@@ -197,7 +204,22 @@ fn clear_ids() {
 
 /// Поставить окно и крутить его цикл сообщений, пока поток не попросят закрыть.
 fn run(journal: &Journal) {
-    let ids: [(u32, Signal); ALL.len()] = ALL.map(|signal| (signal.message_id(), signal));
+    let mut ids: Vec<(u32, Signal)> = Vec::with_capacity(ALL.len());
+    let mut refused: Vec<&str> = Vec::new();
+    for signal in ALL {
+        match signal.message_id() {
+            Some(id) => ids.push((id, signal)),
+            None => refused.push(signal.name()),
+        }
+    }
+    if !refused.is_empty() {
+        // Отказ в регистрации имени виден только здесь: в таблице он отсутствует, и «сигнал не
+        // дошёл» иначе выглядит как «чего не нажимали».
+        journal.line(&format!(
+            "ipc: система отказала в регистрации сообщений {} — эти сигналы до слушателя не дойдут",
+            refused.join(", ")
+        ));
+    }
     *IDS.lock().expect("ids lock poisoned") = Some(ids);
 
     let Ok(module) = (unsafe { GetModuleHandleW(None) }) else {
@@ -304,7 +326,7 @@ unsafe extern "system" fn wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    let known = IDS.lock().ok().and_then(|g| *g);
+    let known = IDS.lock().ok().and_then(|g| g.clone());
     if let Some(table) = known
         && let Some((_, signal)) = table.iter().find(|(id, _)| *id == msg)
     {
@@ -348,6 +370,14 @@ pub fn owner() -> Option<u32> {
 /// стоит потерянных минут при разборе). Ошибку возвращаем текстом: вызывающий — CLI, ему нужно
 /// напечатать, почему ничего не применилось.
 pub fn post(signal: Signal) -> Result<u32, String> {
+    // Отказ регистрации проверяем первым: нулевой id — это `WM_NULL`, `PostMessageW` такое принимает
+    // молча, и вызывающий напечатал бы «применено», хотя слушатель не получил ничего.
+    let id = signal.message_id().ok_or_else(|| {
+        format!(
+            "система отказала в регистрации сообщения {} — сигнал не отправлен",
+            signal.name()
+        )
+    })?;
     let listener_pid = owner().ok_or_else(|| {
         format!("слушатель не найден по классу {CLASS}: значит он не запущен (или запущен из другой учётной записи)")
     })?;
@@ -367,11 +397,28 @@ pub fn post(signal: Signal) -> Result<u32, String> {
     unsafe {
         PostMessageW(
             Some(hwnd),
-            signal.message_id(),
+            id,
             WPARAM(0),
             LPARAM(from as isize),
         )
     }
     .map_err(|e| format!("PostMessageW: {e}"))?;
     Ok(listener_pid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_signal_gets_its_own_non_zero_id() {
+        // Четыре имени — четыре разных ненулевых id. Ноль означал бы отказ регистрации, а совпадение
+        // двух id — что `Pause` долетит как `Takeover`.
+        let ids: Vec<u32> = ALL.iter().filter_map(|signal| signal.message_id()).collect();
+        assert_eq!(ids.len(), ALL.len());
+        let mut sorted = ids.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), ALL.len());
+    }
 }
