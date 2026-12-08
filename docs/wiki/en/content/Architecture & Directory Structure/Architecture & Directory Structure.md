@@ -135,7 +135,7 @@ Key observations about the layout:
 - [crates/core/src/config.rs:171-295](file://crates/core/src/config.rs#L171-L295)
 - [crates/core/src/recode.rs:26-90](file://crates/core/src/recode.rs#L26-L90)
 - [crates/core/src/journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
-- [crates/core/src/clipboard.rs:21-156](file://crates/core/src/clipboard.rs#L21-L156)
+- [clipboard.rs:21-156](file://crates/core/src/clipboard.rs#L21-L156)
 
 ## Architecture Overview
 At runtime, the app starts a Windows message-loop thread that installs a low-level keyboard hook. Incoming keystrokes are translated into `KeyEvent`s and fed to the engine, which produces an `Outcome{fires, consume, caps}`. Consumed events prevent the keystroke from reaching applications; fired outcomes launch actions or trigger clipboard recoding. A single combination is decided when the whole chord is released, so it hides nothing retroactively; `consume` belongs to the double rule and the Caps tap.
@@ -401,7 +401,7 @@ Cross-crate contracts enforced by traits:
 - `Peek`, `Backup`, `BufferKind`, `Outcome` (the app imports it as `RecodeOutcome`) — the clipboard protocol surfaced by `core::clipboard`.
 
 **Section sources**
-- [crates/core/src/clipboard.rs:50-156](file://crates/core/src/clipboard.rs#L50-L156)
+- [clipboard.rs:50-156](file://crates/core/src/clipboard.rs#L50-L156)
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 
 ## Performance Considerations
