@@ -349,13 +349,16 @@ fn icon(off: bool) -> Result<Icon, String> {
 ///
 /// `config` — путь, который этот слушатель реально прочитал: окно обязано править тот же файл,
 /// иначе после «Сохранить» человек увидит в логе `reload: перечитываю`, а настройки там не те.
-pub fn spawn(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
+///
+/// `first_run` — конфига до этого запуска не было, `config::load` создал его по умолчанию. По нему
+/// открываем окно настройки сразу после иконки (см. [`run`]).
+pub fn spawn(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf, first_run: bool) {
     // Поднимаем иконку заново — запрос на выход, поданный прежней нити трея, к этой отношения не
     // имеет: иначе новая иконка погасла бы, не отработав и цикла.
     QUIT_REQUESTED.store(false, Ordering::SeqCst);
     let worker = thread::Builder::new()
         .name("switch-tray".into())
-        .spawn(move || run(journal, engine, config));
+        .spawn(move || run(journal, engine, config, first_run));
     *WORKER.lock().expect("worker lock poisoned") = worker.ok();
 }
 
@@ -626,7 +629,7 @@ fn settings_exe(journal: &Journal) -> Option<PathBuf> {
     Some(ui)
 }
 
-fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
+fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf, first_run: bool) {
     // Файл, в который галочки пишут своё состояние, — тот же, что реально прочитал слушатель:
     // аргумент пришёл из `main`, поэтому `--config` и поиск рядом с exe уже учтены.
     let menu = Menu::new();
@@ -739,6 +742,19 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
     // приходят в этот же поток, но номер держим в атомарной переменной, чтобы не зависеть от
     // этого факта.
     TRAY_HWND.store(tray.window_handle() as isize, Ordering::SeqCst);
+
+    // Первый запуск (обычно сразу после установки): файла настроек не было, движок работает по
+    // значениям по умолчанию, и человек лишается единственного момента, когда ему ещё не нужно
+    // ничего искать руками. Окно открываем ПОСЛЕ иконки: подтверждение уходит balloon-ом, а он
+    // адресуется именно окну значка, и до этой строки `balloon()` пишет отказ.
+    //
+    // Решение принято программой, а не инсталлером: у MSI есть только «запустить exe после
+    // установки», а «был ли конфиг» знает лишь `config::load`. На macOS и Linux инсталлеры другие,
+    // а этот флаг тот же, поэтому править его нужно здесь (см. `LoadedConfig::created`).
+    if first_run {
+        journal.line("tray: файла настроек не было — создан по умолчанию, это первый запуск");
+        open_settings(TAB_SINGLE, &config, &journal);
+    }
 
     // Флаг «проигнорировать следующий левый вверх». Двойной клик Windows даёт
     // «вниз, вверх, двойной, вверх»: без флага состояние переключилось бы дважды, и человек
