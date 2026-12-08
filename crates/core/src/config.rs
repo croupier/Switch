@@ -1055,7 +1055,10 @@ mod tests {
 }"#;
         let path = temp_config(&format!("\u{FEFF}{body}"));
         let loaded = load(Some(&path)).expect("BOM не должен ломать разбор");
-        assert_eq!(loaded.config.hotkey, "ctrl+shift", "значения читаются обычные");
+        assert_eq!(
+            loaded.config.hotkey, "ctrl+shift",
+            "значения читаются обычные"
+        );
         assert!(
             loaded.warnings.iter().any(|w| w.contains("BOM")),
             "о невидимом символе обязана сказать строка: {:?}",
@@ -1069,7 +1072,10 @@ mod tests {
         // Сохранение из окна настройки на BOM-файле проходит и снимает BOM: запись идёт чистым JSON.
         set_hotkey(&path, RuleKind::DoubleHotkey, "RShift").expect("запись на файле с BOM");
         let raw = fs::read_to_string(&path).expect("read back");
-        assert!(!raw.starts_with('\u{FEFF}'), "после записи BOM должен исчезнуть");
+        assert!(
+            !raw.starts_with('\u{FEFF}'),
+            "после записи BOM должен исчезнуть"
+        );
         assert!(raw.contains("\"double_hotkey\": \"RShift\""), "{raw}");
         fs::remove_file(&path).ok();
     }
