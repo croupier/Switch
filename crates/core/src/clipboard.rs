@@ -1575,4 +1575,83 @@ mod tests {
         assert!(text.contains("FileGroupDescriptor"), "{text}");
         assert!(text.contains("не трогали ничего"), "{text}");
     }
+
+    /// Сценарий пользователя: три «Ctrl+Shift+Left» без пауз, затем Ctrl+C, затем хоткей. Выделение
+    /// сделал человек, поэтому своих тапов нет (см. `smart_mode_swaps_the_users_whole_selection…`), а
+    /// переписывается ВСЁ выделение: здесь это и нужно — все три слова набраны не в той раскладке.
+    #[test]
+    fn three_hand_taps_over_three_latin_words_swap_all_three() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = Some("zkbdun kjmu kf,jnf".into());
+        cb.words = vec![];
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, true).unwrap();
+        assert_eq!(
+            out,
+            Outcome::Done {
+                from: "zkbdun kjmu kf,jnf".into(),
+                to: "яливгт лоьг лабота".into()
+            },
+            "{out:?}"
+        );
+        assert!(
+            !keys.calls.contains(&"word".to_string()),
+            "на выделении человека тапов нет: {:?}",
+            keys.calls
+        );
+    }
+
+    /// Когда трёх тапов мало: идентификатор из пяти шагов (редакторы кода ломают его по `_`) или
+    /// URL с точками и слешами. Треть тапов покрывает кусок, остальное остаётся латиницей — и
+    /// следующий запуск берёт уже другой кусок. Разделители `_` перекодировка сохраняет, буквы
+    /// меняются все, поэтому осколки читаемы, но не исправлены.
+    #[test]
+    fn an_identifier_longer_than_three_tokens_is_only_partly_covered() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        // Ровно то, что даёт выделение трёх последних шагов `get_http_response_body_json`.
+        cb.after_copy = Some("body_json".into());
+        cb.words = vec![];
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, true).unwrap();
+        assert_eq!(
+            out,
+            Outcome::Done {
+                from: "body_json".into(),
+                to: "ищвн_оыщт".into()
+            },
+            "{out:?}"
+        );
+        // Хвост идентификатора целиком: тот же текст без соседних шагов меняется так же.
+        assert_eq!(
+            super::recode("get_http_response_body_json"),
+            "пуе_реез_куызщтыу_ищвн_оыщт"
+        );
+    }
+
+    /// Опасный случай «трёх тапов»: третий шаг захватывает точку конца предложения, а в русской
+    /// раскладке на месте точки лежит «ю». Так ведёт себя `recode` — он меняет и пунктуацию, потому
+    /// что внутри латинского слова «k.,jdm» точка и запятая действительно буквы. Замер этого хода:
+    /// «zkbdun kjmu ghjnbnm.» → «яливгт лоьг протитью». Тест фиксирует текущее поведение, а не
+    /// правильное: решение по знакам препинания на краю выделения принимает человек.
+    #[test]
+    fn a_sentence_period_inside_the_selection_becomes_a_cyrillic_letter() {
+        let mut cb = Fake::new(Some("старый буфер"));
+        cb.after_copy = Some("zkbdun kjmu ghjnbnm.".into());
+        cb.words = vec![];
+        let mut keys = Keys::new();
+
+        let out = recode_selection(&mut cb, &mut keys, SETTLE, true, true).unwrap();
+        assert_eq!(
+            out,
+            Outcome::Done {
+                from: "zkbdun kjmu ghjnbnm.".into(),
+                to: "яливгт лоьг протитью".into()
+            },
+            "{out:?}"
+        );
+        // Число с узким пробелом и десятичной точкой: пробел устоял, точка стала «ю».
+        assert_eq!(super::recode("1\u{202f}234.56"), "1\u{202f}234ю56");
+    }
 }
