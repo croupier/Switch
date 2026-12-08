@@ -316,9 +316,9 @@ For `buffer_kind`, representative lists are validated in the tests:
 | Mix of text + image | `1 \| 2 = 3` | `BufferKind::Mixed` |
 
 **Section sources**
-- [clipboard.rs:811-860](file://crates/win/src/clipboard.rs#L811-L860)
-- [clipboard.rs:884-900](file://crates/win/src/clipboard.rs#L884-L900)
-- [clipboard.rs:947-955](file://crates/win/src/clipboard.rs#L947-L955)
+- [clipboard.rs:866-915](file://crates/win/src/clipboard.rs#L866-L915)
+- [clipboard.rs:939-955](file://crates/win/src/clipboard.rs#L939-L955)
+- [clipboard.rs:1002-1010](file://crates/win/src/clipboard.rs#L1002-L1010)
 
 ### Complete Format Grouping Table
 

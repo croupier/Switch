@@ -228,7 +228,7 @@ There is no parser error for these cases because an empty `hotkey`/`double_hotke
 
 `Config::rules()` converts the raw fields into `Rule` objects. For each non-empty field it constructs a `Rule` with `press_count` of `1` (hotkey) or `2` (double_hotkey), the configured `window_ms`, and `consume` taken from `consume_hotkey`. Crucially, both rules are added independently, so a configuration like `hotkey="ctrl+shift"` plus `double_hotkey="shift"` produces two parallel rules — hence the shared-key warning above.
 
-`Config::action_for(kind)` selects `action` for single presses and `double_action.unwrap_or(&action)` for double presses, meaning `None` falls back to the same handler.
+Action selection no longer lives in the core: `prepare_actions` ([main.rs:1742-1756](file://crates/app/src/main.rs#L1742-L1756)) builds `hotkey` from `action` and `double` from `double_action.unwrap_or(&action)` once at startup, and `Actions::for_kind` ([main.rs:1139-1148](file://crates/app/src/main.rs#L1139-L1148)) picks between them by rule kind; a missing `double_action` falls back to the same handler.
 
 **Section sources**
 - [config.rs:341-499](file://crates/core/src/config.rs#L341-L499)
@@ -463,7 +463,7 @@ Diagnostic shortcuts available at the CLI level:
 
 ## Conclusion
 
-The configuration system in `crates/core/src/config.rs` is a compact, well-bounded layer that maps a tiny declarative JSON surface onto a strongly-typed `Config` struct and a validated `Rules` list. Its design choices are consistent: `deny_unknown_fields` for defensive typing, `preserve_order` Serde for lossless editing, explicit defaults via `Default` for sensible out-of-the-box behaviour, and `Vec<String>` warnings instead of hard failures so that a partially-imperfect configuration still launches and logs. The three public discovery functions (`locate`, `config_dir`, `log_path`) provide predictable resolution semantics, and the two edit helpers (`set_hotkey`, `action_for`) keep mutation focused.
+The configuration system in `crates/core/src/config.rs` is a compact, well-bounded layer that maps a tiny declarative JSON surface onto a strongly-typed `Config` struct and a validated `Rules` list. Its design choices are consistent: `deny_unknown_fields` for defensive typing, `preserve_order` Serde for lossless editing, explicit defaults via `Default` for sensible out-of-the-box behaviour, and `Vec<String>` warnings instead of hard failures so that a partially-imperfect configuration still launches and logs. The three public discovery functions (`locate`, `config_dir`, `log_path`) provide predictable resolution semantics, and the two edit helpers (`set_hotkey`, `set_flag`) keep mutation focused.
 
 The principal security responsibility sits with whoever controls `config.json`, since `program` + `args` and `env` are handed straight to `process::Command`. Treating the file as trusted configuration material is therefore the correct stance, and the documentation here clarifies exactly which fields drive that exposure.
 

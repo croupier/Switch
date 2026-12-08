@@ -61,7 +61,7 @@ graph TB
 ```
 
 **Diagram sources**
-- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
+- [hook.rs:1-162](file://crates/win/src/hook.rs#L1-L162)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
@@ -70,7 +70,7 @@ graph TB
 
 **Section sources**
 - [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
-- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
+- [hook.rs:1-162](file://crates/win/src/hook.rs#L1-L162)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 
@@ -84,7 +84,7 @@ graph TB
 - **Modifier cleanup**: `wait_for_release` polls `GetAsyncKeyState` until the requested keys are released or a deadline expires. `held_keys` filters only those whose high bit is set. `force_release` synthesizes key-up for still-held modifier keys so subsequent synthetic `Ctrl+C` is not interpreted as `Ctrl+Shift+C`.
 
 **Section sources**
-- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
+- [hook.rs:1-162](file://crates/win/src/hook.rs#L1-L162)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
@@ -124,7 +124,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
+- [hook.rs:1-162](file://crates/win/src/hook.rs#L1-L162)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 
@@ -164,7 +164,7 @@ classDiagram
 ```
 
 **Diagram sources**
-- [hook.rs:23-55](file://crates/win/src/hook.rs#L23-L55)
+- [hook.rs:23-50](file://crates/win/src/hook.rs#L23-L50)
 
 ### Listening Lifecycle and Global Installation
 `listen` performs four steps:
@@ -206,10 +206,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hook.rs:57-164](file://crates/win/src/hook.rs#L57-L164)
+- [hook.rs:52-121](file://crates/win/src/hook.rs#L52-L121)
 
 **Section sources**
-- [hook.rs:25-164](file://crates/win/src/hook.rs#L25-L164)
+- [hook.rs:25-121](file://crates/win/src/hook.rs#L25-L121)
 
 ### dispatch and Lock Strategy
 `dispatch(event)` implements a deliberate locking strategy:
@@ -248,10 +248,10 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hook.rs:166-180](file://crates/win/src/hook.rs#L166-L180)
+- [hook.rs:123-137](file://crates/win/src/hook.rs#L123-L137)
 
 **Section sources**
-- [hook.rs:166-180](file://crates/win/src/hook.rs#L166-L180)
+- [hook.rs:123-137](file://crates/win/src/hook.rs#L123-L137)
 - [input.rs:19-27](file://crates/core/src/input.rs#L19-L27)
 
 ### hook_proc Callback Details
@@ -299,12 +299,12 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [hook.rs:139-162](file://crates/win/src/hook.rs#L139-L162)
 - [vk.rs:42-64](file://crates/win/src/vk.rs#L42-L64)
 - [input.rs:8-27](file://crates/core/src/input.rs#L8-L27)
 
 **Section sources**
-- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [hook.rs:139-162](file://crates/win/src/hook.rs#L139-L162)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 
 ### quit and Message-Pump Termination
@@ -322,11 +322,11 @@ stateDiagram-v2
 ```
 
 **Diagram sources**
-- [hook.rs:27-76](file://crates/win/src/hook.rs#L27-L76)
+- [hook.rs:27-71](file://crates/win/src/hook.rs#L27-L71)
 - [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 **Section sources**
-- [hook.rs:27-76](file://crates/win/src/hook.rs#L27-L76)
+- [hook.rs:27-71](file://crates/win/src/hook.rs#L27-L71)
 - [record.rs:97-148](file://crates/core/src/record.rs#L97-L148)
 
 ### send_keys and SendInput Validation
@@ -425,7 +425,7 @@ sequenceDiagram
 **Diagram sources**
 - [lib.rs:21-45](file://crates/win/src/lib.rs#L21-L45)
 - [inject.rs:17-51](file://crates/win/src/inject.rs#L17-L51)
-- [hook.rs:49-66](file://crates/win/src/hook.rs#L49-L66)
+- [hook.rs:44-61](file://crates/win/src/hook.rs#L44-L61)
 
 **Section sources**
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
@@ -459,7 +459,7 @@ graph LR
 **Diagram sources**
 - [Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 - [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
-- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
+- [hook.rs:1-162](file://crates/win/src/hook.rs#L1-L162)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 
 **Section sources**
@@ -491,7 +491,7 @@ Recommended checks:
 - Confirm the process that owns `HOOK_THREAD` is the same as the one receiving messages.
 
 **Section sources**
-- [hook.rs:116-164](file://crates/win/src/hook.rs#L116-L164)
+- [hook.rs:73-121](file://crates/win/src/hook.rs#L73-L121)
 
 ### ignore_injected Does Not Prevent Self-Fire Loops When Injection Path Is Misused
 Even though `KeyEvent::injected` is populated from `LLKHF_INJECTED`, ignoring injected keystrokes does not prevent misconfigured loops when the injector sends keys through a different path or when callers treat synthetic events incorrectly.
@@ -503,7 +503,7 @@ Mitigations:
 - Avoid sending the same modifiers used by active hotkeys through the injector while those modifiers remain physically pressed.
 
 **Section sources**
-- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [hook.rs:139-162](file://crates/win/src/hook.rs#L139-L162)
 - [inject.rs:17-108](file://crates/win/src/inject.rs#L17-L108)
 - [input.rs:8-41](file://crates/core/src/input.rs#L8-L41)
 
@@ -517,7 +517,7 @@ Checks:
 - Verify `UnhookWindowsHookEx` always runs before resetting `HOOK_THREAD` to zero, so repeated quits do not assume a nonexistent thread.
 
 **Section sources**
-- [hook.rs:27-76](file://crates/win/src/hook.rs#L27-L76)
+- [hook.rs:27-71](file://crates/win/src/hook.rs#L27-L71)
 - [record.rs:97-148](file://crates/core/src/record.rs#L97-L148)
 - [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 

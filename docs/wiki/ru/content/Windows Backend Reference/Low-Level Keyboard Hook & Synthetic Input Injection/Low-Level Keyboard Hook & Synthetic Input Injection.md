@@ -61,7 +61,7 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
+- [hook.rs:1-162](file://crates/win/src/hook.rs#L1-L162)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
@@ -70,7 +70,7 @@ graph TB
 
 **Источники раздела**
 - [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
-- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
+- [hook.rs:1-162](file://crates/win/src/hook.rs#L1-L162)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 
@@ -84,7 +84,7 @@ graph TB
 - **Уборка модификаторов**: `wait_for_release` опрашивает `GetAsyncKeyState`, пока запрошенные клавиши не отпустят или не истечёт дедлайн. `held_keys` оставляет только клавиши со старшим битом. `force_release` синтезирует key-up для всё ещё нажатых модификаторов, чтобы последующая синтетика `Ctrl+C` не читалась как `Ctrl+Shift+C`.
 
 **Источники раздела**
-- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
+- [hook.rs:1-162](file://crates/win/src/hook.rs#L1-L162)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
@@ -124,7 +124,7 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
+- [hook.rs:1-162](file://crates/win/src/hook.rs#L1-L162)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
 
@@ -164,7 +164,7 @@ classDiagram
 ```
 
 **Источники диаграммы**
-- [hook.rs:23-55](file://crates/win/src/hook.rs#L23-L55)
+- [hook.rs:23-50](file://crates/win/src/hook.rs#L23-L50)
 
 ### Жизненный цикл прослушивания и глобальная установка
 `listen` делает четыре шага:
@@ -206,10 +206,10 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hook.rs:57-164](file://crates/win/src/hook.rs#L57-L164)
+- [hook.rs:52-121](file://crates/win/src/hook.rs#L52-L121)
 
 **Источники раздела**
-- [hook.rs:25-164](file://crates/win/src/hook.rs#L25-L164)
+- [hook.rs:25-121](file://crates/win/src/hook.rs#L25-L121)
 
 ### dispatch и стратегия блокировок
 `dispatch(event)` реализует продуманную стратегию блокировок:
@@ -248,10 +248,10 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hook.rs:166-180](file://crates/win/src/hook.rs#L166-L180)
+- [hook.rs:123-137](file://crates/win/src/hook.rs#L123-L137)
 
 **Источники раздела**
-- [hook.rs:166-180](file://crates/win/src/hook.rs#L166-L180)
+- [hook.rs:123-137](file://crates/win/src/hook.rs#L123-L137)
 - [input.rs:19-27](file://crates/core/src/input.rs#L19-L27)
 
 ### Детали колбэка hook_proc
@@ -299,12 +299,12 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [hook.rs:139-162](file://crates/win/src/hook.rs#L139-L162)
 - [vk.rs:42-64](file://crates/win/src/vk.rs#L42-L64)
 - [input.rs:8-27](file://crates/core/src/input.rs#L8-L27)
 
 **Источники раздела**
-- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [hook.rs:139-162](file://crates/win/src/hook.rs#L139-L162)
 - [vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 
 ### quit и завершение цикла сообщений
@@ -322,11 +322,11 @@ stateDiagram-v2
 ```
 
 **Источники диаграммы**
-- [hook.rs:27-76](file://crates/win/src/hook.rs#L27-L76)
+- [hook.rs:27-71](file://crates/win/src/hook.rs#L27-L71)
 - [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 **Источники раздела**
-- [hook.rs:27-76](file://crates/win/src/hook.rs#L27-L76)
+- [hook.rs:27-71](file://crates/win/src/hook.rs#L27-L71)
 - [record.rs:97-148](file://crates/core/src/record.rs#L97-L148)
 
 ### send_keys и проверка SendInput
@@ -425,7 +425,7 @@ sequenceDiagram
 **Источники диаграммы**
 - [lib.rs:21-45](file://crates/win/src/lib.rs#L21-L45)
 - [inject.rs:17-51](file://crates/win/src/inject.rs#L17-L51)
-- [hook.rs:49-66](file://crates/win/src/hook.rs#L49-L66)
+- [hook.rs:44-61](file://crates/win/src/hook.rs#L44-L61)
 
 **Источники раздела**
 - [lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
@@ -459,7 +459,7 @@ graph LR
 **Источники диаграммы**
 - [Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
 - [lib.rs:1-54](file://crates/win/src/lib.rs#L1-L54)
-- [hook.rs:1-206](file://crates/win/src/hook.rs#L1-L206)
+- [hook.rs:1-162](file://crates/win/src/hook.rs#L1-L162)
 - [inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 
 **Источники раздела**
@@ -491,7 +491,7 @@ graph LR
 - Процесс — владелец `HOOK_THREAD` — тот же, что принимает сообщения.
 
 **Источники раздела**
-- [hook.rs:116-164](file://crates/win/src/hook.rs#L116-L164)
+- [hook.rs:73-121](file://crates/win/src/hook.rs#L73-L121)
 
 ### ignore_injected не спасает от самосрабатываний при неверном использовании пути инъекции
 Хотя `KeyEvent::injected` заполняется из `LLKHF_INJECTED`, игнор внедрённых нажатий не предотвращает зацикливание при неверной настройке: инъектор может слать клавиши по другому пути, а вызывающий код — ошибочно трактовать синтетические события.
@@ -503,7 +503,7 @@ graph LR
 - Не слать через инъектор те же модификаторы, что у активных хоткеев, пока они физически нажаты.
 
 **Источники раздела**
-- [hook.rs:182-206](file://crates/win/src/hook.rs#L182-L206)
+- [hook.rs:139-162](file://crates/win/src/hook.rs#L139-L162)
 - [inject.rs:17-108](file://crates/win/src/inject.rs#L17-L108)
 - [input.rs:8-41](file://crates/core/src/input.rs#L8-L41)
 
@@ -517,7 +517,7 @@ graph LR
 - `UnhookWindowsHookEx` всегда выполняется до обнуления `HOOK_THREAD`, чтобы повторные quit не целились в несуществующий поток.
 
 **Источники раздела**
-- [hook.rs:27-76](file://crates/win/src/hook.rs#L27-L76)
+- [hook.rs:27-71](file://crates/win/src/hook.rs#L27-L71)
 - [record.rs:97-148](file://crates/core/src/record.rs#L97-L148)
 - [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 

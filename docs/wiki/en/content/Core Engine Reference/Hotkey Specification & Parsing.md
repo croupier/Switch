@@ -56,12 +56,12 @@ graph TB
 ```
 
 **Diagram sources**
-- [hotkey.rs:1-50](file://crates/core/src/hotkey.rs#L1-L50)
+- [hotkey.rs:1-44](file://crates/core/src/hotkey.rs#L1-L44)
 - [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
-- [engine.rs:8-190](file://crates/core/src/engine.rs#L8-L190)
+- [engine.rs:8-197](file://crates/core/src/engine.rs#L8-L197)
 
 **Section sources**
-- [hotkey.rs:1-50](file://crates/core/src/hotkey.rs#L1-L50)
+- [hotkey.rs:1-44](file://crates/core/src/hotkey.rs#L1-L44)
 - [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 
 ## Core Components
@@ -80,13 +80,13 @@ The module declares seven public types, one public constant (`MAX_TOKENS`) and o
 `Token` is a public intermediate representation produced during parsing; it holds one `KeyId` plus its associated `Side`. It is declared `pub` but is not re-exported at the crate root, so callers reach it as `switch_core::hotkey::Token`.
 
 **Section sources**
-- [hotkey.rs:5-16](file://crates/core/src/hotkey.rs#L5-L16)
-- [hotkey.rs:18-50](file://crates/core/src/hotkey.rs#L18-L50)
-- [hotkey.rs:52-63](file://crates/core/src/hotkey.rs#L52-L63)
-- [hotkey.rs:237-263](file://crates/core/src/hotkey.rs#L237-L263)
-- [hotkey.rs:265-283](file://crates/core/src/hotkey.rs#L265-L283)
-- [hotkey.rs:285-303](file://crates/core/src/hotkey.rs#L285-L303)
-- [hotkey.rs:305-336](file://crates/core/src/hotkey.rs#L305-L336)
+- [hotkey.rs:5-12](file://crates/core/src/hotkey.rs#L5-L12)
+- [hotkey.rs:12-44](file://crates/core/src/hotkey.rs#L12-L44)
+- [hotkey.rs:46-57](file://crates/core/src/hotkey.rs#L46-L57)
+- [hotkey.rs:188-214](file://crates/core/src/hotkey.rs#L188-L214)
+- [hotkey.rs:216-246](file://crates/core/src/hotkey.rs#L216-L246)
+- [hotkey.rs:248-271](file://crates/core/src/hotkey.rs#L248-L271)
+- [hotkey.rs:294-323](file://crates/core/src/hotkey.rs#L294-L323)
 
 ## Architecture Overview
 
@@ -117,10 +117,10 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [hotkey.rs:305-336](file://crates/core/src/hotkey.rs#L305-L336)
-- [hotkey.rs:370-410](file://crates/core/src/hotkey.rs#L370-L410)
+- [hotkey.rs:294-323](file://crates/core/src/hotkey.rs#L294-L323)
+- [hotkey.rs:354-395](file://crates/core/src/hotkey.rs#L354-L395)
 - [engine.rs:41-52](file://crates/core/src/engine.rs#L41-L52)
-- [engine.rs:409-445](file://crates/core/src/engine.rs#L409-L445)
+- [engine.rs:421-461](file://crates/core/src/engine.rs#L421-L461)
 
 ## Detailed Component Analysis
 
@@ -227,12 +227,12 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hotkey.rs:84-118](file://crates/core/src/hotkey.rs#L84-L118)
+- [hotkey.rs:78-112](file://crates/core/src/hotkey.rs#L78-L112)
 
 **Section sources**
-- [hotkey.rs:52-63](file://crates/core/src/hotkey.rs#L52-L63)
-- [hotkey.rs:120-154](file://crates/core/src/hotkey.rs#L120-L154)
-- [hotkey.rs:84-118](file://crates/core/src/hotkey.rs#L84-L118)
+- [hotkey.rs:46-57](file://crates/core/src/hotkey.rs#L46-L57)
+- [hotkey.rs:114-148](file://crates/core/src/hotkey.rs#L114-L148)
+- [hotkey.rs:78-112](file://crates/core/src/hotkey.rs#L78-L112)
 
 ### NamedKey Variants and Known Names
 
@@ -306,9 +306,9 @@ Input aliases are more permissive than the canonical names:
 | `Menu` | `apps`, `menu` |
 | `NumpadEnter` | `numenter`, `kpenter` |
 
-`known_names()` publishes a compact summary array rather than every individual alias. It includes ranges for alphabetic characters (`a-z`), digits (`0-9`), function keys (`f1-f24`), and numpad digits (`num0-num9`), then enumerates commonly written names such as `ctrl`, `shift`, `alt`, `win`, `space`, `enter`, `numenter`, `tab`, `esc`, `backspace`, `delete`, `insert`, `home`, `end`, `pgup`, `pgdn`, `up`, `down`, `left`, `right`, `minus`, `equals`, `[`, `]`, `\`, `;`, `'`, `,`, `.`, `/`, `` ` ``, `capslock`, `printscreen`, and `apps`.
+The lexicon lives in `KeyId::parse` and its helper `parse_named` ([hotkey.rs:78-150](file://crates/core/src/hotkey.rs#L78-L150)): ranges for letters (`a-z`), digits (`0-9`), function keys (`f1-f24`) and numpad digits (`num0-num9`), followed by the frequently written names: `ctrl`, `shift`, `alt`, `win`, `space`, `enter`, `numenter`, `tab`, `esc`, `backspace`, `delete`, `insert`, `home`, `end`, `pgup`, `pgdn`, `up`, `down`, `left`, `right`, `minus`, `equals`, `[`, `]`, `\`, `;`, `'`, `,`, `.`, `/`, `` ` ``, `capslock`, `printscreen` and `apps`.
 
-Note that the known-name summary differs slightly from the full alias set. For example, `return`, `bs`, `spacebar`, `del`, `ins`, `pageup`, `pagedn`, `pagedown`, `leftbracket`, `bracketleft`, `rightbracket`, `bracketright`, `backslash`, `semicolon`, `quote`, `apostrophe`, `period`, `dot`, `slash`, `grave`, `backtick`, `caps`, `prtsc`, `prntscrn`, `menu`, `kpenter`, and Windows aliases such as `windows`, `super`, `meta`, `cmd` are supported at parse time even though they are not individually listed in the summary array.
+Beyond those, the parser accepts the aliases `return`, `bs`, `spacebar`, `del`, `ins`, `pageup`, `pagedn`, `pagedown`, `leftbracket`, `bracketleft`, `rightbracket`, `bracketright`, `backslash`, `semicolon`, `quote`, `apostrophe`, `period`, `dot`, `slash`, `grave`, `backtick`, `caps`, `prtsc`, `prntscrn`, `menu`, `kpenter`, plus the Windows aliases `windows`, `super`, `meta`, `cmd`. There is no separate “known names” array: `KeyId::name` and `NamedKey::name` produce the displayed forms, and the test `every_displayed_name_parses_back` keeps every displayed name re-parsable.
 
 ```mermaid
 classDiagram
@@ -325,7 +325,6 @@ classDiagram
         +is_modifier() bool
         +name() String
         +parse(raw) Option
-        +known_names() ~static&str[]
     }
     class NamedKey {
         +Space
@@ -370,7 +369,6 @@ classDiagram
         +Left
         +Right
         +Any
-        +is_exact() bool
     }
     class Spec {
         +tokens Vec~Token~
@@ -396,18 +394,18 @@ classDiagram
 ```
 
 **Diagram sources**
-- [hotkey.rs:52-82](file://crates/core/src/hotkey.rs#L52-L82)
-- [hotkey.rs:18-50](file://crates/core/src/hotkey.rs#L18-L50)
-- [hotkey.rs:200-234](file://crates/core/src/hotkey.rs#L200-L234)
-- [hotkey.rs:237-263](file://crates/core/src/hotkey.rs#L237-L263)
-- [hotkey.rs:265-283](file://crates/core/src/hotkey.rs#L265-L283)
-- [hotkey.rs:305-336](file://crates/core/src/hotkey.rs#L305-L336)
+- [hotkey.rs:46-76](file://crates/core/src/hotkey.rs#L46-L76)
+- [hotkey.rs:12-44](file://crates/core/src/hotkey.rs#L12-L44)
+- [hotkey.rs:151-185](file://crates/core/src/hotkey.rs#L151-L185)
+- [hotkey.rs:188-214](file://crates/core/src/hotkey.rs#L188-L214)
+- [hotkey.rs:216-246](file://crates/core/src/hotkey.rs#L216-L246)
+- [hotkey.rs:294-323](file://crates/core/src/hotkey.rs#L294-L323)
 
 **Section sources**
-- [hotkey.rs:18-50](file://crates/core/src/hotkey.rs#L18-L50)
-- [hotkey.rs:52-82](file://crates/core/src/hotkey.rs#L52-L82)
-- [hotkey.rs:200-234](file://crates/core/src/hotkey.rs#L200-L234)
-- [hotkey.rs:265-283](file://crates/core/src/hotkey.rs#L265-L283)
+- [hotkey.rs:12-44](file://crates/core/src/hotkey.rs#L12-L44)
+- [hotkey.rs:46-76](file://crates/core/src/hotkey.rs#L46-L76)
+- [hotkey.rs:151-185](file://crates/core/src/hotkey.rs#L151-L185)
+- [hotkey.rs:216-246](file://crates/core/src/hotkey.rs#L216-L246)
 
 ### PhysicalKey and Ordering
 
@@ -437,22 +435,22 @@ stateDiagram-v2
     Left --> Left : "exact match"
     Right --> Right : "exact match"
     Any --> Any : "non-side-specific key"
-    Left --> Done : "is_exact = true"
-    Right --> Done : "is_exact = true"
-    Any --> Done : "is_exact = false"
+    Left --> Done : "side matched"
+    Right --> Done : "side matched"
+    Any --> Done : "side ignored"
 ```
 
 **Diagram sources**
-- [hotkey.rs:5-16](file://crates/core/src/hotkey.rs#L5-L16)
-- [hotkey.rs:514-531](file://crates/core/src/hotkey.rs#L514-L531)
+- [hotkey.rs:5-12](file://crates/core/src/hotkey.rs#L5-L12)
+- [hotkey.rs:505-522](file://crates/core/src/hotkey.rs#L505-L522)
 
 **Section sources**
-- [hotkey.rs:237-263](file://crates/core/src/hotkey.rs#L237-L263)
-- [hotkey.rs:5-16](file://crates/core/src/hotkey.rs#L5-L16)
+- [hotkey.rs:188-214](file://crates/core/src/hotkey.rs#L188-L214)
+- [hotkey.rs:5-12](file://crates/core/src/hotkey.rs#L5-L12)
 
 ### Side and Exactness
 
-`Side` distinguishes physical modifier placement. `is_exact()` returns `true` only for `Left` and `Right`. This distinction is critical because:
+`Side` distinguishes physical modifier placement. `Left` and `Right` pin a side, `Any` does not. This distinction is critical because:
 
 - A rule written as `LCtrl+Shift` should match left-Control plus any Shift, but not necessarily vice versa unless both sides are specified.
 - The `Token::matches()` method accepts any side when the token's `Side` is `Any`, while narrowing to the exact physical side otherwise.
@@ -470,9 +468,9 @@ Examples validated by tests:
 | `Ctrl` | `Rctrl` | `Rctrl` | Yes |
 
 **Section sources**
-- [hotkey.rs:5-16](file://crates/core/src/hotkey.rs#L5-L16)
-- [hotkey.rs:265-283](file://crates/core/src/hotkey.rs#L265-L283)
-- [hotkey.rs:707-763](file://crates/core/src/hotkey.rs#L707-L763)
+- [hotkey.rs:5-12](file://crates/core/src/hotkey.rs#L5-L12)
+- [hotkey.rs:216-246](file://crates/core/src/hotkey.rs#L216-L246)
+- [hotkey.rs:724-780](file://crates/core/src/hotkey.rs#L724-L780)
 
 ### Specification Syntax and `Spec::parse`
 
@@ -529,8 +527,8 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [hotkey.rs:313-336](file://crates/core/src/hotkey.rs#L313-L336)
-- [hotkey.rs:514-538](file://crates/core/src/hotkey.rs#L514-L538)
+- [hotkey.rs:302-323](file://crates/core/src/hotkey.rs#L302-L323)
+- [hotkey.rs:505-529](file://crates/core/src/hotkey.rs#L505-L529)
 
 #### Concrete Examples
 
@@ -546,9 +544,9 @@ flowchart TD
 | `Win+F12` | `Win`, `Function(12)` | Confirmed by test assertions |
 
 **Section sources**
-- [hotkey.rs:313-336](file://crates/core/src/hotkey.rs#L313-L336)
-- [hotkey.rs:84-118](file://crates/core/src/hotkey.rs#L84-L118)
-- [hotkey.rs:553-578](file://crates/core/src/hotkey.rs#L553-L578)
+- [hotkey.rs:302-323](file://crates/core/src/hotkey.rs#L302-L323)
+- [hotkey.rs:78-112](file://crates/core/src/hotkey.rs#L78-L112)
+- [hotkey.rs:544-569](file://crates/core/src/hotkey.rs#L544-L569)
 
 ### How `Spec` Feeds the Engine
 
@@ -595,13 +593,13 @@ sequenceDiagram
 
 **Diagram sources**
 - [engine.rs:41-52](file://crates/core/src/engine.rs#L41-L52)
-- [engine.rs:268-470](file://crates/core/src/engine.rs#L268-L470)
+- [engine.rs:278-486](file://crates/core/src/engine.rs#L278-L486)
 - [engine.rs:4-5](file://crates/core/src/engine.rs#L4-L5)
 
 **Section sources**
 - [engine.rs:4-5](file://crates/core/src/engine.rs#L4-L5)
 - [engine.rs:41-52](file://crates/core/src/engine.rs#L41-L52)
-- [engine.rs:268-470](file://crates/core/src/engine.rs#L268-L470)
+- [engine.rs:278-486](file://crates/core/src/engine.rs#L278-L486)
 
 ## Dependency Analysis
 
@@ -693,10 +691,10 @@ Potential optimization opportunities include:
 6. When reloading configuration, rely on the round-trip guarantee: the saved `display()` form must parse back to an equal `Spec`.
 
 **Section sources**
-- [hotkey.rs:285-303](file://crates/core/src/hotkey.rs#L285-L303)
-- [hotkey.rs:313-336](file://crates/core/src/hotkey.rs#L313-L336)
-- [hotkey.rs:370-410](file://crates/core/src/hotkey.rs#L370-L410)
-- [hotkey.rs:639-705](file://crates/core/src/hotkey.rs#L639-L705)
+- [hotkey.rs:248-271](file://crates/core/src/hotkey.rs#L248-L271)
+- [hotkey.rs:302-323](file://crates/core/src/hotkey.rs#L302-L323)
+- [hotkey.rs:354-395](file://crates/core/src/hotkey.rs#L354-L395)
+- [hotkey.rs:656-722](file://crates/core/src/hotkey.rs#L656-L722)
 
 ## Conclusion
 

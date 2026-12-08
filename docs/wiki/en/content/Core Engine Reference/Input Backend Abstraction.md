@@ -78,7 +78,7 @@ graph TB
 **Diagram sources**
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 - [lib.rs (win):1-54](file://crates/win/src/lib.rs#L1-L54)
-- [engine.rs:190-215](file://crates/core/src/engine.rs#L190-L215)
+- [engine.rs:197-225](file://crates/core/src/engine.rs#L197-L225)
 
 The core crate re-exports only the abstraction surface: `KeyEvent`, `Control`, `EventHandler`, `InputBackend`, `BackendError`. Nothing else from `input.rs` escapes, keeping the ABI between crates stable across platforms. The `layout` and `process` modules do *not* participate in the abstraction boundary itself — they are independent helpers inside the Windows backend crate and are not part of the `InputBackend` trait contract.
 
@@ -129,7 +129,7 @@ The ordering of these checks matters: `Consume` is checked before `Stop`, and bo
 
 **Section sources**
 - [input.rs:24-30](file://crates/core/src/input.rs#L24-L30)
-- [hook.rs:96-121](file://crates/win/src/hook.rs#L96-L121)
+- [hook.rs:73-123](file://crates/win/src/hook.rs#L73-L123)
 
 ### EventHandler — the minimal async-style trait object
 
@@ -171,7 +171,7 @@ A fourth method, `close()`, is **not** part of the current `InputBackend` trait 
 
 **Section sources**
 - [input.rs:36-55](file://crates/core/src/input.rs#L36-L55)
-- [hook.rs:44-66](file://crates/win/src/hook.rs#L44-L66)
+- [hook.rs:39-61](file://crates/win/src/hook.rs#L39-L61)
 
 ### BackendError — separating failure categories
 
@@ -227,11 +227,11 @@ Because layout switching posts real modifier keystrokes, `IgnoreInjected` behavi
 
 **Section sources**
 - [lib.rs (win):1-54](file://crates/win/src/lib.rs#L1-L54)
-- [layout.rs:1-30](file://crates/win/src/layout.rs#L1-L30)
-- [layout.rs:156-264](file://crates/win/src/layout.rs#L156-L264)
+- [layout.rs:1-29](file://crates/win/src/layout.rs#L1-L29)
+- [layout.rs:155-292](file://crates/win/src/layout.rs#L155-L292)
 - [config.rs:72-77](file://crates/core/src/config.rs#L72-L77)
-- [config.rs:385-410](file://crates/core/src/config.rs#L385-L410)
-- [engine.rs:193-215](file://crates/core/src/engine.rs#L193-L215)
+- [config.rs:386-411](file://crates/core/src/config.rs#L386-L411)
+- [engine.rs:200-225](file://crates/core/src/engine.rs#L200-L225)
 
 ### Process helpers (windows-only helpers)
 
@@ -291,10 +291,10 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [hook.rs:68-121](file://crates/win/src/hook.rs#L68-L121)
-- [engine.rs:193-215](file://crates/core/src/engine.rs#L193-L215)
+- [hook.rs:63-78](file://crates/win/src/hook.rs#L63-L78)
+- [engine.rs:200-225](file://crates/core/src/engine.rs#L200-L225)
 - [input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [layout.rs:199-219](file://crates/win/src/layout.rs#L199-L219)
+- [layout.rs:198-218](file://crates/win/src/layout.rs#L198-L218)
 
 Ownership flow:
 
@@ -304,7 +304,7 @@ Ownership flow:
 4. **`Control::Stop`** posts `WM_QUIT`, draining the pump and returning from `listen`, which lets the engine drop its `Arc` handle of the backend.
 
 **Diagram sources**
-- [hook.rs:44-121](file://crates/win/src/hook.rs#L44-L121)
+- [hook.rs:39-78](file://crates/win/src/hook.rs#L39-L78)
 - [lib.rs (win):26-54](file://crates/win/src/lib.rs#L26-L54)
 
 ## Detailed Component Analysis
@@ -378,7 +378,7 @@ classDiagram
 **Diagram sources**
 - [input.rs:36-55](file://crates/core/src/input.rs#L36-L55)
 - [lib.rs (win):17-54](file://crates/win/src/lib.rs#L17-L54)
-- [hook.rs:38-66](file://crates/win/src/hook.rs#L38-L66)
+- [hook.rs:33-61](file://crates/win/src/hook.rs#L33-L61)
 
 #### Hook threading model
 
@@ -391,7 +391,7 @@ The hook runs in its own OS-created thread. The critical invariant is that `HOOK
 - Implicitly, `UnhookWindowsHookEx` returns `FALSE` — currently ignored, which is a minor robustness hole worth noting for maintainers.
 
 **Section sources**
-- [hook.rs:68-121](file://crates/win/src/hook.rs#L68-L121)
+- [hook.rs:63-78](file://crates/win/src/hook.rs#L63-L78)
 
 ### Inject pipeline — send_keys
 
@@ -401,7 +401,7 @@ This asymmetry is intentional: the engine generates synthetic keystrokes it does
 
 **Section sources**
 - [lib.rs (win):42-48](file://crates/win/src/lib.rs#L42-L48)
-- [engine.rs:250-260](file://crates/core/src/engine.rs#L250-L260)
+- [engine.rs:260-270](file://crates/core/src/engine.rs#L260-L270)
 
 ### Engine integration — stale-gap, injected filtering and Caps layout toggling
 
@@ -437,12 +437,12 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [engine.rs:100-200](file://crates/core/src/engine.rs#L100-L200)
-- [engine.rs:193-215](file://crates/core/src/engine.rs#L193-L215)
+- [engine.rs:100-207](file://crates/core/src/engine.rs#L100-L207)
+- [engine.rs:200-225](file://crates/core/src/engine.rs#L200-L225)
 
 **Section sources**
-- [engine.rs:100-200](file://crates/core/src/engine.rs#L100-L200)
-- [engine.rs:193-215](file://crates/core/src/engine.rs#L193-L215)
+- [engine.rs:100-207](file://crates/core/src/engine.rs#L100-L207)
+- [engine.rs:200-225](file://crates/core/src/engine.rs#L200-L225)
 
 ### Implementing a mock backend for testing
 
@@ -490,7 +490,7 @@ Key points for a correct mock:
 
 **Section sources**
 - [input.rs:36-55](file://crates/core/src/input.rs#L36-L55)
-- [engine.rs:193-215](file://crates/core/src/engine.rs#L193-L215)
+- [engine.rs:200-225](file://crates/core/src/engine.rs#L200-L225)
 
 ### Ownership summary
 
@@ -505,7 +505,7 @@ Key points for a correct mock:
 Crucially, **there is no explicit `close()` on the trait**. The hook thread is terminated by sending it a quit message (`PostThreadMessageW`) either indirectly through `Control::Stop` or directly via `stop_listen()`. This means dropping a `WindowsBackend` alone does *not* join or detach the message-pump thread — the thread outlives the struct. Anyone writing a cross-platform backend must decide whether `close()` becomes an explicit join or a graceful teardown hook.
 
 **Section sources**
-- [hook.rs:44-121](file://crates/win/src/hook.rs#L44-L121)
+- [hook.rs:39-78](file://crates/win/src/hook.rs#L39-L78)
 - [lib.rs (win):49-54](file://crates/win/src/lib.rs#L49-L54)
 
 ## Dependency Analysis
@@ -586,11 +586,11 @@ Two independent checks govern this:
 - The layout module itself requires `layout_count() >= 2`; with a single layout registered, `switch_layout_with` logs and returns the current layout unchanged.
 
 **Section sources**
-- [hook.rs:68-121](file://crates/win/src/hook.rs#L68-L121)
+- [hook.rs:63-78](file://crates/win/src/hook.rs#L63-L78)
 - [lib.rs (win):49-54](file://crates/win/src/lib.rs#L49-L54)
 - [config.rs:72-77](file://crates/core/src/config.rs#L72-L77)
-- [config.rs:440-464](file://crates/core/src/config.rs#L440-L464)
-- [layout.rs:156-264](file://crates/win/src/layout.rs#L156-L264)
+- [config.rs:441-465](file://crates/core/src/config.rs#L441-L465)
+- [layout.rs:155-292](file://crates/win/src/layout.rs#L155-L292)
 
 ## Conclusion
 

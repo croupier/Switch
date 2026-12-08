@@ -282,7 +282,7 @@ flowchart TD
 - [crates/core/src/engine.rs:165-482](file://crates/core/src/engine.rs#L165-L482)
 
 ### Hotkey Spec Parsing
-`hotkey` defines `Side`, `NamedKey`, `KeyId`, and `PhysicalKey` plus `Spec` and `SpecError`. Key names are normalized (case-insensitive), supporting aliases such as `win/windows/super/meta/cmd`, `ctrl/control`, `alt/option`, `backspace/bs`, `num`-prefixed numpad entries, `f1..f24`, and named keys like `space`, `enter`, `tab`, `escape`, and punctuation. `known_names()` documents the complete lexicon used by CLI prompts and tests.
+`hotkey` defines `Side`, `NamedKey`, `KeyId`, and `PhysicalKey` plus `Spec` and `SpecError`. Key names are normalized (case-insensitive), supporting aliases such as `win/windows/super/meta/cmd`, `ctrl/control`, `alt/option`, `backspace/bs`, `num`-prefixed numpad entries, `f1..f24`, and named keys like `space`, `enter`, `tab`, `escape`, and punctuation. The whole lexicon lives in `KeyId::parse` and `parse_named`; there is no separate name list, and the test `every_displayed_name_parses_back` keeps every displayed name re-parsable.
 
 **Section sources**
 - [crates/core/src/hotkey.rs:6-150](file://crates/core/src/hotkey.rs#L6-L150)

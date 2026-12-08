@@ -92,7 +92,7 @@ The module exports three public building blocks plus an error type:
 Both variants are surfaced through `thiserror`, so callers see a single human-readable failure instead of matching multiple `io::ErrorKind` values.
 
 **Section sources**
-- [action.rs:11-99](file://crates/core/src/action.rs#L11-L99)
+- [action.rs:11-104](file://crates/core/src/action.rs#L11-L104)
 
 ## Architecture Overview
 
@@ -109,8 +109,8 @@ sequenceDiagram
 
     Input->>Engine: KeyEvent { key, at_ms, ... }
     Engine-->>App: Outcome { fires: [Fire], consume }
-    App->>Config: action_for(kind)
-    Config-->>App: Action { program, args, env }
+    Note over App: prepare_actions runs once at startup: hotkey from action, double from double_action with a fallback
+    App->>App: actions.for_kind(fire.kind) yields Prepared { action, resolved }
     App->>Action: resolve(action, config_dir, exe_dir)
     Action-->>App: ResolvedAction
     App->>Action: describe(fire)
@@ -126,14 +126,14 @@ sequenceDiagram
 **Diagram sources**
 - [main.rs:32-43](file://crates/app/src/main.rs#L32-L43)
 - [engine.rs:44-49](file://crates/core/src/engine.rs#L44-L49)
-- [action.rs:33-99](file://crates/core/src/action.rs#L33-L99)
+- [action.rs:33-104](file://crates/core/src/action.rs#L33-L104)
 - [main.rs:24-59](file://crates/stub/src/main.rs#L24-L59)
 
 The key architectural decision is that `Fire` remains free of serialization or encoding concerns beyond its stored fields, while `describe` performs the one-directional conversion to `(String, String)` tuples. This keeps the engine testable without constructing a full process graph.
 
 **Section sources**
 - [engine.rs:1-49](file://crates/core/src/engine.rs#L1-L49)
-- [action.rs:66-79](file://crates/core/src/action.rs#L66-L79)
+- [action.rs:71-84](file://crates/core/src/action.rs#L71-L84)
 
 ## Detailed Component Analysis
 
@@ -195,14 +195,14 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [action.rs:33-62](file://crates/core/src/action.rs#L33-L62)
+- [action.rs:33-67](file://crates/core/src/action.rs#L33-L67)
 
 #### Working-Directory Inheritance
 
 Note that `resolve` always sets `cwd` to `config_dir`, never to the parent process’s working directory. This is deliberate: relative log files, templates, and helper scripts referenced by `args` are resolved against a stable location owned by the deployment, not whatever directory last received `cd`. A launcher that relies on `.` implicitly assumes its caller did not `cd` elsewhere; the design here avoids that assumption at the cost of overriding inherited state.
 
 **Section sources**
-- [action.rs:22-62](file://crates/core/src/action.rs#L22-L62)
+- [action.rs:22-67](file://crates/core/src/action.rs#L22-L67)
 - [config.rs:172-189](file://crates/core/src/config.rs#L172-L189)
 
 ### Environment Metadata Bridge: `describe`
@@ -225,7 +225,7 @@ The configuration’s `Action.env` field is a `BTreeMap<String, String>`. In Rus
 It is worth noting that `BTreeMap` also guarantees deterministic iteration regardless of disk order, so the merge behaves consistently between repeated loads and fresh deserialization. The workspace-level `serde_json` `preserve_order` feature complements this by preserving field insertion order through JSON round trips, making diagnostic diffs stable.
 
 **Section sources**
-- [action.rs:66-79](file://crates/core/src/action.rs#L66-L79)
+- [action.rs:71-84](file://crates/core/src/action.rs#L71-L84)
 - [engine.rs:19-49](file://crates/core/src/engine.rs#L19-L49)
 - [config.rs:12-31](file://crates/core/src/config.rs#L12-L31)
 - [Cargo.toml:13-15](file://Cargo.toml#L13-L15)
@@ -238,7 +238,7 @@ The returned value is a formatted string containing the new process id rather th
 
 Typical caller consumption follows this shape:
 
-1. Call `config.action_for(rule.kind)` to obtain the selected `Action`.
+1. Ask `Actions::for_kind(fire.kind)` for the action: a single rule yields `hotkey`, a double rule `double`, Caps `None`.
 2. Pass it to `action::resolve(config_dir, exe_dir)` alongside the loaded configuration directory and executable directory.
 3. Capture the engine’s `Fire`.
 4. Construct the environment with `action::describe(&fire)`.
@@ -291,7 +291,7 @@ classDiagram
 - [action.rs:11-21](file://crates/core/src/action.rs#L11-L21)
 
 **Section sources**
-- [action.rs:81-99](file://crates/core/src/action.rs#L81-L99)
+- [action.rs:86-104](file://crates/core/src/action.rs#L86-L104)
 
 ### Demonstration Scenario: `stub.exe` with `MessageBoxW`
 
@@ -331,13 +331,13 @@ flowchart LR
 ```
 
 **Diagram sources**
-- [action.rs:81-99](file://crates/core/src/action.rs#L81-L99)
+- [action.rs:86-104](file://crates/core/src/action.rs#L86-L104)
 - [main.rs:14-59](file://crates/stub/src/main.rs#L14-L59)
 - [main.rs:66-87](file://crates/stub/src/main.rs#L66-L87)
 
 **Section sources**
 - [main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
-- [action.rs:66-99](file://crates/core/src/action.rs#L66-L99)
+- [action.rs:71-104](file://crates/core/src/action.rs#L71-L104)
 
 ## Dependency Analysis
 
@@ -395,14 +395,14 @@ Environment merging itself is cheap: `.envs` replaces previously inserted keys a
 | User `env` value silently lost | Duplicate key name in the user map and the `QEX_*` set. | The `QEX_*` values win because they are overlaid last. Rename the user key to avoid collision. |
 | Permissions error launching elevated target | The low-privilege switch process lacks privileges for UAC elevation or cannot execute the target path. | Ensure the target program is readable and executable by the switching user, place it near the executable, or configure elevation explicitly outside the action layer. |
 | Console window appears for GUI launchers | The target or a shell wrapper opens a console. | Keep `CREATE_NO_WINDOW` in effect for native Windows children, and avoid invoking `cmd.exe /c` wrappers unless necessary. |
-| Action never executes despite successful resolve | The engine disabled itself, the hotkey spec did not complete, or the action’s rule kind does not match the current `Fire.kind`. | Print the resolved program and check `config.action_for(kind)` against the actual `RuleKind`. |
+| Action never executes despite successful resolve | The engine disabled itself, the hotkey spec did not complete, or the action’s rule kind does not match the current `Fire.kind`. | Print the resolved program and check what `Actions::for_kind` selects against the actual `Fire.kind`. |
 
 The distinction between *resolution* failures and *spawn* failures is deliberate. An invalid `program` field fails fast and cleanly, which simplifies configuration validation. Only genuine I/O failures surface through `Spawn`, carrying the exact path attempted — a crucial hint when PATH and two-tier lookups are involved.
 
 **Section sources**
 - [action.rs:14-21](file://crates/core/src/action.rs#L14-L21)
-- [action.rs:33-62](file://crates/core/src/action.rs#L33-L62)
-- [action.rs:81-99](file://crates/core/src/action.rs#L81-L99)
+- [action.rs:33-67](file://crates/core/src/action.rs#L33-L67)
+- [action.rs:86-104](file://crates/core/src/action.rs#L86-L104)
 
 ## Conclusion
 
@@ -438,4 +438,4 @@ Together these pieces allow a user to write `stub.exe` with popup verification, 
 The table reflects the actual `.envs(&action.env).envs(describe(fire))` ordering implemented in the launcher.
 
 **Section sources**
-- [action.rs:66-99](file://crates/core/src/action.rs#L66-L99)
+- [action.rs:71-104](file://crates/core/src/action.rs#L71-L104)

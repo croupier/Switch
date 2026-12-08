@@ -172,7 +172,7 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [crates/win/src/hook.rs:73-78](file://crates/win/src/hook.rs#L73-L78)
+- [crates/win/src/hook.rs:73-123](file://crates/win/src/hook.rs#L73-L123)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [crates/core/src/input.rs:20-59](file://crates/core/src/input.rs#L20-L59)
 - [crates/core/src/engine.rs:70-207](file://crates/core/src/engine.rs#L70-L207)

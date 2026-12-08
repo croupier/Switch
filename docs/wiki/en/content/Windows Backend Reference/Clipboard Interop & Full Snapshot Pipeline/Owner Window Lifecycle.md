@@ -47,7 +47,7 @@ The remainder of this document documents each component, the state transitions i
 - [window.rs:28-44](file://crates/win/src/window.rs#L28-L44)
 - [window.rs:44-70](file://crates/win/src/window.rs#L44-L70)
 - [window.rs:70-115](file://crates/win/src/window.rs#L70-L115)
-- [clipboard.rs:235-265](file://crates/win/src/clipboard.rs#L235-L265)
+- [clipboard.rs:248-289](file://crates/win/src/clipboard.rs#L248-L289)
 
 ## Project Structure
 
@@ -84,7 +84,7 @@ graph TB
 
 **Diagram sources**
 - [window.rs:28-115](file://crates/win/src/window.rs#L28-L115)
-- [clipboard.rs:235-265](file://crates/win/src/clipboard.rs#L235-L265)
+- [clipboard.rs:248-289](file://crates/win/src/clipboard.rs#L248-L289)
 
 The module has no exported types beyond `owner()` and `class_registered()`. Both are accessed through `crate::window`, which keeps the rest of `switch-win` isolated from the `WNDCLASSW`, `HINSTANCE`, `PCWSTR`, and related Win32 details.
 
@@ -248,7 +248,7 @@ graph TB
 
 **Diagram sources**
 - [window.rs:44-115](file://crates/win/src/window.rs#L44-L115)
-- [clipboard.rs:235-265](file://crates/win/src/clipboard.rs#L235-L265)
+- [clipboard.rs:248-289](file://crates/win/src/clipboard.rs#L248-L289)
 
 The important property for consumers is that the handle returned by `owner()` remains valid only for its own thread and only for the lifetime of that thread. It must never be stored in process-global storage, sent across channels, or reused after the producing thread exits.
 
@@ -291,7 +291,7 @@ sequenceDiagram
 
 **Diagram sources**
 - [window.rs:44-115](file://crates/win/src/window.rs#L44-L115)
-- [clipboard.rs:235-265](file://crates/win/src/clipboard.rs#L235-L265)
+- [clipboard.rs:248-289](file://crates/win/src/clipboard.rs#L248-L289)
 
 ### Clipboard integration and error surface
 
@@ -316,7 +316,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [clipboard.rs:235-265](file://crates/win/src/clipboard.rs#L235-L265)
+- [clipboard.rs:248-289](file://crates/win/src/clipboard.rs#L248-L289)
 - [window.rs:44-70](file://crates/win/src/window.rs#L44-L70)
 
 ### State transition table
@@ -352,7 +352,7 @@ The documented limitation is therefore precise: callers tolerate `None`, but the
 - [window.rs:28-44](file://crates/win/src/window.rs#L28-L44)
 - [window.rs:44-70](file://crates/win/src/window.rs#L44-L70)
 - [window.rs:70-115](file://crates/win/src/window.rs#L70-L115)
-- [clipboard.rs:235-265](file://crates/win/src/clipboard.rs#L235-L265)
+- [clipboard.rs:248-289](file://crates/win/src/clipboard.rs#L248-L289)
 
 ## Dependency Analysis
 
@@ -380,7 +380,7 @@ graph LR
 **Diagram sources**
 - [window.rs:15-24](file://crates/win/src/window.rs#L15-L24)
 - [Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
-- [clipboard.rs:235-265](file://crates/win/src/clipboard.rs#L235-L265)
+- [clipboard.rs:248-289](file://crates/win/src/clipboard.rs#L248-L289)
 
 There is no circular dependency. `clipboard.rs` imports the owner getter, and `window.rs` does not import anything except `windows` and `std`. Consequently, replacing clipboard scanning code will not invalidate owner ownership semantics.
 
@@ -457,7 +457,7 @@ Because `window.rs` intentionally does not log internally, the clearest confirma
 **Section sources**
 - [window.rs:1-28](file://crates/win/src/window.rs#L1-L28)
 - [window.rs:70-115](file://crates/win/src/window.rs#L70-L115)
-- [clipboard.rs:235-265](file://crates/win/src/clipboard.rs#L235-L265)
+- [clipboard.rs:248-289](file://crates/win/src/clipboard.rs#L248-L289)
 
 ## Conclusion
 

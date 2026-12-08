@@ -56,12 +56,12 @@ graph TB
 ```
 
 **Источники диаграммы**
-- [hotkey.rs:1-50](file://crates/core/src/hotkey.rs#L1-L50)
+- [hotkey.rs:1-44](file://crates/core/src/hotkey.rs#L1-L44)
 - [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
-- [engine.rs:8-190](file://crates/core/src/engine.rs#L8-L190)
+- [engine.rs:8-197](file://crates/core/src/engine.rs#L8-L197)
 
 **Источники раздела**
-- [hotkey.rs:1-50](file://crates/core/src/hotkey.rs#L1-L50)
+- [hotkey.rs:1-44](file://crates/core/src/hotkey.rs#L1-L44)
 - [lib.rs:1-23](file://crates/core/src/lib.rs#L1-L23)
 
 ## Основные компоненты
@@ -80,13 +80,13 @@ graph TB
 `Token` — публичное промежуточное представление, возникающее при разборе; он хранит один `KeyId` вместе с его `Side`. Тип объявлен как `pub`, но в корень crate не ре-экспортируется, поэтому снаружи к нему обращаются как к `switch_core::hotkey::Token`.
 
 **Источники раздела**
-- [hotkey.rs:5-16](file://crates/core/src/hotkey.rs#L5-L16)
-- [hotkey.rs:18-50](file://crates/core/src/hotkey.rs#L18-L50)
-- [hotkey.rs:52-63](file://crates/core/src/hotkey.rs#L52-L63)
-- [hotkey.rs:237-263](file://crates/core/src/hotkey.rs#L237-L263)
-- [hotkey.rs:265-283](file://crates/core/src/hotkey.rs#L265-L283)
-- [hotkey.rs:285-303](file://crates/core/src/hotkey.rs#L285-L303)
-- [hotkey.rs:305-336](file://crates/core/src/hotkey.rs#L305-L336)
+- [hotkey.rs:5-12](file://crates/core/src/hotkey.rs#L5-L12)
+- [hotkey.rs:12-44](file://crates/core/src/hotkey.rs#L12-L44)
+- [hotkey.rs:46-57](file://crates/core/src/hotkey.rs#L46-L57)
+- [hotkey.rs:188-214](file://crates/core/src/hotkey.rs#L188-L214)
+- [hotkey.rs:216-246](file://crates/core/src/hotkey.rs#L216-L246)
+- [hotkey.rs:248-271](file://crates/core/src/hotkey.rs#L248-L271)
+- [hotkey.rs:294-323](file://crates/core/src/hotkey.rs#L294-L323)
 
 ## Обзор архитектуры
 
@@ -117,10 +117,10 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [hotkey.rs:305-336](file://crates/core/src/hotkey.rs#L305-L336)
-- [hotkey.rs:370-410](file://crates/core/src/hotkey.rs#L370-L410)
+- [hotkey.rs:294-323](file://crates/core/src/hotkey.rs#L294-L323)
+- [hotkey.rs:354-395](file://crates/core/src/hotkey.rs#L354-L395)
 - [engine.rs:41-52](file://crates/core/src/engine.rs#L41-L52)
-- [engine.rs:409-445](file://crates/core/src/engine.rs#L409-L445)
+- [engine.rs:421-461](file://crates/core/src/engine.rs#L421-L461)
 
 ## Детальный разбор компонентов
 
@@ -227,12 +227,12 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hotkey.rs:84-118](file://crates/core/src/hotkey.rs#L84-L118)
+- [hotkey.rs:78-112](file://crates/core/src/hotkey.rs#L78-L112)
 
 **Источники раздела**
-- [hotkey.rs:52-63](file://crates/core/src/hotkey.rs#L52-L63)
-- [hotkey.rs:120-154](file://crates/core/src/hotkey.rs#L120-L154)
-- [hotkey.rs:84-118](file://crates/core/src/hotkey.rs#L84-L118)
+- [hotkey.rs:46-57](file://crates/core/src/hotkey.rs#L46-L57)
+- [hotkey.rs:114-148](file://crates/core/src/hotkey.rs#L114-L148)
+- [hotkey.rs:78-112](file://crates/core/src/hotkey.rs#L78-L112)
 
 ### Варианты `NamedKey` и известные имена
 
@@ -306,9 +306,9 @@ flowchart TD
 | `Menu` | `apps`, `menu` |
 | `NumpadEnter` | `numenter`, `kpenter` |
 
-`known_names()` публикует компактный сводный массив, а не каждый отдельный алиас. В него входят диапазоны букв (`a-z`), цифр (`0-9`), функциональных клавиш (`f1-f24`) и цифр Numpad (`num0-num9`), а затем перечисляются часто записываемые имена: `ctrl`, `shift`, `alt`, `win`, `space`, `enter`, `numenter`, `tab`, `esc`, `backspace`, `delete`, `insert`, `home`, `end`, `pgup`, `pgdn`, `up`, `down`, `left`, `right`, `minus`, `equals`, `[`, `]`, `\`, `;`, `'`, `,`, `.`, `/`, `` ` ``, `capslock`, `printscreen` и `apps`.
+Словарь держат `KeyId::parse` и его помощник `parse_named` ([hotkey.rs:78-150](file://crates/core/src/hotkey.rs#L78-L150)): диапазоны букв (`a-z`), цифр (`0-9`), функциональных клавиш (`f1-f24`) и цифр Numpad (`num0-num9`), а затем часто записываемые имена: `ctrl`, `shift`, `alt`, `win`, `space`, `enter`, `numenter`, `tab`, `esc`, `backspace`, `delete`, `insert`, `home`, `end`, `pgup`, `pgdn`, `up`, `down`, `left`, `right`, `minus`, `equals`, `[`, `]`, `\`, `;`, `'`, `,`, `.`, `/`, `` ` ``, `capslock`, `printscreen` и `apps`.
 
-Заметим, что сводка известных имён немного отличается от полного набора алиасов. Например, `return`, `bs`, `spacebar`, `del`, `ins`, `pageup`, `pagedn`, `pagedown`, `leftbracket`, `bracketleft`, `rightbracket`, `bracketright`, `backslash`, `semicolon`, `quote`, `apostrophe`, `period`, `dot`, `slash`, `grave`, `backtick`, `caps`, `prtsc`, `prntscrn`, `menu`, `kpenter`, а также Windows-алиасы `windows`, `super`, `meta`, `cmd` поддерживаются при разборе, хотя по отдельности в сводном массиве не перечислены.
+Кроме перечисленного разбор принимает алиасы `return`, `bs`, `spacebar`, `del`, `ins`, `pageup`, `pagedn`, `pagedown`, `leftbracket`, `bracketleft`, `rightbracket`, `bracketright`, `backslash`, `semicolon`, `quote`, `apostrophe`, `period`, `dot`, `slash`, `grave`, `backtick`, `caps`, `prtsc`, `prntscrn`, `menu`, `kpenter`, а также Windows-алиасы `windows`, `super`, `meta`, `cmd`. Отдельного «сводного списка известных имён» в коде нет: наружу имена печатают `KeyId::name` и `NamedKey::name`, а тест `every_displayed_name_parses_back` следит, что каждое напечатанное имя снова разбирается.
 
 ```mermaid
 classDiagram
@@ -325,7 +325,6 @@ classDiagram
         +is_modifier() bool
         +name() String
         +parse(raw) Option
-        +known_names() ~static&str[]
     }
     class NamedKey {
         +Space
@@ -370,7 +369,6 @@ classDiagram
         +Left
         +Right
         +Any
-        +is_exact() bool
     }
     class Spec {
         +tokens Vec~Token~
@@ -396,18 +394,18 @@ classDiagram
 ```
 
 **Источники диаграммы**
-- [hotkey.rs:52-82](file://crates/core/src/hotkey.rs#L52-L82)
-- [hotkey.rs:18-50](file://crates/core/src/hotkey.rs#L18-L50)
-- [hotkey.rs:200-234](file://crates/core/src/hotkey.rs#L200-L234)
-- [hotkey.rs:237-263](file://crates/core/src/hotkey.rs#L237-L263)
-- [hotkey.rs:265-283](file://crates/core/src/hotkey.rs#L265-L283)
-- [hotkey.rs:305-336](file://crates/core/src/hotkey.rs#L305-L336)
+- [hotkey.rs:46-76](file://crates/core/src/hotkey.rs#L46-L76)
+- [hotkey.rs:12-44](file://crates/core/src/hotkey.rs#L12-L44)
+- [hotkey.rs:151-185](file://crates/core/src/hotkey.rs#L151-L185)
+- [hotkey.rs:188-214](file://crates/core/src/hotkey.rs#L188-L214)
+- [hotkey.rs:216-246](file://crates/core/src/hotkey.rs#L216-L246)
+- [hotkey.rs:294-323](file://crates/core/src/hotkey.rs#L294-L323)
 
 **Источники раздела**
-- [hotkey.rs:18-50](file://crates/core/src/hotkey.rs#L18-L50)
-- [hotkey.rs:52-82](file://crates/core/src/hotkey.rs#L52-L82)
-- [hotkey.rs:200-234](file://crates/core/src/hotkey.rs#L200-L234)
-- [hotkey.rs:265-283](file://crates/core/src/hotkey.rs#L265-L283)
+- [hotkey.rs:12-44](file://crates/core/src/hotkey.rs#L12-L44)
+- [hotkey.rs:46-76](file://crates/core/src/hotkey.rs#L46-L76)
+- [hotkey.rs:151-185](file://crates/core/src/hotkey.rs#L151-L185)
+- [hotkey.rs:216-246](file://crates/core/src/hotkey.rs#L216-L246)
 
 ### `PhysicalKey` и упорядочивание
 
@@ -437,22 +435,22 @@ stateDiagram-v2
     Left --> Left : "точное совпадение"
     Right --> Right : "точное совпадение"
     Any --> Any : "клавиша без привязки к стороне"
-    Left --> Done : "is_exact = true"
-    Right --> Done : "is_exact = true"
-    Any --> Done : "is_exact = false"
+    Left --> Done : "сторона совпала"
+    Right --> Done : "сторона совпала"
+    Any --> Done : "сторона не важна"
 ```
 
 **Источники диаграммы**
-- [hotkey.rs:5-16](file://crates/core/src/hotkey.rs#L5-L16)
-- [hotkey.rs:514-531](file://crates/core/src/hotkey.rs#L514-L531)
+- [hotkey.rs:5-12](file://crates/core/src/hotkey.rs#L5-L12)
+- [hotkey.rs:505-522](file://crates/core/src/hotkey.rs#L505-L522)
 
 **Источники раздела**
-- [hotkey.rs:237-263](file://crates/core/src/hotkey.rs#L237-L263)
-- [hotkey.rs:5-16](file://crates/core/src/hotkey.rs#L5-L16)
+- [hotkey.rs:188-214](file://crates/core/src/hotkey.rs#L188-L214)
+- [hotkey.rs:5-12](file://crates/core/src/hotkey.rs#L5-L12)
 
 ### `Side` и точность
 
-`Side` различает физическое расположение модификатора. `is_exact()` возвращает `true` только для `Left` и `Right`. Это различие важно, потому что:
+`Side` различает физическое расположение модификатора. У `Left` и `Right` сторона задана, у `Any` — нет. Это различие важно, потому что:
 
 - Правило, записанное как `LCtrl+Shift`, должно совпасть с левым Control плюс любым Shift, но не обязательно наоборот, если обе стороны не указаны.
 - Метод `Token::matches()` принимает любую сторону, когда `Side` токена равна `Any`, и сужается до точной физической стороны во всех остальных случаях.
@@ -470,9 +468,9 @@ stateDiagram-v2
 | `Ctrl` | `Rctrl` | `Rctrl` | Да |
 
 **Источники раздела**
-- [hotkey.rs:5-16](file://crates/core/src/hotkey.rs#L5-L16)
-- [hotkey.rs:265-283](file://crates/core/src/hotkey.rs#L265-L283)
-- [hotkey.rs:707-763](file://crates/core/src/hotkey.rs#L707-L763)
+- [hotkey.rs:5-12](file://crates/core/src/hotkey.rs#L5-L12)
+- [hotkey.rs:216-246](file://crates/core/src/hotkey.rs#L216-L246)
+- [hotkey.rs:724-780](file://crates/core/src/hotkey.rs#L724-L780)
 
 ### Синтаксис спецификации и `Spec::parse`
 
@@ -529,8 +527,8 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [hotkey.rs:313-336](file://crates/core/src/hotkey.rs#L313-L336)
-- [hotkey.rs:514-538](file://crates/core/src/hotkey.rs#L514-L538)
+- [hotkey.rs:302-323](file://crates/core/src/hotkey.rs#L302-L323)
+- [hotkey.rs:505-529](file://crates/core/src/hotkey.rs#L505-L529)
 
 #### Конкретные примеры
 
@@ -546,9 +544,9 @@ flowchart TD
 | `Win+F12` | `Win`, `Function(12)` | Подтверждено тестовыми проверками |
 
 **Источники раздела**
-- [hotkey.rs:313-336](file://crates/core/src/hotkey.rs#L313-L336)
-- [hotkey.rs:84-118](file://crates/core/src/hotkey.rs#L84-L118)
-- [hotkey.rs:553-578](file://crates/core/src/hotkey.rs#L553-L578)
+- [hotkey.rs:302-323](file://crates/core/src/hotkey.rs#L302-L323)
+- [hotkey.rs:78-112](file://crates/core/src/hotkey.rs#L78-L112)
+- [hotkey.rs:544-569](file://crates/core/src/hotkey.rs#L544-L569)
 
 ### Как `Spec` попадает в движок
 
@@ -595,13 +593,13 @@ sequenceDiagram
 
 **Источники диаграммы**
 - [engine.rs:41-52](file://crates/core/src/engine.rs#L41-L52)
-- [engine.rs:268-470](file://crates/core/src/engine.rs#L268-L470)
+- [engine.rs:278-486](file://crates/core/src/engine.rs#L278-L486)
 - [engine.rs:4-5](file://crates/core/src/engine.rs#L4-L5)
 
 **Источники раздела**
 - [engine.rs:4-5](file://crates/core/src/engine.rs#L4-L5)
 - [engine.rs:41-52](file://crates/core/src/engine.rs#L41-L52)
-- [engine.rs:268-470](file://crates/core/src/engine.rs#L268-L470)
+- [engine.rs:278-486](file://crates/core/src/engine.rs#L278-L486)
 
 ## Анализ зависимостей
 
@@ -693,10 +691,10 @@ graph LR
 6. При перезагрузке конфигурации опирайтесь на гарантию обратной сборки: сохранённая форма `display()` должна разбираться обратно в равную `Spec`.
 
 **Источники раздела**
-- [hotkey.rs:285-303](file://crates/core/src/hotkey.rs#L285-L303)
-- [hotkey.rs:313-336](file://crates/core/src/hotkey.rs#L313-L336)
-- [hotkey.rs:370-410](file://crates/core/src/hotkey.rs#L370-L410)
-- [hotkey.rs:639-705](file://crates/core/src/hotkey.rs#L639-L705)
+- [hotkey.rs:248-271](file://crates/core/src/hotkey.rs#L248-L271)
+- [hotkey.rs:302-323](file://crates/core/src/hotkey.rs#L302-L323)
+- [hotkey.rs:354-395](file://crates/core/src/hotkey.rs#L354-L395)
+- [hotkey.rs:656-722](file://crates/core/src/hotkey.rs#L656-L722)
 
 ## Заключение
 

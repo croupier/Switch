@@ -81,7 +81,7 @@ graph TB
 Структура хранит эти значения в себе, а не протаскивает их через каждый вызов: `dyn Clipboard` сам по себе не может владеть дескриптором, принадлежащим Win32.
 
 **Источники раздела**
-- [clipboard.rs:211-236](file://crates/win/src/clipboard.rs#L211-L236)
+- [clipboard.rs:224-249](file://crates/win/src/clipboard.rs#L224-L249)
 
 ### `open()` и `close()`
 
@@ -90,14 +90,14 @@ graph TB
 Поскольку `OpenClipboard` может быть кратко занят Проводником, браузером или службой журнала буфера обмена, обе стороны опрашивают, а не падают немедленно.
 
 **Источники раздела**
-- [clipboard.rs:247-269](file://crates/win/src/clipboard.rs#L247-L269)
+- [clipboard.rs:271-293](file://crates/win/src/clipboard.rs#L271-L293)
 
 ### `list_formats` и `format_ids`
 
 `list_formats` открывает буфер, перечисляет каждый ID формата, начиная с нуля, достаёт из каждого ID человекочитаемое имя через `GetClipboardFormatNameW`, а для нераспознанных ID отступает к текстовому имени константы или к `"формат #{id}"`. Повторяется один раз, если первое перечисление ничего не вернуло: сразу после `CloseClipboard` новый `OpenClipboard` способен показать пустой набор, даже когда форматы есть.
 
 **Источники раздела**
-- [clipboard.rs:544-562](file://crates/win/src/clipboard.rs#L544-L562)
+- [clipboard.rs:577-595](file://crates/win/src/clipboard.rs#L577-L595)
 - [clipboard.rs (format_ids):272-283](file://crates/win/src/clipboard.rs#L272-L283)
 
 ### `read_blocks` и `copy_format`
@@ -105,7 +105,7 @@ graph TB
 Когда список известен, `read_blocks` заново открывает буфер по разу на попытку и прогоняет каждый перечисленный формат через `copy_format`. `None` в возвращённой тройке означает либо что отложенная отрисовка не дала данных, либо что дескриптор — ссылка на объект, а не перемещаемая память. После цикла `close` освобождает владение.
 
 **Источники раздела**
-- [clipboard.rs:522-540](file://crates/win/src/clipboard.rs#L522-L540)
+- [clipboard.rs:555-573](file://crates/win/src/clipboard.rs#L555-L573)
 - [clipboard.rs (copy_format):338-347](file://crates/win/src/clipboard.rs#L338-L347)
 
 ### `peek`
@@ -113,7 +113,7 @@ graph TB
 `peek` открывает буфер ровно один раз за вызов, читает `CF_UNICODETEXT` через `read_text`, строит полный список форматов, вычисляет `buffer_kind`, собирает имена нетекстовых форматов для диагностики и определения строки целиком, после чего снова закрывает. Он нарочно легче, чем `snapshot`: не забирает произвольную глобальную память и ничего не просит отрисовать у OLE.
 
 **Источники раздела**
-- [clipboard.rs:566-593](file://crates/win/src/clipboard.rs#L566-L593)
+- [clipboard.rs:599-626](file://crates/win/src/clipboard.rs#L599-L626)
 
 ## Обзор архитектуры
 
@@ -477,10 +477,10 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [clipboard.rs:598-674](file://crates/win/src/clipboard.rs#L598-L674)
+- [clipboard.rs:631-707](file://crates/win/src/clipboard.rs#L631-L707)
 
 **Источники раздела**
-- [clipboard.rs:598-674](file://crates/win/src/clipboard.rs#L598-L674)
+- [clipboard.rs:631-707](file://crates/win/src/clipboard.rs#L631-L707)
 
 ### `set_text`, `put_bytes` и целостность восстановления
 
@@ -496,7 +496,7 @@ flowchart TD
 Если любая проверка не проходит, `restore` сообщает имя формата и режим отказа, чтобы вызывающая сторона могла отказаться от дальнейших правок. Вернуть ровно исходные байты важно: иначе порча кодировки, обрезание или подмена неожиданного лишнего формата выглядели бы неотличимо от успеха.
 
 **Источники раздела**
-- [clipboard.rs:680-691](file://crates/win/src/clipboard.rs#L680-L691)
+- [clipboard.rs:713-724](file://crates/win/src/clipboard.rs#L713-L724)
 - [clipboard.rs (put_bytes):364-378](file://crates/win/src/clipboard.rs#L364-L378)
 - [clipboard.rs (restore):704-749](file://crates/win/src/clipboard.rs#L704-L749)
 

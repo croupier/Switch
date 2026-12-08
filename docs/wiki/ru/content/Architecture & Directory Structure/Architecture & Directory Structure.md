@@ -282,7 +282,7 @@ flowchart TD
 - [crates/core/src/engine.rs:165-482](file://crates/core/src/engine.rs#L165-L482)
 
 ### Разбор спецификации хоткея
-`hotkey` задаёт `Side`, `NamedKey`, `KeyId`, `PhysicalKey`, а также `Spec` и `SpecError`. Имена клавиш нормализуются без учёта регистра, поддерживаются алиасы вроде `win/windows/super/meta/cmd`, `ctrl/control`, `alt/option`, `backspace/bs`, цифры дополнительного блока с префиксом `num`, `f1..f24` и именованные клавиши `space`, `enter`, `tab`, `escape`, знаки препинания. `known_names()` описывает весь словарь, который используют приглашения CLI и тесты.
+`hotkey` задаёт `Side`, `NamedKey`, `KeyId`, `PhysicalKey`, а также `Spec` и `SpecError`. Имена клавиш нормализуются без учёта регистра, поддерживаются алиасы вроде `win/windows/super/meta/cmd`, `ctrl/control`, `alt/option`, `backspace/bs`, цифры дополнительного блока с префиксом `num`, `f1..f24` и именованные клавиши `space`, `enter`, `tab`, `escape`, знаки препинания. Весь словарь держат `KeyId::parse` и `parse_named`; отдельного списка имён в коде нет, а тест `every_displayed_name_parses_back` следит, что напечатанное имя снова разбирается.
 
 **Источники раздела**
 - [crates/core/src/hotkey.rs:6-150](file://crates/core/src/hotkey.rs#L6-L150)
