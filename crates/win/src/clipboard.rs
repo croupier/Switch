@@ -56,7 +56,12 @@ const CF_DIB: u32 = 8;
 const CF_ENHMETAFILE: u32 = 14;
 /// «Улучшенный» DIB: те же пиксели, плюс заголовок BITMAPV5HEADER.
 const CF_DIBV5: u32 = 17;
-const CF_TIFF: u32 = 19;
+/// Tag Image File Format. `WinUser.h` даёт ему 6; 19 — это `CF_MAX`, граница стандартного набора,
+/// а не формат. Ошибка стоила того, что настоящий TIFF не попадал ни в «содержимое», ни в тип
+/// буфера: картинка в формате TIFF считалась пустотой и затиралась без предупреждения.
+const CF_TIFF: u32 = 6;
+/// Палитра к 256-цветному растру: это `HPALETTE`, а не блок глобальной памяти.
+const CF_PALETTE: u32 = 9;
 const CF_DSPBITMAP: u32 = 0x82;
 const CF_DSPMETAFILEPICT: u32 = 0x83;
 const CF_DSPENHMETAFILE: u32 = 0x8E;
@@ -103,15 +108,25 @@ fn is_content_format(id: u32, name: &str) -> bool {
 
 /// Форматы, чья «ручка» — не блок глобальной памяти, а объект Windows или указатель на структуру OLE.
 ///
-/// `GlobalLock`/`GlobalSize` к ним неприменимы: вызов на `HBITMAP` или `HENHMETAFILE` портит кучу и
-/// обрывает процесс без паники. Замерено 2026-12-05 (`.sandbox/npp/live7.log` + `.sandbox/wer.txt`):
-/// снимок экрана, положенный .NET-приложением (`DataObject`, `System.Drawing.Bitmap`, `CF_BITMAP`,
-/// `Ole Private Data`), дал в слушателе `Application Error`, исключение `0xc0000374`
-/// (`STATUS_HEAP_CORRUPTION`) в `ntdll.dll` ровно на шаге снимка буфера.
+/// `GlobalLock`/`GlobalSize` к ним неприменимы: вызов на `HBITMAP`, `HENHMETAFILE` или `HPALETTE`
+/// портит кучу и обрывает процесс без паники. Замерено 2026-12-05 (`.sandbox/npp/live7.log` +
+/// `.sandbox/wer.txt`): снимок экрана, положенный .NET-приложением (`DataObject`,
+/// `System.Drawing.Bitmap`, `CF_BITMAP`, `Ole Private Data`), дал в слушателе `Application Error`,
+/// исключение `0xc0000374` (`STATUS_HEAP_CORRUPTION`) в `ntdll.dll` ровно на шаге снимка буфера.
+/// `CF_PALETTE` (9) в том же списке: палитра кладётся рядом с 256-цветным растром, и это `HPALETTE`.
 const OBJECT_HANDLE_NAMES: &[&str] = &["DataObject", "Ole Private Data"];
 
 fn is_object_handle(id: u32, name: &str) -> bool {
-    matches!(id, CF_BITMAP | CF_ENHMETAFILE) || OBJECT_HANDLE_NAMES.contains(&name)
+    matches!(id, CF_BITMAP | CF_ENHMETAFILE | CF_PALETTE) || OBJECT_HANDLE_NAMES.contains(&name)
+}
+
+/// Доверять ли пустому перечню форматов.
+///
+/// `EnumClipboardFormats` отвечает 0 и когда форматов нет, и когда перечисливание сорвалось: само по
+/// себе число ни о чём не говорит. Второй сигнал — тип буфера, который [`WinClipboard::peek`] посчитал
+/// отдельным открытым сеансом: если он содержимое видел, пустой перечень позже — сбой, а не пустота.
+fn empty_listing_is_honest(seen: BufferKind) -> bool {
+    seen == BufferKind::Empty
 }
 
 /// Зарегистрированные имена растровых форматов: стандартного id у них нет, отличить можно только
@@ -228,6 +243,10 @@ pub struct WinClipboard {
     backup: Vec<(u32, Vec<u8>)>,
     /// Тип буфера **на момент снимка** — по нему `restore` решает, чем именно возвращать содержимое.
     backup_kind: BufferKind,
+    /// Тип буфера по последнему `peek` — независимое свидетельство, что содержимое там было. Нужно
+    /// затем, чтобы отличить «буфер правда пуст» от сорванного перечисления (см.
+    /// [`WinClipboard::list_formats`]).
+    seen_kind: BufferKind,
     /// Отличает «снимок пуст, потому что буфер пуст» от «снимок никто не делал».
     snapshot_taken: bool,
 }
@@ -243,6 +262,7 @@ impl Default for WinClipboard {
             wait_rounds: 16,
             backup: Vec::new(),
             backup_kind: BufferKind::Empty,
+            seen_kind: BufferKind::Empty,
             snapshot_taken: false,
         }
     }
@@ -331,6 +351,7 @@ impl WinClipboard {
                 CF_ENHMETAFILE => "CF_ENHMETAFILE",
                 CF_DIBV5 => "CF_DIBV5",
                 CF_TIFF => "CF_TIFF",
+                CF_PALETTE => "CF_PALETTE",
                 _ => return format!("формат #{id}"),
             }
             .to_string()
@@ -553,6 +574,10 @@ impl WinClipboard {
     /// Принять такую пустоту с первого чтения означало бы снять пустой снимок и потом очистить
     /// буфер пользователя вместо его восстановления. Непустой список сомнения не вызывает.
     fn read_blocks(&self, listed: &[(u32, String)]) -> Result<Vec<FormatRead>, BackendError> {
+        if listed.is_empty() {
+            // Перечитывать нечего: пустой перечень уже разобран в [`WinClipboard::list_formats`].
+            return Ok(Vec::new());
+        }
         let mut attempt = 0;
         loop {
             let session = self.session()?;
@@ -574,6 +599,10 @@ impl WinClipboard {
 
     /// Только перечень форматов с именами, без единого обращения к чужим ручкам. Из него считают
     /// [`buffer_kind`] **до** снимка байт: тип решает, что вообще имеет смысл копировать.
+    ///
+    /// Ошибкой возвращается только один случай: пустой список второй подряд, когда предыдущий `peek`
+    /// тип буфера видел. Для конвейера это надежнее «пустого снимка» — последний означал бы, что
+    /// позже мы очистим буфер вместо возврата содержимого.
     fn list_formats(&self) -> Result<Vec<(u32, String)>, BackendError> {
         let mut attempt = 0;
         loop {
@@ -587,6 +616,18 @@ impl WinClipboard {
             };
             drop(session);
             if !listed.is_empty() || attempt >= 1 {
+                // Пусто со второй попытки. Это «буфер пуст» только если и недавний `peek` ничего не
+                // видел: он открывал буфер отдельным сеансом и является независимым свидетелем. Если
+                // он содержимое показал, а перечень его не отдаёт — перечисливание сорвалось, и
+                // принимать такую пустоту нельзя: снимок «пустой буфер» позже означал бы
+                // `EmptyClipboard` вместо возврата пользовательского содержимого (пункт 2.8 аудита
+                // 2026-12-08).
+                if listed.is_empty() && !empty_listing_is_honest(self.seen_kind) {
+                    return Err(BackendError::Clipboard(format!(
+                        "перечисление форматов пустое, хотя peek видел тип «{}» — буфер не трогаем",
+                        self.seen_kind.label()
+                    )));
+                }
                 return Ok(listed);
             }
             attempt += 1;
@@ -617,6 +658,9 @@ impl Clipboard for WinClipboard {
             .map(|(_, name)| name.clone())
             .collect::<Vec<_>>();
         let whole_line = extra.iter().any(|name| is_line_copy_marker(name));
+        // Запоминаем тип: если снимок позже увидит пустое перечисление, именно эта запись решит, был
+        // ли буфер пуст на самом деле (см. [`WinClipboard::list_formats`]).
+        self.seen_kind = kind;
         Ok(Peek {
             text,
             extra,
@@ -628,10 +672,11 @@ impl Clipboard for WinClipboard {
     /// Копируем байты всех форматов. Что не отдалось даже после просьбы отрисовать, уходит в `lost`;
     /// из него отдельно считаем `lost_content` — только по потере содержимого ядро отказывается
     /// трогать буфер (см. [`is_content_format`]).
+    ///
+    /// Снимок публикуется только в самом конце, когда перечень и байты действительно получены. Иначе
+    /// сорванная попытка оставляла бы состояние «снимок сделан и он пуст», и следующий `restore`
+    /// ради такого снимка стирал буфер пользователя, рапортуя успех (пункт 2.7 аудита 2026-12-08).
     fn snapshot(&mut self) -> Result<Backup, BackendError> {
-        self.backup.clear();
-        self.backup_kind = BufferKind::Empty;
-        self.snapshot_taken = true;
         // Сначала — только перечень форматов и его классификация. Тип буфера нужен **до** чтения
         // байт: он решает, что вообще осмысленно копировать и чем потом возвращать (см.
         // [`buffer_kind`] и [`WinClipboard::restore`]).
@@ -639,6 +684,9 @@ impl Clipboard for WinClipboard {
         let kind = buffer_kind(&listed);
         let read = self.read_blocks(&listed)?;
 
+        // Черновик снимка: в `self.backup` он переедет последней строкой, когда все Windows-вызовы
+        // отработают.
+        let mut backup: Vec<(u32, Vec<u8>)> = Vec::new();
         let mut captured = Vec::new();
         let mut lost: Vec<(u32, String)> = Vec::new();
         let mut pending = Vec::new();
@@ -650,7 +698,7 @@ impl Clipboard for WinClipboard {
             }
             match bytes {
                 Some(bytes) => {
-                    self.backup.push((id, bytes));
+                    backup.push((id, bytes));
                     captured.push(name);
                 }
                 None => {
@@ -672,7 +720,7 @@ impl Clipboard for WinClipboard {
             for (id, name) in pending {
                 match rendered.get(&id) {
                     Some(bytes) => {
-                        self.backup.push((id, bytes.clone()));
+                        backup.push((id, bytes.clone()));
                         captured.push(name);
                     }
                     // Формат заявлен, но данных не отдаёт ничем: вернуть его мы не сможем.
@@ -697,7 +745,11 @@ impl Clipboard for WinClipboard {
             .filter(|(id, _)| !(*id == CF_BITMAP && image_kind))
             .map(|(_, name)| name.clone())
             .collect();
+        // И только теперь снимок считается состоявшимся: до этих трёх строк любой отказ оставлял
+        // прежний снимок нетронутым, а `restore` — молчащимся на `snapshot_taken == false`.
+        self.backup = backup;
         self.backup_kind = kind;
+        self.snapshot_taken = true;
         Ok(Backup {
             captured,
             lost: lost.into_iter().map(|(_, name)| name).collect(),
@@ -800,10 +852,12 @@ impl Clipboard for WinClipboard {
 #[cfg(test)]
 mod tests {
     use super::{
-        CF_BITMAP, CF_DIB, CF_HDROP, CF_LOCALE, CF_NULL, CF_TEXT, CF_UNICODETEXT, WinClipboard,
-        buffer_kind, is_content_format, is_line_copy_marker, is_object_handle, is_text_format,
+        CF_BITMAP, CF_DIB, CF_DIBV5, CF_ENHMETAFILE, CF_HDROP, CF_LOCALE, CF_METAFILEPICT, CF_NULL,
+        CF_OEMTEXT, CF_PALETTE, CF_TEXT, CF_TIFF, CF_UNICODETEXT, Duration, WinClipboard,
+        buffer_kind, empty_listing_is_honest, is_content_format, is_line_copy_marker,
+        is_object_handle, is_text_format,
     };
-    use switch_core::clipboard::{BufferKind, Clipboard};
+    use switch_core::clipboard::{Backup, BufferKind, Clipboard};
 
     /// Буфер обмена один на всю машину, а тесты ядра гоняются в разных потоках. Замок не даёт двум
     /// прогонам полезть в один буфер одновременно: иначе один пишет HTML, второй в это же время
@@ -1098,5 +1152,229 @@ mod tests {
         );
         cb.restore().unwrap();
         assert_eq!(cb.peek().unwrap().text, before.text);
+    }
+
+    #[test]
+    fn standard_ids_and_their_classes_follow_winuser_h() {
+        // Пункт 1.2 аудита 2026-12-08: `CF_TIFF` жил значением 19 — это `CF_MAX`, граница набора, а
+        // не формат. Таблица держит все стандартные id вместе: ошибка в одной цифре меняет
+        // классификацию целого формата молча, ни один другой тест на неё не наткнётся.
+        let table: &[(u32, &str)] = &[
+            (CF_NULL, "CF_NULL"),
+            (CF_TEXT, "CF_TEXT"),
+            (CF_BITMAP, "CF_BITMAP"),
+            (CF_METAFILEPICT, "CF_METAFILEPICT"),
+            (CF_TIFF, "CF_TIFF"),
+            (CF_OEMTEXT, "CF_OEMTEXT"),
+            (CF_DIB, "CF_DIB"),
+            (CF_PALETTE, "CF_PALETTE"),
+            (CF_UNICODETEXT, "CF_UNICODETEXT"),
+            (CF_ENHMETAFILE, "CF_ENHMETAFILE"),
+            (CF_HDROP, "CF_HDROP"),
+            (CF_LOCALE, "CF_LOCALE"),
+            (CF_DIBV5, "CF_DIBV5"),
+        ];
+        let ids = [
+            CF_TEXT,
+            CF_BITMAP,
+            CF_METAFILEPICT,
+            CF_TIFF,
+            CF_OEMTEXT,
+            CF_DIB,
+            CF_PALETTE,
+            CF_UNICODETEXT,
+            CF_ENHMETAFILE,
+            CF_HDROP,
+            CF_LOCALE,
+            CF_DIBV5,
+        ];
+        // Порядок и значения — WinUser.h: 1, 2, 3, 6, 7, 8, 9, 13, 14, 15, 16, 17.
+        assert_eq!(ids, [1, 2, 3, 6, 7, 8, 9, 13, 14, 15, 16, 17]);
+        // Имена система встроенным форматам не выдаёт, поэтому подписываем их сами (см. format_name).
+        for (id, want) in table {
+            assert_eq!(unsafe { WinClipboard::format_name(*id) }, *want, "id {id}");
+        }
+        // Классификация, от которой зависит решение «трогать буфер или нет».
+        assert!(is_content_format(CF_TIFF, "CF_TIFF"));
+        assert!(is_object_handle(CF_PALETTE, "CF_PALETTE"));
+        assert!(!is_content_format(CF_PALETTE, "CF_PALETTE"));
+        assert_eq!(
+            buffer_kind(&[(CF_TIFF, "CF_TIFF".to_string())]),
+            BufferKind::Image,
+            "TIFF — картинка, а не пустота"
+        );
+    }
+
+    #[test]
+    fn a_lost_tiff_blocks_the_pipeline_and_a_palette_does_not() {
+        // TIFF — содержимое: если его байты не снялись, вернуть буфер мы не сможем и лезть в него
+        // нельзя. Палитра — спутник растра (как локаль у текста): её потеря повод написать в журнал,
+        // но не останавливать перекодировку.
+        let tiff_lost = Backup {
+            captured: vec!["CF_UNICODETEXT".into()],
+            lost: vec!["CF_TIFF".into()],
+            lost_content: vec!["CF_TIFF".into()],
+            kind: BufferKind::Mixed,
+        };
+        assert!(!tiff_lost.is_safe_to_replace());
+        let palette_lost = Backup {
+            captured: vec!["CF_UNICODETEXT".into()],
+            lost: vec!["CF_PALETTE".into()],
+            lost_content: Vec::new(),
+            kind: BufferKind::Text,
+        };
+        assert!(palette_lost.is_safe_to_replace());
+    }
+
+    #[test]
+    fn an_empty_listing_is_trusted_only_after_an_empty_peek() {
+        // Пункт 2.8 аудита 2026-12-08: пустой перечень после второй попытки — «буфер пуст» только
+        // когда `peek` тоже ничего не видел. Иначе это сорванное перечисление, и снимок по нему
+        // позже очистил бы буфер вместо возврата содержимого.
+        assert!(empty_listing_is_honest(BufferKind::Empty));
+        for kind in [
+            BufferKind::Text,
+            BufferKind::Image,
+            BufferKind::Files,
+            BufferKind::Mixed,
+        ] {
+            assert!(
+                !empty_listing_is_honest(kind),
+                "peek видел «{}» — пустому перечню доверять нельзя",
+                kind.label()
+            );
+        }
+    }
+
+    #[test]
+    fn a_torn_snapshot_leaves_the_buffer_alone() {
+        // Пункт 2.7 аудита 2026-12-08. Прежде `snapshot` помечал снимок состоявшимся до перечисления
+        // и чтения байтов: отказ посередине оставлял состояние «снимок есть, он пуст», и следующий
+        // `restore` ради такого снимка стирал буфер, возвращая Ok. Проверка на настоящем буфере:
+        // чужая нить держит его открытым, и `session()` у нас обязан отказать (тот же приём, что в
+        // `a_panicking_session_still_frees_the_clipboard`).
+        with_real_clipboard(|cb| {
+            cb.set_formats(&[(CF_UNICODETEXT, utf16_with_nul("снято страховкой"))])
+                .expect("положить текст в буфер");
+            let good = cb.snapshot().expect("снимок открытого буфера");
+            assert_eq!(good.kind, BufferKind::Text);
+
+            let (held_tx, held_rx) = std::sync::mpsc::channel::<()>();
+            let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+            let holder = std::thread::spawn(move || {
+                let holder = WinClipboard::new();
+                let Ok(session) = holder.session() else {
+                    return;
+                };
+                let _ = held_tx.send(());
+                let _ = release_rx.recv();
+                drop(session);
+            });
+            if held_rx.recv_timeout(Duration::from_secs(2)).is_err() {
+                // Буфер не удержали: без захвата проверка ничего не доказывает, а вешать прогон
+                // нельзя. Отпускаем нить и выходим — остальные проверки очереди 2 не реальные.
+                let _ = release_tx.send(());
+                let _ = holder.join();
+                eprintln!("пропуск: чужая нить не смогла открыть буфер");
+                return;
+            }
+
+            // `tries` маленький: ждать освобождения мы не должны, нам нужен именно отказ.
+            let mut torn = WinClipboard {
+                tries: 3,
+                pause: Duration::from_millis(5),
+                ..WinClipboard::default()
+            };
+            let outcome = torn.snapshot();
+            let _ = release_tx.send(());
+            let _ = holder.join();
+
+            assert!(outcome.is_err(), "сорванный снимок обязан вернуть ошибку");
+            assert!(!torn.snapshot_taken, "несостоявшийся снимок не публикуется");
+            torn.restore()
+                .expect("восстановить несостоявшийся снимок — ничего не сделать");
+            assert_eq!(
+                torn.read_back(CF_UNICODETEXT)
+                    .and_then(|bytes| WinClipboard::utf16_text(&bytes))
+                    .as_deref(),
+                Some("снято страховкой"),
+                "буфер стёрт восстановлением несостоявшегося снимка"
+            );
+
+            // А прежний успешный снимок пережил сорванную попытку и возвращается как обычно.
+            cb.restore().expect("вернуть снятое");
+            assert_eq!(
+                cb.peek().expect("peek после возврата").text.as_deref(),
+                Some("снято страховкой")
+            );
+        });
+    }
+
+    #[test]
+    #[ignore = "кладёт в буфер настоящий CF_TIFF и создаёт HPALETTE"]
+    fn a_tiff_block_and_a_palette_survive_the_snapshot() {
+        // Живая половина пунктов 1.2–1.3 аудита 2026-12-08: таблицы классификации проверяются
+        // unit-тестами, а `HPALETTE` в буфере — это настоящий `GlobalLock` на чужой ручке, и он
+        // обязан не произойти. Палитра кладётся как объект, поэтому единственный способ проверить
+        // правку — положить её так, как кладёт приложение.
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::Graphics::Gdi::{CreatePalette, LOGPALETTE, PALETTEENTRY};
+        use windows::Win32::System::DataExchange::{EmptyClipboard, SetClipboardData};
+
+        with_real_clipboard(|cb| {
+            let session = cb.session().expect("открыть буфер");
+            // SAFETY: буфер открыт этим потоком; блок TIFF делаем сами, палитру отдаём буферу.
+            let (put_tiff, put_palette) = unsafe {
+                let cleared = EmptyClipboard();
+                let tiff = WinClipboard::put_bytes(CF_TIFF, b"II*\0\x2c\x00\x00\x00");
+                let palette = LOGPALETTE {
+                    palVersion: 0x300,
+                    // Массив в `LOGPALETTE` объявлен одним элементом: длина настоящая задаётся
+                    // счётчиком выше, и для проверки достаточно одной записи.
+                    palNumEntries: 1,
+                    palPalEntry: [PALETTEENTRY {
+                        peRed: 0x80,
+                        peGreen: 0x80,
+                        peBlue: 0x80,
+                        peFlags: 0,
+                    }],
+                };
+                let hpalette = CreatePalette(&palette);
+                // Владение ручкой после успеха переходит к буферу: `DeleteObject` не нужен.
+                let put = if hpalette.is_invalid() {
+                    Err(windows::core::Error::from_thread())
+                } else {
+                    SetClipboardData(CF_PALETTE, Some(HANDLE(hpalette.0 as *mut _)))
+                };
+                (cleared.and(tiff), put)
+            };
+            drop(session);
+            put_tiff.expect("очистить буфер и положить CF_TIFF");
+            put_palette.expect("положить HPALETTE как CF_PALETTE");
+
+            let backup = cb
+                .snapshot()
+                .expect("снимок не имеет права падать на ручке-объекте");
+            assert!(
+                backup.captured.iter().any(|name| name == "CF_TIFF"),
+                "TIFF не снят: {:?}",
+                backup.captured
+            );
+            assert_eq!(
+                backup.kind,
+                BufferKind::Image,
+                "TIFF — картинка: {backup:?}"
+            );
+            assert!(
+                backup.lost.iter().any(|name| name == "CF_PALETTE"),
+                "палитра обязана числиться потерей: {:?}",
+                backup.lost
+            );
+            assert!(
+                backup.is_safe_to_replace(),
+                "потеря палитры не повод отказываться: {:?}",
+                backup.lost_content
+            );
+        });
     }
 }
