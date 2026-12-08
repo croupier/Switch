@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::thread::sleep;
 use std::time::Duration;
 
-use windows::Win32::Foundation::{HANDLE, HGLOBAL};
+use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::System::Com::{
     CoInitializeEx, DVASPECT_CONTENT, FORMATETC, STGMEDIUM, TYMED_HGLOBAL,
 };
@@ -203,6 +203,19 @@ fn is_line_copy_marker(name: &str) -> bool {
 /// но данных в этот момент не отдал: такие мы потом просим через OLE.
 type FormatRead = (u32, String, Option<Vec<u8>>);
 
+/// Открытый сеанс буфера: закрывает его при выходе из области видимости.
+///
+/// Создаётся только через [`WinClipboard::session`] — иначе легко забыть `close` на ветке отказа.
+struct Session<'a> {
+    owner: &'a WinClipboard,
+}
+
+impl Drop for Session<'_> {
+    fn drop(&mut self) {
+        self.owner.close();
+    }
+}
+
 /// Буфер обмена текущего пользователя.
 ///
 /// `tries`/`pause` — сколько ждать освобождения буфера, `wait_rounds` — сколько раз опросить его в
@@ -238,6 +251,17 @@ impl Default for WinClipboard {
 impl WinClipboard {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Открыть буфер и закрыть его в `Drop` (пункт 2.2 аудита 2026-12-06 про страховку RAII).
+    ///
+    /// Все `?` в методах ниже стоят до открытия, и всё же полагаться на порядок строк в каждом
+    /// новом методе — значит однажды оставить буфер открытым: паника между `open()` и `close()`
+    /// держит буфер занятым до выхода процесса, а это ломает чужой Ctrl+C у человека, который про
+    /// нашу программу ничего не знает.
+    fn session(&self) -> Result<Session<'_>, BackendError> {
+        self.open()?;
+        Ok(Session { owner: self })
     }
 
     /// Открыть буфер с повторами: конкурент (проводник, браузер) держит его доли секунды.
@@ -353,26 +377,35 @@ impl WinClipboard {
     /// однократный `OpenClipboard` отвечает `ERROR_ACCESS_DENIED (0x80070005)`.
     #[cfg(test)]
     fn read_back(&self, id: u32) -> Option<Vec<u8>> {
-        self.open().expect("открытие буфера для проверки");
+        let session = self.session().expect("открытие буфера для проверки");
         // SAFETY: буфер открыт этим потоком.
         let bytes = unsafe { Self::copy_format(id, &Self::format_name(id)) };
-        self.close();
+        drop(session);
         bytes
     }
 
     /// Положить байты в буфер под своим id. Вызывать только с открытым (и очищенным) буфером.
     unsafe fn put_bytes(id: u32, bytes: &[u8]) -> WinResult<()> {
-        // SAFETY: блок аллоцируем ровно под копию; после SetClipboardData он принадлежит системе.
+        // SAFETY: блок аллоцируем ровно под копию; после успешного SetClipboardData он принадлежит
+        // системе, и трогать его нельзя. До этого момента блок наш, и любая ветка отказа обязана его
+        // освободить (пункт 2.2 аудита 2026-12-06): раньше `SetClipboardData(...)?` выходил из функции
+        // с висящим блоком — по утечке на каждую неудачную запись формата. Отказы не редкость:
+        // конкурент держит буфер, и `EmptyClipboard` тогда отвечает отказом.
         unsafe {
             let block = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
             let dst = GlobalLock(block) as *mut u8;
             if dst.is_null() {
                 let _ = GlobalUnlock(block);
+                let _ = GlobalFree(Some(block));
                 return Err(WinError::from_thread());
             }
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
             let _ = GlobalUnlock(block);
-            SetClipboardData(id, Some(HANDLE(block.0)))?;
+            if let Err(err) = SetClipboardData(id, Some(HANDLE(block.0))) {
+                // Освобождать можно только нашего блока: при успехе он уже принадлежит буферу.
+                let _ = GlobalFree(Some(block));
+                return Err(err);
+            }
             Ok(())
         }
     }
@@ -412,7 +445,7 @@ impl WinClipboard {
     /// «копирование из браузера»: текст плюс `HTML Format` плюс свой формат.
     #[cfg(test)]
     fn set_formats(&mut self, items: &[(u32, Vec<u8>)]) -> Result<(), BackendError> {
-        self.open()?;
+        let session = self.session()?;
         // SAFETY: буфер открыт этим потоком.
         let failed = unsafe {
             let mut failed = Vec::new();
@@ -427,7 +460,7 @@ impl WinClipboard {
             }
             failed
         };
-        self.close();
+        drop(session);
         if failed.is_empty() {
             Ok(())
         } else {
@@ -522,7 +555,7 @@ impl WinClipboard {
     fn read_blocks(&self, listed: &[(u32, String)]) -> Result<Vec<FormatRead>, BackendError> {
         let mut attempt = 0;
         loop {
-            self.open()?;
+            let session = self.session()?;
             // SAFETY: буфер открыт этим потоком.
             let read = unsafe {
                 listed
@@ -530,7 +563,7 @@ impl WinClipboard {
                     .map(|(id, name)| (*id, name.clone(), Self::copy_format(*id, name)))
                     .collect::<Vec<_>>()
             };
-            self.close();
+            drop(session);
             if !read.is_empty() || attempt >= 1 {
                 return Ok(read);
             }
@@ -544,7 +577,7 @@ impl WinClipboard {
     fn list_formats(&self) -> Result<Vec<(u32, String)>, BackendError> {
         let mut attempt = 0;
         loop {
-            self.open()?;
+            let session = self.session()?;
             // SAFETY: буфер открыт этим потоком.
             let listed = unsafe {
                 Self::format_ids()
@@ -552,7 +585,7 @@ impl WinClipboard {
                     .map(|id| (id, Self::format_name(id)))
                     .collect::<Vec<_>>()
             };
-            self.close();
+            drop(session);
             if !listed.is_empty() || attempt >= 1 {
                 return Ok(listed);
             }
@@ -564,7 +597,7 @@ impl WinClipboard {
 
 impl Clipboard for WinClipboard {
     fn peek(&mut self) -> Result<Peek, BackendError> {
-        self.open()?;
+        let session = self.session()?;
         // SAFETY: буфер только что открыт этим потоком.
         let (text, listed) = unsafe {
             let listed = Self::format_ids()
@@ -573,7 +606,7 @@ impl Clipboard for WinClipboard {
                 .collect::<Vec<_>>();
             (Self::read_text(), listed)
         };
-        self.close();
+        drop(session);
         // Тип считаем по полному перечню форматов — до того, как вообще коснулись чужих ручек:
         // именно он решает, чем потом возвращать буфер (см. [`buffer_kind`]).
         let kind = buffer_kind(&listed);
@@ -678,10 +711,10 @@ impl Clipboard for WinClipboard {
     /// Ошибку Win32 не тащим через `?` наружу: тип результата у метода — `BackendError`, а он из
     /// ядра про Windows-ошибки ничего не знает. Поэтому код ошибки собираем в текст сами.
     fn set_text(&mut self, text: &str) -> Result<(), BackendError> {
-        self.open()?;
+        let session = self.session()?;
         // SAFETY: буфер открыт этим потоком.
         let error = unsafe { EmptyClipboard().and_then(|()| Self::write_text(text)).err() };
-        self.close();
+        drop(session);
         match error {
             None => Ok(()),
             Some(err) => Err(BackendError::Clipboard(format!(
@@ -706,7 +739,7 @@ impl Clipboard for WinClipboard {
             return Ok(());
         }
         let snapshot = self.backup.clone();
-        self.open()?;
+        let session = self.session()?;
         // SAFETY: буфер открыт этим потоком; пишем только свои копии байтов.
         let failed = unsafe {
             let mut failed = Vec::new();
@@ -736,7 +769,7 @@ impl Clipboard for WinClipboard {
             }
             failed
         };
-        self.close();
+        drop(session);
         if failed.is_empty() {
             Ok(())
         } else {
@@ -803,6 +836,28 @@ mod tests {
             bytes.extend_from_slice(&unit.to_le_bytes());
         }
         bytes
+    }
+
+    #[test]
+    fn a_panicking_session_still_frees_the_clipboard() {
+        // Вторая половина пункта 2.2 аудита 2026-12-06 (страховка RAII): если паника случилась
+        // между `open()` и `close()`, буфер обязан освободиться. Без `Drop` наш процесс держал бы
+        // его до выхода, и Ctrl+C в любом приложении перестал бы работать — человек увидел бы
+        // «сломанный буфер обмена», не подозревая про перекодировщика.
+        let _lock = lock_clipboard();
+        let cb = WinClipboard::new();
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _session = cb.session().expect("открыть буфер для теста");
+            panic!("авария в середине сеанса");
+        }))
+        .is_err();
+        assert!(panicked, "тест обязан упасть внутри сеанса");
+        // Проверяем с ДРУГОЙ нити: пока буфер открыт первой, `OpenClipboard` чужой нити откажет,
+        // и «успешно открыли» означает, что наш сеанс действительно закрылся в `Drop`.
+        let freed = std::thread::spawn(|| WinClipboard::new().session().is_ok())
+            .join()
+            .expect("нить проверки жива");
+        assert!(freed, "буфер остался открытым после паники");
     }
 
     #[test]
