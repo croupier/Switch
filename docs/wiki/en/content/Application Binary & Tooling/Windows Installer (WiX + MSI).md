@@ -36,7 +36,7 @@ The installer area holds the manifest, the orchestration script, and the assets 
 - `installer/product.wxs` — WiX v4 product definition using `WixToolset.UI.wixext`.
 - `installer/build.ps1` — one-command orchestration script used during release builds.
 - `installer/license-ru.rtf` — MIT license text rendered on the `LicenseAgreementDlg` page.
-- `installer/bitmap/banner.bmp` (105 270 bytes) and `installer/bitmap/dialog.bmp` (156 118 bytes) — wizard artwork as 8-bit BMP.
+- `installer/bitmap/banner.bmp` (105 270 bytes) and `installer/bitmap/dialog.bmp` (156 118 bytes) — wizard artwork as 8-bit BMP.
 
 The three generated assets come from `tools/make-installer-art.py`. The generator is deterministic: re-running it reproduces the committed bytes, which was measured by comparing MD5 sums before and after a regeneration.
 
@@ -154,6 +154,8 @@ Three details of that row are measurements rather than assumptions:
 3. `UPGRADINGPRODUCTCODE` is excluded so that a major update cannot leave autostart switched off. The installation path does not change, so the existing value survives the upgrade on its own.
 
 `Return="ignore"` is deliberate: clearing a convenience key is a wish, not a correctness requirement, and a failure of that process must not roll the uninstall back.
+
+The flip side was measured by the 2026-12-08 audit (item 2.23): `--autostart off` also removes a `Stale` path, so uninstalling the MSI copy switches off the **portable** copy's autostart. The CLI behavior is deliberate (with a comment in `main.rs:693-694`); the call from the MSI is not. The plan is to clear the entry only when it points at the exe being removed. See [2026-12-08 Audit: Installer Measurements and Finish-Up Plan](#2026-12-08-audit-installer-measurements-and-finish-up-plan).
 
 Keeping the value out of the MSI's `Registry` table is what makes repair safe. A repair re-applies the registry values a package authors — that is the `u` bit of `REINSTALLMODE`, documented as “apply all registry keys and values that are written to HKEY_CURRENT_USER” — so an MSI-owned `Run` entry would return after a user switched autostart off in the tray. Measured on 2026-12-08 with `msiexec /f "{ProductCode}" /qn REINSTALLMODE=pecms`: repair left a manually deleted entry absent and a tray-enabled entry intact. With the value owned by the program this outcome does not depend on the mode string at all.
 
@@ -318,7 +320,7 @@ The MSI registers application metadata in the Windows Add/Remove Programs table.
 | `banner.bmp` | `Binary/WixUI_Bmp_Banner` | 493×212, 8-bit indexed; landing palette — graphite `#10171C`, mint `#7CE7B2` |
 | `dialog.bmp` | `Binary/WixUI_Bmp_Dialog` | 497×312, 8-bit indexed; the tray sign glyph scaled from `crates/ui/icons` |
 
-`wix msi validate` on the finished package reports no ICE08 finding for these two streams (105 270 and 156 118 bytes); the accepted findings remain ICE38 ×2 and ICE91 ×4.
+`wix msi validate` on the finished package reports no ICE08 finding for these two streams (105 270 and 156 118 bytes); the accepted findings remain ICE38 ×2 and ICE91 ×4.
 
 **Section sources**
 - [product.wxs:166-177](file://installer/product.wxs#L166-L177)
@@ -431,7 +433,7 @@ stateDiagram-v2
 
 [No sources needed since this diagram summarizes documented upgrade, repair, and uninstall transitions implied by the manifest and script behavior]
 
-Measured transitions on 2026-12-08 (WiX 7.0.1, `qexSwitcher-0.3.1-win-x64.msi`, 2 961 408 bytes, md5 `3170b81c…`):
+Measured transitions on 2026-12-08 (WiX 7.0.1, `qexSwitcher-0.3.1-win-x64.msi`, 2 961 408 bytes, md5 `3170b81c…`):
 
 | Scenario | Observed result |
 |---|---|
@@ -595,13 +597,13 @@ There are no circular dependencies between the installer and the compiled binari
 
 The installer is small and fast by design:
 
-- Three binaries, one JSON file, one RTF license, and two 8-bit wizard bitmaps (105 270 and 156 118 bytes).
+- Three binaries, one JSON file, one RTF license, and two 8-bit wizard bitmaps (105 270 and 156 118 bytes).
 - One embedded CAB.
 - One immediate custom action, executed only during uninstall; no deferred, elevated, or nested-engine actions.
 - No download steps.
 - No large embedded images beyond `AppIcon.ico` (ARP metadata) and the two wizard bitmaps.
 
-Replacing the placeholder artwork grew the package from 2 727 936 bytes (0.3.1 before the change) to 2 961 408 bytes — roughly 233 472 bytes of palette BMP data for a wizard the user actually looks at once.
+Replacing the placeholder artwork grew the package from 2 727 936 bytes (0.3.1 before the change) to 2 961 408 bytes — roughly 233 472 bytes of palette BMP data for a wizard the user actually looks at once.
 
 Compilation costs dominate duration, not MSI assembly. Splitting the listener and UI compilations avoids pulling an unnecessary GUI dependency into the listener and makes each cargo phase independently testable. Staging happens once per build, and `wix build` consumes a minimal directory tree.
 
@@ -670,6 +672,37 @@ Two operational notes from the 2026-12-08 runs. `/l*v` logs are Unicode — read
 - [product.wxs:43-180](file://installer/product.wxs#L43-L180)
 - [config.rs:173-261](file://crates/core/src/config.rs#L173-L261)
 - [make-installer-art.py:1-135](file://tools/make-installer-art.py#L1-L135)
+
+### 2026-12-08 Audit: Installer Measurements and Finish-Up Plan
+
+The audit ([docs/audit-2026-12-08.md](file://docs/audit-2026-12-08.md), §1, §2 “Installer”, §8) measured a working build of the installer cycle and found defects that change the contract described above. The `StartApp` measurements refer to a working build with an application-launch action; the committed manifest at the time of the audit schedules only `AutostartOff`.
+
+| № | Defect | Measurement / mechanism |
+|---|---|---|
+| 1.1 | the install hangs on `StartApp` with `Return="ignore"` | an exe CustomAction with `Return="ignore"` is type 82, a **synchronous wait for the direct child**; `switch.exe` lives forever, so `/i` and `/qn` never return a code and other MSIs get 1618. Killing pid 25716 completed the transaction instantly. `asyncWait` (type 146) also waits; the only working escapes are `asyncNoWait` or a short-lived launcher |
+| 2.21 | `config.json` belongs to a removed component | a full uninstall wipes `config.json` (only `switch.log` / `switch-ui.log` remain): lost hotkeys and a repeated “first run” after reinstall. `NeverOverwrite` does not protect against uninstall. The program detects the first run by the `settings_seen` mark in the config (the settings window is opened by the program, not by the MSI), so a removed config also means a repeated settings window |
+| 2.22 | `ProductCode="*"` without `AllowSameVersionUpgraded` | rebuilding the same version produced **two** ARP registrations (`{CD94B1C2-…}`, `{E21ED2C3-…}`), both removed with code 0; the version is taken from `Cargo.toml` without a bump check. The “reinstall the same version” cycle is invalid in this form |
+| 2.23 | uninstall calls `--autostart off`, which also removes a `Stale` path | uninstalling the MSI copy switches off the portable copy's autostart; the CLI behavior is deliberate, the call from the MSI is not |
+| 2.24 | the manifest comments contradict the measurements and themselves | “per-user writes ARP to HKLM”, “ignore = asynchronous”. Where a per-user install writes ARP (HKCU vs HKLM) and what happens under an elevated msiexec needs a measurement in the cycle. An elevated msiexec pulls the files and HKCU into a foreign context, and `PostMessageW` upward across integrity levels is blocked by UIPI |
+
+Finish-up plan (roadmap queue 1, separate commits in the same branch):
+
+1. `--start-listener` in `switch-app`: check the instance mutex; if a listener is alive — exit 0; otherwise raise a **detached** copy of itself (`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`, `Stdio::null()` ×3) and exit within ~50 ms. Add it to the mutually exclusive mode list and to `usage()`.
+2. `StartApp` in `product.wxs` calls `--start-listener`; correct the “asynchronous ignore” comment to the measured behavior.
+3. Acceptance measurement: `msiexec /i … /qn` returns in **< 3 s**, the listener is alive, the journal contains the start line. Separately check whether the MSI kills the detached grandchild after the launcher exits.
+4. Move `config.json` out of the removed component (a separate component with `NeverOverwrite` and no uninstall removal) so a reinstall keeps the hotkeys.
+5. `AllowSameVersionUpgraded="yes"` + a fixed `ProductCode` per version (or an explicit version-bump check in `build.ps1`) so a rebuild does not multiply registrations.
+6. `AutostartOff` on uninstall clears the entry **only if it points at the exe being removed**.
+7. Rebuild `.sandbox/msi-cycle.ps1`: each version is built **once**, the file is reused; the scenario install → edit config → reinstall the same version → upgrade to the next one → uninstall, checking config survival and the number of ARP entries.
+8. Measure where a per-user install writes ARP (HKCU vs HKLM) and what happens under an elevated msiexec; fix the `product.wxs:9-11` comment accordingly and, if needed, forbid elevated installation (`ALLUSERS`/condition).
+
+Queue 1 acceptance criteria: silent install < 3 s with a live listener; same-version reinstall = one ARP entry; config survives uninstall; the full cycle is green.
+
+**Section sources**
+- [audit-2026-12-08.md](file://docs/audit-2026-12-08.md)
+- [product.wxs:9-11](file://installer/product.wxs#L9-L11)
+- [product.wxs:96-107](file://installer/product.wxs#L96-L107)
+- [main.rs:687-698](file://crates/app/src/main.rs#L687-L698)
 
 ## Conclusion
 

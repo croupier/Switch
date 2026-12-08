@@ -345,6 +345,8 @@ There is also a subtle self-post detail: the thread posts `WM_QUIT` to itself fr
 
 The dual `FindWindowExW` call (once in `owner()` for the pid hint, once inside `post` right before posting) models the race explicitly: the listener window can die between the two, and the second lookup turns that window into a concrete error text rather than crashing on a null window. This distinction is deliberately emphasized in the `post` doc comment: success yields the listener's pid because the caller displays exactly that number, not the sender's. The two roles are separate processes, and confusing them costs minutes when debugging which listener received a reload request.
 
+Measurements and caveats from the 2026-12-08 audit ([docs/audit-2026-12-08.md](file://docs/audit-2026-12-08.md)). The layer reviews' claim that “`FindWindowExW(None, None, …)` does not find a message-only window, so `--signal reload`, `Pause` and `Takeover` do not work” (labelled critical) was **refuted** by a live measurement: at 21:33:19 the signal arrived — the journal shows «ipc: пришёл сигнал Reload от pid 26712», and listener 28112 restarted as 35856; on this Windows the search with a `NULL` parent does find the window. A separate defect (item 2.11): the `RegisterWindowMessageW` result is unchecked (`ipc.rs:88-96`, `:370`) — on failure id = 0 = `WM_NULL`, `PostMessageW` succeeds, the CLI prints “applied”, and the listener received nothing. The audit confirmed the “one `spawn` per process” contract as documented (`ipc.rs:137-138`) rather than a defect; the IPC integration test (raise a receiver in a thread, send `Reload` from another thread, wait for the journal line) is the first priority of audit §6 and also insures the refuted item.
+
 ```mermaid
 sequenceDiagram
     participant Sender as "Sender Process<br/>switch --signal reload"
@@ -505,6 +507,7 @@ The following table maps symptoms to likely causes and resolutions.
 | Takeover leaves a stale icon | Polite exit timed out and `owner()` matched the pid, so `TerminateProcess` ran and killed the listener | `main.rs` `acquire_listener` — the leftover tray icon remains until cursor hovers |
 | Recoding wakes up while the recording window is still open | `Pause`/`Resume` pid mismatch, so the watchdog believed the settings window had died | `main.rs` `set_muted` and `spawn_watchdog` |
 | Reload does nothing despite no error | The listener handled `Reload` by setting `RESTART` and exiting; if `restart_self` fails, no new copy starts | `main.rs` `notify_reload` and the restart block after `run` |
+| The CLI prints “signal … sent” but the listener journal has no «ipc: пришёл сигнал …» line | A `RegisterWindowMessageW` failure is unchecked: id = 0 = `WM_NULL`, `PostMessageW` succeeds (2026-12-08 audit, item 2.11) | `message_id()` and `post` in `ipc.rs`; the priority IPC integration test (audit §6) |
 
 ### Common Failure Modes in Detail
 

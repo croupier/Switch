@@ -207,6 +207,8 @@ Common pitfall: passing `--send` while no listener is running produces no visibl
 - **Exit behavior**: the injector sleeps `--linger-ms` (default 700 ms) after all sends then calls `std::process::exit(0)`.
 - **Interaction**: mutually exclusive with `--set-hotkey`, `--set-double-hotkey`, `--signal`, `--pause`; excluded by spy/signal checks. Requires at least one rule unless an explicit spec is given.
 
+A critical caveat from the 2026-12-08 audit (item 1.4): the mode goes through `acquire_listener`, so with a live listener it sends `Takeover` and displaces it, and the injector thread ends with `std::process::exit(0)` — after the self-test no listener is left at all, and hotkeys silently stop working without a single line shown to the user. Queue 3 of the audit roadmap requires the mode to refuse to run while the mutex is held (or to run without `Takeover`); until it is fixed, start the listener again after `--selftest`.
+
 Examples:
 - `switch --selftest ""` — use the combo recorded in config.
 - `switch --selftest "rctrl" --count 2` — send twice with the default gap.
@@ -337,6 +339,8 @@ The `pid {}` value comes from `switch_win::ipc::post(signal)`, which resolves th
 On `--cfg(not(windows))`, `send_signal` returns `Err("сигналы работающему слушателю пока умеет отправлять только Windows")`; this is **not** a panic — it is a plain `Result::Err` string that `main()` surfaces as `switch:` on stderr and `FAILURE` as the exit code.
 
 Note: the `usage()` block lists all four signals (`reload`, `takeover`, `pause`, `resume`) explicitly in its examples. `--signal pause` and `--signal resume` are recognized by parsing and handled by the listener's `Signal::Pause` / `Signal::Resume` variants (window classes `QEX.Switch.pause` and `QEX.Switch.resume`), which the mute/resume machinery in the listener applies via `set_muted()` → `Engine::set_muted`. `--pause` itself is a separate internal flag described below.
+
+Signal delivery was verified by a live measurement on 2026-12-08: `--signal reload` reached the running listener — the journal shows «ipc: пришёл сигнал Reload от pid 26712», and listener 28112 restarted as 35856. The layer reviews' claim that `FindWindowExW(None, …)` cannot find a message-only window and the signals do not work was **refuted** by that measurement. A separate audit caveat (item 2.11): the `RegisterWindowMessageW` result in `ipc.rs` is unchecked — on failure id = 0 = `WM_NULL`, `PostMessageW` succeeds, and the CLI prints success although the listener received nothing.
 
 - **Interaction**: mutually exclusive with every other action flag (`--send`, `--selftest`, `--record`, `--spy`, `--consume`, `--init`, `--pause`).
 
@@ -523,6 +527,8 @@ flowchart TD
 - Notes on flag naming insensitivity, recording workflow, tray menu, intercept-check procedure with `--spy-keys`, what `--autostart` writes and why the scheduler is not used, the second-instance restriction, console gate, clipboard pipeline steps 1.1–1.5, selection restoration, `--settle-ms` rationale, config format and fields (including `log_file`, `log_max_bytes`, `caps_switches_layout`, `caps_hold_ms`, and `recode_switches_layout`), and journal/config location.
 
 The help branch prints it verbatim via `print!(usage())`. The error branch embeds it under `switch: <err>\n\n`.
+
+The 2026-12-08 audit (item 2.16) notes that the help is incomplete: `usage()` does not describe `--help`, `--config`, `--restarts` and `--pause`, although the parser accepts them.
 
 **Section sources**
 - [main.rs:2047-2174](file://crates/app/src/main.rs#L2047-L2174)

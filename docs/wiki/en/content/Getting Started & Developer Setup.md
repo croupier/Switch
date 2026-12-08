@@ -152,7 +152,7 @@ Launches `--set-hotkey` in a waitable child process. During recording you press 
 Same interaction model as option 2, but writes the `double_hotkey` field instead. Only one key is expected — pressing it twice within the configured window triggers the double rule.
 
 ### Option 4 — Self-test: send a combo back
-Prompts for a combination (empty = use the config's hotkey) and how many times to send it (default 2). It then invokes `--selftest "<combo>" --count "<times>"`. Inside the app, if `--selftest` was given, it injects synthetic keystrokes itself and simultaneously starts listening, so you see whether the listener detects its own input. Note that during self-test `ignore_injected` is temporarily disabled, otherwise synthetic `SendInput` events would be dropped immediately.
+Prompts for a combination (empty = use the config's hotkey) and how many times to send it (default 2). It then invokes `--selftest "<combo>" --count "<times>"`. Inside the app, if `--selftest` was given, it injects synthetic keystrokes itself and simultaneously starts listening, so you see whether the listener detects its own input. Note that during self-test `ignore_injected` is temporarily disabled, otherwise synthetic `SendInput` events would be dropped immediately. A caveat from the 2026-12-08 audit (item 1.4): `--selftest` displaces a live listener (it sends `Takeover`) and leaves nobody behind after the injector exits — hotkeys stop working until the listener is started again via menu option 1.
 
 ### Option 5 — Open config in Notepad++ / Notepad
 Resolves the previously queried config path and opens it with Notepad++. Falls back to plain Notepad if Notepad++ is absent.
