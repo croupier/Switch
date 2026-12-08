@@ -934,6 +934,30 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_outside_one_and_two_presses_never_arms() {
+        // Пункт 5 аудита 2026-12-06: `press_count` вне {1, 2} — за границей того, что отдаёт
+        // конфиг (`Config::rules()` строит только 1 и 2). Такое правило обязано вести себя как
+        // отсутствующее: не взводиться, не срабатывать и не прятать нажатия. Иначе рука,
+        // поправившая JSON на «три тапа», получила бы молчаливое срабатывание на втором.
+        for count in [0u8, 3, 4] {
+            let mut e = engine("rctrl", count, 350, true);
+            for i in 0..5u64 {
+                let at = i * 100;
+                let out_down = e.on_key(down(RCTRL, at));
+                let out_up = e.on_key(up(RCTRL, at + 5));
+                assert!(
+                    out_down.fires.is_empty() && out_up.fires.is_empty(),
+                    "press_count = {count}: тап в {at} мс выдал срабатывание"
+                );
+                assert!(
+                    !out_down.consume && !out_up.consume,
+                    "press_count = {count}: незнакомое правило спрятало нажатие"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn consume_off_keeps_everything_visible() {
         let mut e = engine("rctrl", 2, 350, false);
         e.on_key(down(RCTRL, 0));
