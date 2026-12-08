@@ -12,6 +12,11 @@ use switch_core::record::{self, Capture, Note};
 // на macOS и Linux свой лоток, свои библиотеки и свой этап.
 #[cfg(windows)]
 mod tray;
+// Тот же тумблер на macOS — отдельный модуль, а не `cfg`-ветка внутри `tray`: на Windows трей живёт
+// на своей нити (главный занят циклом сообщений хука), на macOS наоборот главный поток отдаётся
+// `NSApp.run()`, а перехват уезжает на рабочую нить. Разные каркасы при одинаковых пунктах меню.
+#[cfg(target_os = "macos")]
+mod tray_macos;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -1112,8 +1117,9 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         );
         spawn_signals(journal, &engine);
     }
-    // На macOS иконки в лотке ещё нет, а приёмник сигналов нужен с первого этапа: без него не
-    // доходят ни `--signal reload`, ни просьба окна настройки притупить перехват.
+    // Приёмник сигналов поднимается ДО трея: на macOS иконка забирает главный поток и не отдаёт его,
+    // пока процесс жив (см. `tray_macos::run` ниже), поэтому без запущенного приёмника `--signal
+    // reload` и просьба окна настройки притупить перехват просто некому было бы приходить.
     #[cfg(target_os = "macos")]
     if opts.selftest.is_none() {
         spawn_signals(journal, &engine);
@@ -1128,6 +1134,10 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     // нажатий — на время прохода движок не получал событий и отпускания хоткея не видел. Клонируем
     // до `handler`, потому что дальше `engine` уходит в замыкание хука.
     let engine_worker = Arc::clone(&engine);
+    // Ручка на движок для трея: дальше `engine` уходит в замыкание обработчика клавиш, а иконке нужно
+    // своё чтение и запись состояния. На Windows это не требуется — её трей поднимается до `handler`.
+    #[cfg(target_os = "macos")]
+    let engine_tray = Arc::clone(&engine);
     // Обработчик вызывается из потока хука, поэтому движок и отправка событий в рабочий поток
     // спрятаны за `Arc<Mutex<..>>`. Возвращаемое `Control` говорит хуку, что делать с нажатием.
     let handler: EventHandler = Arc::new(std::sync::Mutex::new(move |ev: KeyEvent| -> Control {
@@ -1212,13 +1222,17 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         }
     }));
 
-    // Способы управления зависят от платформы. На macOS иконки в лотке ещё нет, а бандл из
-    // LaunchAgent не держит консоли: строка про «левый клик в трее» и Ctrl+C отправила бы человека
-    // искать то, чего в этом запуске не существует.
+    // Способы управления зависят от платформы. Бандл macOS из LaunchAgent консоли не держит: строка
+    // про Ctrl+C отправила бы человека искать то, чего в этом запуске не существует.
     #[cfg(target_os = "windows")]
     let controls = "в трее: левый клик — пауза/включить, правый — меню: одиночный хоткей, двойной \
                     хоткей, три галочки, Выход; в консоли ещё и Ctrl+C";
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    let controls = "в строке состояния: левый клик — пауза/включить, правый — меню: одиночный хоткей, \
+                    двойной хоткей, три галочки, Выход; в консоли ещё и Ctrl+C";
+    // Для Linux смысл прежний («иконки нет»): ветка просто перестала накрывать macOS, иначе две
+    // строки объявили бы `controls` дважды.
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let controls = "управление: правка конфига и `--signal reload|takeover`, журнал — switch.log; \
                     иконки в лотке ещё нет";
     journal.line(&format!("listen: ожидание клавиш ({controls})"));
@@ -1274,11 +1288,30 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
     // циклом главной нити, а трей, приёмник сигналов и рабочий поток уже жили на своих.
     let tap = thread::Builder::new()
         .name("tap".to_string())
-        .spawn(move || backend.listen(handler))
+        .spawn(move || {
+            let out = backend.listen(handler);
+            // Тап умер — по `stop_listen()`, по отказу прав или по панике внутри. На macOS об этом
+            // обязан узнать главный поток: `NSApp.run()` держал бы процесс живым с мёртвым
+            // перехватом, и сигнал Reload выглядел бы как зависание программы.
+            #[cfg(target_os = "macos")]
+            platform::app::request_stop();
+            out
+        })
         .map_err(|e| format!("не поднял нить слушателя: {e}"))?;
-    // Пока macOS-трея нет, главной нити ждать больше нечего, поэтому здесь просто `join`. С шагом
-    // 6.2 на macOS этот `join` уедет за ранлуп: сначала `NSApp.run()` вернёт управление по «Выходу»,
-    // потом будет остановлен тап.
+    // Трей забирает главный поток и держит его до тех пор, пока не попросят выйти — по пункту «Выход»
+    // или по смерти тапа (см. `request_stop` выше). Отказ трея перехват не отменяет: без иконки
+    // программа остаётся управляемой конфигом и `--signal`, поэтому просто ждём тап, как на Windows.
+    #[cfg(target_os = "macos")]
+    if opts.selftest.is_none() {
+        match tray_macos::run(Arc::clone(journal), Arc::clone(&engine_tray), loaded.path.clone()) {
+            // Иконка снята штатно. Тап мог и пережить её (человек вышел из меню, а не из программы),
+            // поэтому останавливаем явно: `stop_listen` по уже мёртвому циклу сообщений безвреден.
+            Ok(()) => platform::stop_listen(),
+            Err(err) => journal.line(&format!(
+                "tray error: {err} — перехват живёт без иконки, ждём его завершения"
+            )),
+        }
+    }
     let result = match tap.join() {
         Ok(result) => result,
         // Паника внутри `listen` — не штатный выход: без этой строки журнал обрывался бы посреди

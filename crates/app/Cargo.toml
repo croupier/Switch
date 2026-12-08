@@ -20,6 +20,10 @@ windows.workspace = true
 # Слой macOS: event tap вместо низкоуровневого хука. Имя модуля в коде одно (`platform`), поэтому
 # разница между ОС остаётся видна только в этих двух секциях и в `cfg`.
 switch-mac.workspace = true
+# Шаг 6.2: иконка в строке состояния. Тот же крейт, что на Windows, и те же пункты меню, но цикл
+# AppKit ведёт главный поток (muda строит NSMenu только на нём). `default-features = false` — иначе
+# затягивает `libappindicator`-комплект для Linux.
+tray-icon = { version = "0", default-features = false }
 # `setsid` при перезапуске: без своей сессии новый слушатель умирает от SIGHUP, когда закрывается
 # терминал, поднявший программу.
 libc.workspace = true

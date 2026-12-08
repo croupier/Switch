@@ -51,13 +51,30 @@ pub struct IconState {
     pub height: f64,
 }
 
+/// Мы на главном потоке процесса?
+///
+/// Спрашивает [`crate::app`] для трея заранее: `muda` на чужой нити не возвращает ошибку, а падает
+/// на `expect` внутри `Menu::new()` (muda 0.22.2, `platform_impl/macos/mod.rs:125`) — то есть
+/// ломает процесс вместо того, чтобы оставить перехват клавиш без иконки.
+pub fn on_main_thread() -> bool {
+    MainThreadMarker::new().is_some()
+}
+
 /// Прочитать состояние иконки у AppKit, а не у себя.
 ///
 /// Живой проверке шага 6.2 нужен именно внешний ответ: `TrayIcon::icon_is_template()` возвращает
 /// тот самый флаг, который мы положили в `set_icon_templated` (tray-icon 0.27.0,
 /// `platform_impl/macos/mod.rs:629` — чтение `self.attrs`), и проверять им нечего. Здесь же
 /// читается `isTemplate` у того `NSImage`, который реально висит на кнопке.
-pub fn icon_state(item: &NSStatusItem, mtm: MainThreadMarker) -> Result<IconState, String> {
+///
+/// `MainThreadMarker` берём внутри, а не принимаем параметром: у `crates/app` нет своей зависимости
+/// от `objc2-app-kit`, и просить его называть типы AppKit значило бы завести второй комплект
+/// связанных черт в общем манифесте. Вне главного потока картинки и нет — там `NSStatusItem`
+/// всё равно не создать.
+pub fn icon_state(item: &NSStatusItem) -> Result<IconState, String> {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return Err("состояние иконки читается на главном потоке".to_string());
+    };
     let button = item
         .button(mtm)
         .ok_or("у элемента строки состояния нет кнопки")?;
@@ -68,6 +85,27 @@ pub fn icon_state(item: &NSStatusItem, mtm: MainThreadMarker) -> Result<IconStat
         width: size.width,
         height: size.height,
     })
+}
+
+/// Одинарный это клик по иконке или второй удар двойного.
+///
+/// `tray-icon` на macOS различия не знает: обработчику приходит пара «вниз/вверх» на КАЖДОЕ
+/// нажатие (platform_impl/macos/mod.rs, методы `mouseDown:`/`mouseUp:`; `TrayIconEvent::DoubleClick`
+/// этим бекендом не создаётся вовсе — grep по файлу даёт ноль совпадений). Значит двойной клик
+/// перевернул бы состояние дважды, и человек увидел бы «кликаю — ничего не происходит» — ровно тот
+/// дефект, что на Windows лечился флагом `suppress`. Удары считает сама AppKit в `clickCount`, и
+/// поле он держит актуальным, пока мы сидим внутри вызвавшего нас метода, — поэтому читаем
+/// `currentEvent` здесь, а не заводим свой таймер между кликами.
+///
+/// `false` — когда события нет: не главный поток, теста без цикла, клавиатурный вызов пункта.
+pub fn is_double_click() -> bool {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return false;
+    };
+    let Some(event) = NSApplication::sharedApplication(mtm).currentEvent() else {
+        return false;
+    };
+    event.clickCount() >= 2
 }
 
 /// Поднять `NSApplication` и крутить его цикл на вызывающем потоке, пока не попросили выход.
