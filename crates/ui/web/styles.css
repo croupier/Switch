@@ -294,7 +294,7 @@ body {
   font-size: 12px;
 }
 
-/* Курсивная «i» в кружке: курсор help говорит «это наводят», а не «это нажимают». */
+/* «i» в кружке: курсор help говорит «это наводят», а не «это нажимают». */
 .flag-info {
   align-items: center;
   border: 1px solid var(--graphite-line);
@@ -303,8 +303,7 @@ body {
   cursor: help;
   display: inline-flex;
   flex: none;
-  font-size: 11px;
-  font-style: italic;
+  font-size: 12px;
   font-weight: 700;
   height: 16px;
   justify-content: center;
