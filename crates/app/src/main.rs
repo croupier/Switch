@@ -76,6 +76,26 @@ static DELIVERING: AtomicBool = AtomicBool::new(false);
 /// выходит (пункт 2.5 аудита 2026-12-06).
 static WORKER_DEAD: AtomicBool = AtomicBool::new(false);
 
+/// Сколько раз подряд слушатель имеет право поднять себя сам после смерти рабочего потока
+/// (Этап 3.4 плана релиза). Дальше программа гасит иконку и ждёт человека: если поток умирает
+/// снова и снова, причина в самом окружении (чужой хук, блокированный буфер обмена), и новый
+/// экземпляр её не лечит — он только моргает значок в лотке.
+#[cfg(windows)]
+const MAX_WORKER_RESTARTS: u32 = 2;
+
+/// После этого времени работы счётчик попыток обнуляется. Нужно, чтобы единичный сбой сегодня
+/// вечером не складывался с единичным сбоем через месяц: человек получает два перезапуска на
+/// каждую аварию, а не два на всё время жизни установки.
+#[cfg(windows)]
+const RESTART_WINDOW: Duration = Duration::from_secs(600);
+
+/// Флаг и ожидание для нити-наблюдателя: [`worker_gone`] только поднимает флаг и будит её, а
+/// решение останавливать цикл хука принимает она сама
+#[cfg(windows)]
+static WORKER_DIED: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+#[cfg(windows)]
+static WORKER_DIED_CV: std::sync::Condvar = std::sync::Condvar::new();
+
 /// Журнал текущего запуска для хука паники: `std::panic::set_hook` ставится один раз на процесс и
 /// никакого контекста не получает (см. [`set_journal`], [`install_panic_hook`]).
 static JOURNAL: std::sync::Mutex<Option<Arc<Journal>>> = std::sync::Mutex::new(None);
@@ -106,6 +126,10 @@ struct Options {
     /// в паузу. Новой копии нужно родиться уже притупленной, иначе между «вышел старый» и
     /// «поднялся новый» перекодировка проснётся прямо под набираемой комбинацией.
     pause: Option<u32>,
+    /// Внутренний счётчик: сколько раз подряд этот экземпляр был поднят программным перезапуском
+    /// после смерти рабочего потока. Нужен, чтобы отказ не превратился в бесконечную перезагрузку:
+    /// потолок задаёт [`MAX_WORKER_RESTARTS`].
+    restarts: u32,
     count: u8,
     gap_ms: u64,
     hold_ms: u64,
@@ -131,6 +155,7 @@ impl Default for Options {
             record: None,
             signal: None,
             pause: None,
+            restarts: 0,
             spy: false,
             spy_ms: 0,
             consume: false,
@@ -269,19 +294,48 @@ pub fn main() -> ExitCode {
     // Пункт 2.5 аудита 2026-12-06: слушатель работает без окна, поэтому паника обязана попасть в
     // журнал, а не только в stderr, который при запуске из трея не читает никто.
     install_panic_hook(&journal);
+    let started = std::time::Instant::now();
     let result = run(&loaded, &journal, &opts);
+    // Этап 3.4 плана релиза: рабочий поток умер — перекодировать некому, слушать клавиши дальше
+    // бессмысленно. Вместо молчаливого выхода поднимаем копию себя: у нового экземпляра свой хук,
+    // свой трей и перечитанный конфиг. Потолок попыток нужен затем, что причину «поток падает
+    // сразу» перезапуск не лечит — такая программа только моргала бы значком в лотке.
+    #[cfg(windows)]
+    let revive = if WORKER_DEAD.load(Ordering::SeqCst) && !RESTART.load(Ordering::SeqCst) {
+        match worker_restart_plan(opts.restarts, started.elapsed()) {
+            Some(next) => {
+                journal.line(&format!(
+                    "worker: поднимаю новую копию (попытка {next}/{MAX_WORKER_RESTARTS})"
+                ));
+                RESTART.store(true, Ordering::SeqCst);
+                Some(next)
+            }
+            None => {
+                journal.line(&format!(
+                    "worker: перезапусков подряд уже {}/{MAX_WORKER_RESTARTS} — остаюсь \
+                     выключенным, запускай вручную",
+                    opts.restarts
+                ));
+                None
+            }
+        }
+    } else {
+        None
+    };
     // Сигнал Reload: конфиг на диске уже перезаписан нашей же утилитой, а текущий процесс держит
     // старые правила. Применяем его новым экземпляром: этот выходит, освобождая мьютекс
     // слушателя, и поднимает копию себя с теми же аргументами командной строки.
     #[cfg(windows)]
     if RESTART.load(Ordering::SeqCst) {
-        restart_self(&journal);
+        restart_self(&journal, revive.unwrap_or(opts.restarts));
     } else {
         // Выход без перезапуска — это вытеснение новым экземпляром или пункт меню «Выход». Свою
         // иконку и message-only окно снимаем здесь: `restart_self` делает это сам, а здесь иначе в
         // лотке повисла бы мёртвая иконка, и человек принял бы её за работающую программу.
         switch_win::ipc::shutdown();
-        tray::quit();
+        if !tray::quit() {
+            journal.line("tray: нить не вышла за ожидание — процесс уходит без неё");
+        }
     }
     if let Err(err) = result {
         journal.line(&format!("error: {err}"));
@@ -300,15 +354,24 @@ pub fn main() -> ExitCode {
 /// Аргументы передаём те же, с которыми запускали нас: `--config`, `--consume`, `--hold-ms` — всё,
 /// чем человек воспользовался. Конфиг при этом читается заново, поэтому запись хоткея через
 /// `--set-hotkey` применяется именно новым процессом.
+///
+/// `restarts` — что положить ребёнку в служебный `--restarts`: при Reload это текущее значение
+/// (перезапуск просил человек, счётчик не растёт), при смерти рабочего потока — следующий шаг
+/// цепочки, который посчитал [`worker_restart_plan`].
 #[cfg(windows)]
-fn restart_self(journal: &Journal) {
+fn restart_self(journal: &Journal, restarts: u32) {
     use std::os::windows::process::CommandExt;
     use std::process::Stdio;
 
     // Нас запустили как слушателя, поэтому окон и иконки может и не быть (например, в --selftest
     // их не ставят). Обе функции молча проходят по пустому слоту.
     switch_win::ipc::shutdown();
-    tray::quit();
+    if !tray::quit() {
+        // Ребёнок поднимется всё равно: мёртвая иконка в лотке — меньшее зло, чем слушатель,
+        // оставшийся без перекодировки. Строка нужна, чтобы «две иконки» читались как следствие
+        // таймаута, а не как новая коварная поломка.
+        journal.line("restart: нить трея не вышла за ожидание — иконка может пережить перезапуск");
+    }
     // Мьютекс экземпляра освобождается вместе с возвратом из run(), то есть до этого места.
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
@@ -331,13 +394,15 @@ fn restart_self(journal: &Journal) {
     // не получает (замер `--stdio-probe`), но задумано именно отсоединение.
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    // Собираем аргументы сами: служебный `--pause` из нашей же строки выбрасываем и добавляем
-    // актуальный pid окна. Иначе после второго сохранения подряд ребёнок унаследовал бы pid
-    // уже мёртвого окна и сторож снял бы паузу, не дождавшись человека.
+    // Собираем аргументы сами: служебные `--pause` и `--restarts` из нашей же строки выбрасываем и
+    // добавляем актуальные значения. Иначе после второго сохранения подряд ребёнок унаследовал бы
+    // pid уже мёртвого окна и сторож снял бы паузу, не дождавшись человека, а счётчик перезапусков
+    // рос бы вглубь цепочки быстрее, чем происходит что-либо плохое.
     let mut args: Vec<std::ffi::OsString> = Vec::new();
     let mut raw = std::env::args_os().skip(1);
     while let Some(arg) = raw.next() {
-        if arg.to_string_lossy().eq_ignore_ascii_case("--pause") {
+        let key = arg.to_string_lossy();
+        if key.eq_ignore_ascii_case("--pause") || key.eq_ignore_ascii_case("--restarts") {
             // Вместе с ключом выбрасываем и его значение.
             raw.next();
             continue;
@@ -349,6 +414,10 @@ fn restart_self(journal: &Journal) {
         args.push("--pause".into());
         args.push(muted.to_string().into());
     }
+    if restarts > 0 {
+        args.push("--restarts".into());
+        args.push(restarts.to_string().into());
+    }
     let child = std::process::Command::new(&exe)
         .args(&args)
         .stdin(Stdio::null())
@@ -358,7 +427,7 @@ fn restart_self(journal: &Journal) {
         .spawn();
     match child {
         Ok(child) => journal.line(&format!(
-            "restart: конфиг перечитает новый экземпляр (pid {})",
+            "restart: конфиг перечитает новый экземпляр (pid {}, перезапусков подряд {restarts})",
             child.id()
         )),
         Err(err) => {
@@ -1046,6 +1115,11 @@ fn run(loaded: &LoadedConfig, journal: &Arc<Journal>, opts: &Options) -> Result<
         .name("tap".to_string())
         .spawn(move || backend.listen(handler))
         .map_err(|e| format!("не поднял нить слушателя: {e}"))?;
+    // Наблюдатель поднимаем после тапа: до этого момента нити слушателя нет, и будить её нечего.
+    // Смысл один — смерть рабочего потока должна гасить хук сразу, а не на следующем нажатии
+    // (Этап 3.4 плана релиза).
+    #[cfg(windows)]
+    spawn_worker_watch(journal);
     // Пока macOS-трея нет, главной нити ждать больше нечего, поэтому здесь просто `join`. С шагом
     // 6.2 на macOS этот `join` уедет за ранлуп: сначала `NSApp.run()` вернёт управление по «Выходу»,
     // потом будет остановлен тап.
@@ -1128,7 +1202,67 @@ fn guarded(journal: &Journal, what: &'static str, body: impl FnOnce()) -> bool {
 fn worker_gone() {
     WORKER_DEAD.store(true, Ordering::SeqCst);
     #[cfg(windows)]
-    switch_win::stop_listen();
+    {
+        // Будим наблюдателя до своего stop_listen: если хук клавиатуры ещё не зарегистрирован
+        // (поток умер на старте), одиночный сигнал никуда не уходит, и только он повторит.
+        *WORKER_DIED.lock().unwrap_or_else(|p| p.into_inner()) = true;
+        WORKER_DIED_CV.notify_all();
+        switch_win::stop_listen();
+    }
+}
+
+/// Поднять нить, которая гасит слушателя сразу, как рабочий поток умер (Этап 3.4 плана релиза).
+///
+/// Без неё отказ виден только на следующем нажатии хоткея: поток хука замечает закрытый канал,
+/// когда пытается отправить задачу, а если перекодировка умерла до регистрации хука, нажатий
+/// можно ждать сколько угодно. Ожидание на condvar дешевле опроса по таймеру: нить просыпается
+/// ровно один раз и только по делу.
+#[cfg(windows)]
+fn spawn_worker_watch(journal: &Arc<Journal>) {
+    let journal = Arc::clone(journal);
+    let raised = thread::Builder::new()
+        .name("worker-watch".to_string())
+        .spawn(move || {
+            // Отравленный мьютекс — это паника внутри такой же паники: решение не меняется,
+            // наблюдатель всё равно должен попробовать остановить хук.
+            let mut guard = WORKER_DIED.lock().unwrap_or_else(|p| p.into_inner());
+            while !*guard {
+                guard = WORKER_DIED_CV
+                    .wait(guard)
+                    .unwrap_or_else(|p| p.into_inner());
+            }
+            drop(guard);
+            // Повторяем секунду: нить слушателя регистрирует хук асинхронно, и первый
+            // PostThreadMessage мог уйти в ещё пустой id. Дальше процесс всё равно умирает.
+            for _ in 0..10 {
+                switch_win::stop_listen();
+                thread::sleep(Duration::from_millis(100));
+            }
+        });
+    if let Err(err) = raised {
+        // Наблюдатель — подстраховка, а не условие работы: без него отказ обнаружится на первом
+        // нажатии, как и раньше. Молча терять его нельзя, иначе «почему не перезапустилось»
+        // читается как «хоткей сломался».
+        journal.line(&format!(
+            "worker: наблюдатель не поднялся ({err}) — отказ виден только по нажатию"
+        ));
+    }
+}
+
+/// Перезапускать ли себя после смерти рабочего потока и с каким счётчиком (Этап 3.4 плана релиза).
+///
+/// Возвращает значение для ключа `--restarts` нового экземпляра либо `None`, если перезапусков
+/// хватило. Решение вынесено из `main()`, потому что это арифметика над двумя числами, а проверять
+/// её иначе как подменяя счётчик — значит гонять живой процесс, который умеет только умирать
+/// по-настоящему.
+#[cfg(windows)]
+fn worker_restart_plan(attempts: u32, uptime: Duration) -> Option<u32> {
+    let base = if uptime >= RESTART_WINDOW {
+        0
+    } else {
+        attempts
+    };
+    (base < MAX_WORKER_RESTARTS).then_some(base + 1)
 }
 
 /// Запомнить журнал для паник: хук ставится один раз на процесс и контекста не получает, а
@@ -1173,7 +1307,11 @@ fn install_panic_hook(journal: &Arc<Journal>) {
             None => eprintln!("panic: {note}"),
         }
         if dead {
-            WORKER_DEAD.store(true, Ordering::SeqCst);
+            // Флаг мало поднять: цикл хука о нём не спрашивает, и без остановки слушателя отказ
+            // обнаружился бы только на следующем нажатии — то есть никогда, если поток умер на
+            // старте. `worker_gone` гасит нить хука, `run()` возвращается, и дальше решает тот самый
+            // перезапуск из Этапа 3.4 плана релиза.
+            worker_gone();
         }
     }));
 }
@@ -1958,6 +2096,9 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
             // Служебный ключ: его подставляет себе restart после Reload, чтобы новая копия
             // родилась уже притупленной (окно настройки в это время в фокусе).
             "pause" => opts.pause = Some(number(&arg, value(&arg)?)? as u32),
+            // Служебный счётчик перезапусков: его подставляет себе `restart_self` после смерти
+            // рабочего потока, чтобы цепочка «упал — поднялся — упал» имела предел.
+            "restarts" => opts.restarts = number(&arg, value(&arg)?)? as u32,
             "spyms" => opts.spy_ms = number(&arg, value(&arg)?)?,
             "consume" => opts.consume = true,
             // Имя ключа не подбираем: человек увидит ровно то, что набрал.
@@ -2028,6 +2169,18 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
             || opts.signal.is_some())
     {
         return Err("--pause работает только у слушателя".into());
+    }
+    // Тот же смысл у счётчика перезапусков: одноразовые режимы перезапускать себя не могут, и
+    // набранное вручную `--restarts 5` означало бы «я потом сдамся», чего человек не просил.
+    if opts.restarts > 0
+        && (opts.send.is_some()
+            || opts.selftest.is_some()
+            || opts.record.is_some()
+            || opts.spy
+            || opts.signal.is_some()
+            || opts.init)
+    {
+        return Err("--restarts работает только у слушателя".into());
     }
     Ok(opts)
 }
@@ -2170,6 +2323,8 @@ mod tests {
     use switch_core::journal::Journal;
 
     use super::{Arc, Options, RuleKind, guarded, parse_args};
+    #[cfg(windows)]
+    use super::{Duration, worker_restart_plan};
 
     fn flags(args: &[&str]) -> Options {
         // разобрать аргументы, упасть с объяснением при ошибке
@@ -2189,6 +2344,38 @@ mod tests {
             .config
             .expect("--config сохраняет путь");
         assert!(path.ends_with("a.json"));
+    }
+
+    #[test]
+    fn restarts_key_counts_for_the_listener_only() {
+        // Счётчик — служебный: его подставляет себе `restart_self`. Слушателю он разрешён, а
+        // одноразовому режиму не нужен: там сдаваться позже некому.
+        assert_eq!(flags(&["--restarts", "2"]).restarts, 2);
+        assert_eq!(flags(&[]).restarts, 0);
+        for args in [
+            ["--send", "ctrl+shift", "--restarts", "1"].as_slice(),
+            ["--selftest", "rctrl", "--restarts", "1"].as_slice(),
+            ["--init", "--restarts", "1"].as_slice(),
+        ] {
+            let err = parse_args(args.iter().map(|s| s.to_string()))
+                .err()
+                .expect(&format!("{args:?}: --restarts только слушателю"));
+            assert!(err.contains("--restarts"), "{err}");
+        }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn death_of_the_worker_restarts_the_listener_a_bounded_number_of_times() {
+        // Этап 3.4 плана релиза: поток перекодировки умер — слушатель поднимает копию себя, но
+        // цепочка ограничена, иначе отказ превратился бы в мигающий значок в лотке.
+        let short = Duration::from_secs(5);
+        let long = Duration::from_secs(601);
+        assert_eq!(worker_restart_plan(0, short), Some(1));
+        assert_eq!(worker_restart_plan(1, short), Some(2));
+        assert_eq!(worker_restart_plan(2, short), None);
+        // Прожил дольше окна — счётчик обнуляется: вчерашняя авария не должна съедать сегодняшнюю.
+        assert_eq!(worker_restart_plan(2, long), Some(1));
     }
 
     #[test]

@@ -137,18 +137,46 @@ After storing the `TrayIcon` into the `TRAY` `thread_local` slot and registering
 
 ### `quit()` / Shutdown Entry Points
 
-`quit()` performs a two-step teardown:
+`quit()` returns `bool` — whether the tray thread really finished inside the budget — and spends one
+bounded wait on both phases at once:
 
-1. Swap out `THREAD_ID` (reset to 0) and, if non-zero, call `PostThreadMessageW(WM_QUIT, …)` to the tray thread — this unblocks the `GetMessageW` loop since `PostQuitMessage` only works "from within".
-2. Take and join the stored worker handle, which drops the `TrayIcon` and removes it from the shell notification area.
+1. `THREAD_ID.swap(0)`; if the id is non-zero, post `WM_QUIT` to the tray thread once (`PostQuitMessage`
+   only works "from within", so a cross-thread stop needs the id).
+2. `worker.is_finished()`; when the thread has ended, take the handle, join it and return. There is no
+   unbounded `join()` — the thread may be sitting in the modal "Выйти?" question.
+
+Both phases share `WAIT_TICKS = 80` × `WAIT_TICK_MS = 25` ms, so two seconds per call rather than two
+seconds per phase. Two ceilings in a row cost the process 2.022 s in the ordinary case (measured
+2026-12-08): the loop was hunting an id that could not reappear, because `run()` zeroes `THREAD_ID`
+when the tray thread exits.
+
+Two further mechanisms cover a request that arrives before the thread owns a message queue:
+
+- `static QUIT_REQUESTED: AtomicBool` is set by `quit()` and cleared by `spawn()`. A thread that has
+  not reached its loop cannot receive a posted message, so on entry it reads the flag and posts
+  `WM_QUIT` to itself — the loop then ends before it starts.
+- `THREAD_ID` is published only after a probing `PeekMessageW(…, PM_NOREMOVE)`, because a thread's
+  message queue is created by the first `GetMessageW`/`PeekMessageW`. Publishing the id earlier left
+  a window in which `quit()` took a real id, the post was dropped for the queue that did not exist
+  yet, and the thread then sat in `GetMessageW` forever. That is the hang the worker-death restart
+  measured on 2026-12-08: the journal stopped right after "worker: поднимаю новую копию" while the
+  process stayed alive with a dead recoding pipeline.
+
+When `quit()` answers `false`, the caller writes it to the journal ("restart: нить трея не вышла за
+ожидание — иконка может пережить перезапуск"). The child is started anyway: a stale icon is a smaller
+evil than a listener without recoding, but two icons in the tray must read as a timeout, not as a new
+mystery.
 
 `tray::quit()` is called inside `restart_self()`, right after `switch_win::ipc::shutdown()`, and before spawning the child process. The ordering is deliberate: closing the message-only window and removing the icon first ensures the new instance doesn't pick up the stale one.
 
 The IPC handler in `main.rs` also invokes `switch_win::stop_listen()` from within the `Reload` branch, letting the hook thread's `listen` loop return so `run()` releases the instance mutex.
 
 **Section sources**
-- [tray.rs:345-356](file://crates/app/src/tray.rs#L345-L356)
-- [main.rs:286-354](file://crates/app/src/main.rs#L286-L354)
+- [tray.rs:221-227](file://crates/app/src/tray.rs#L221-L227)
+- [tray.rs:352-407](file://crates/app/src/tray.rs#L352-L407)
+- [tray.rs:804-833](file://crates/app/src/tray.rs#L804-L833)
+- [main.rs:328-340](file://crates/app/src/main.rs#L328-L340)
+- [main.rs:362-375](file://crates/app/src/main.rs#L362-L375)
 - [lib.rs:47-54](file://crates/win/src/lib.rs#L47-L54)
 
 ### Exit Confirmation ("Да/Нет")
@@ -408,12 +436,14 @@ sequenceDiagram
 Key ordering guarantees from the source comments:
 
 - `restart_self()` calls `switch_win::ipc::shutdown()` then `tray::quit()` **before** spawning the child. If it spawned first, the new process's `FindWindowExW` could match the exiting parent's window class, leaving a dead icon above the living one.
+- The same `restart_self()` serves the worker-death restart (see "Worker failure and bounded self-restart" in "Application Binary & Tooling"): it appends the service key `--restarts <n>` for the child and strips the old value from argv, so a chain of failures cannot grow the counter by itself.
 - `tray::quit()` posts `WM_QUIT` to the tray thread; `GetMessageW` returns ≤ 0, the loop exits, and `stop_listen()` wakes the hook thread.
 - `DETACHED_PROCESS` = `0x0000_0008` (corrected from `0x0000_0010`, which was `CREATE_NEW_CONSOLE`); combined with `CREATE_NEW_PROCESS_GROUP = 0x0000_0200`.
 
 **Section sources**
-- [main.rs:286-354](file://crates/app/src/main.rs#L286-L354)
-- [tray.rs:345-356](file://crates/app/src/tray.rs#L345-L356)
+- [main.rs:297-340](file://crates/app/src/main.rs#L297-L340)
+- [main.rs:362-430](file://crates/app/src/main.rs#L362-L430)
+- [tray.rs:352-407](file://crates/app/src/tray.rs#L352-L407)
 
 ## Balloon Confirmation UX
 

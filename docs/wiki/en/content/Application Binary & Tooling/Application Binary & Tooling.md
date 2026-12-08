@@ -452,6 +452,37 @@ stateDiagram-v2
 **Section sources**
 - [main.rs:219-322](file://crates/app/src/main.rs#L219-L322)
 
+### Worker failure and bounded self-restart
+
+The listener runs two threads with different failure modes. The hook thread only decides whether a
+combination matched; the `worker` thread owns the clipboard, the injected keys and the configured
+action. Losing the second one loses the product: the hotkey keeps being swallowed and nothing
+happens, which reads as "the hotkey broke" rather than as a dead pipeline.
+
+| Step | Mechanism | Journal line |
+|---|---|---|
+| Detection | The hook thread's `send` fails on a closed channel; `worker_gone()` sets `WORKER_DEAD` and calls `stop_listen()`, so `run()` returns an error | "worker: рабочий поток умер — перекодировка больше невозможна" |
+| Early detection | `worker-watch` waits on a condvar and repeats `stop_listen()` ten times every 100 ms: a worker that dies before the hook is registered leaves the single signal nowhere | — |
+| Decision | `worker_restart_plan(attempts, uptime)` compares the inherited counter with `MAX_WORKER_RESTARTS = 2` and starts from zero if the process lived longer than `RESTART_WINDOW = 600` s | — |
+| Restart | `restart_self()` relaunches the same exe with a fresh service key `--restarts <n+1>`, stripping the stale `--restarts` and `--pause` from argv first | "worker: поднимаю новую копию (попытка N/2)" |
+| Refusal | No attempt left: the process exits and the icon goes with it | "worker: перезапусков подряд уже N/2 — остаюсь выключенным, запускай вручную" |
+
+A `Reload` signal restarts the listener as well, but it does not move the counter — a person asked
+for reconfiguration, a failure did not. The ceiling exists because a restart cannot cure "the thread
+dies on startup"; such a build would only blink in the notification area, and two generations are
+enough to prove that. Measured 2026-12-08 on a scratch build whose worker panics immediately: three
+generations took 0.265 s in total, and one second after the refusal no `switch` process was left.
+
+Panic accounting stays separate. `install_panic_hook` journals every panic together with the thread
+name, and a panic inside a single recoding task does not end the worker at all — `guarded()` catches
+it per task, so the restart path is reserved for a thread that is genuinely gone.
+
+**Section sources**
+- [main.rs:84-97](file://crates/app/src/main.rs#L84-L97)
+- [main.rs:297-340](file://crates/app/src/main.rs#L297-L340)
+- [main.rs:362-430](file://crates/app/src/main.rs#L362-L430)
+- [main.rs:1202-1262](file://crates/app/src/main.rs#L1202-L1262)
+
 ### Interactive hotkey recording
 
 `record.rs` implements a dedicated recording flow:
@@ -723,6 +754,8 @@ Recording and spy modes avoid busy-waiting by using `recv_timeout` over the even
 | Spy keys see nothing | Listener is already consuming | Stop the consumer or inspect hook order; spy mode does not consume. |
 | Selftest appears silent | Synthetic input filtered by default | In selftest, `ignore_injected` is disabled by the run logic, but custom actions may still be absent or disabled. |
 | Reload had no effect | No listener, IPC window not found, or takeover route pending | Read stdout/stderr; reload sends a restart request, not a zero-downtime merge. |
+| Icon is alive, nothing is recoded | Worker thread died and the restart ceiling (2 per 600 s) is used up | Grep the journal for "worker: поднимаю новую копию" and "worker: перезапусков подряд уже 2/2", then start the listener by hand. |
+| Recoding works for two presses and stops | Same as above, caught mid-chain | The refusal line says how many restarts the chain already spent; `--restarts` is a service key and is not meant to be typed by hand. |
 | Edit button opened wrong file | Hardcoded filename assumption | Use the binary’s `--print-config` and `--print-log` paths. |
 | Orphaned listener after crash | Window/message loop did not clean up | Run the kill-and-start sequence from `switch.bat`. |
 
