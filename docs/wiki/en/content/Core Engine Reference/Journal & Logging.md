@@ -59,12 +59,12 @@ graph TB
 **Diagram sources**
 - [journal.rs:21-142](file://crates/core/src/journal.rs#L21-L142)
 - [config.rs:59-65](file://crates/core/src/config.rs#L59-L65)
-- [main.rs:218-235](file://crates/app/src/main.rs#L218-L235)
-- [main.rs:553-585](file://crates/app/src/main.rs#L553-L585)
+- [main.rs:233-253](file://crates/app/src/main.rs#L233-L253)
+- [main.rs:577-609](file://crates/app/src/main.rs#L577-L609)
 
 **Section sources**
 - [journal.rs:21-142](file://crates/core/src/journal.rs#L21-L142)
-- [main.rs:218-235](file://crates/app/src/main.rs#L218-L235)
+- [main.rs:233-253](file://crates/app/src/main.rs#L233-L253)
 
 ## Core Components
 
@@ -138,12 +138,12 @@ sequenceDiagram
 
 **Diagram sources**
 - [journal.rs:49-81](file://crates/core/src/journal.rs#L49-L81)
-- [main.rs:218-235](file://crates/app/src/main.rs#L218-L235)
-- [main.rs:988-1055](file://crates/app/src/main.rs#L988-L1055)
+- [main.rs:233-253](file://crates/app/src/main.rs#L233-L253)
+- [main.rs:1151-1208](file://crates/app/src/main.rs#L1151-L1208)
 
 **Section sources**
 - [journal.rs:49-124](file://crates/core/src/journal.rs#L49-L124)
-- [main.rs:218-235](file://crates/app/src/main.rs#L218-L235)
+- [main.rs:233-253](file://crates/app/src/main.rs#L233-L253)
 
 ## Detailed Component Analysis
 
@@ -215,12 +215,12 @@ The log destination originates from configuration rather than being hard-coded. 
 - The `--selftest` note about `ignore_injected` being temporarily disabled.
 - IPC signals, takeover messages, and reload notifications.
 
-Lifecycle writes also occur around restart handling: the process prints the command line used for the child, reports restart errors, and records when a reload signal was sent or rejected. Finally, `start_injector` and `deliver` write hook-start and rule-match lines, and `notify_reload` logs signal delivery outcomes.
+Lifecycle writes also occur around restart handling: the process prints the command line used for the child, reports restart errors, and records when a reload signal was sent or rejected. Finally, `start_injector` and `deliver` write hook-start and rule-match lines, and `notify_reload` logs signal delivery outcomes. Right after the journal is opened, `main()` installs the process-wide panic hook: the listener has no window and nobody reads `stderr` when the process starts from the tray, so `panic: …` with file and line goes into the journal, and the death of the worker thread adds the line `worker: рабочий поток умер — перекодировка больше невозможна` ([main.rs:251-253](file://crates/app/src/main.rs#L251-L253), [main.rs:1077-1108](file://crates/app/src/main.rs#L1077-L1108)).
 
 **Section sources**
-- [main.rs:218-235](file://crates/app/src/main.rs#L218-L235)
-- [main.rs:268-334](file://crates/app/src/main.rs#L268-L334)
-- [main.rs:553-585](file://crates/app/src/main.rs#L553-L585)
+- [main.rs:233-253](file://crates/app/src/main.rs#L233-L253)
+- [main.rs:286-352](file://crates/app/src/main.rs#L286-L352)
+- [main.rs:577-609](file://crates/app/src/main.rs#L577-L609)
 
 ### Integration Point 3 — Rule Match Writes (`deliver()` in `main.rs`)
 
@@ -229,7 +229,7 @@ Engine rules themselves do not call the journal directly. Instead, `engine.rs::o
 The `consume` field is resolved by the rule engine itself — decisions are made on key release, when held keys can finally be hidden retroactively — and is propagated into the `Fire` that reaches `deliver`. Consequently, a single matched rule produces exactly one `fired:` line whose `keys=` column lists every physical key involved, together with timestamps around recode and action phases. There is no per-completion firing loop; the journal reflects one emission per rule that actually fired.
 
 **Section sources**
-- [main.rs:988-1055](file://crates/app/src/main.rs#L988-L1055)
+- [main.rs:1151-1208](file://crates/app/src/main.rs#L1151-L1208)
 - [engine.rs:55-106](file://crates/core/src/engine.rs#L55-L106)
 - [engine.rs:441-466](file://crates/core/src/engine.rs#L441-L466)
 
@@ -239,14 +239,14 @@ The `consume` field is resolved by the rule engine itself — decisions are made
 
 **Section sources**
 - [action.rs:64-99](file://crates/core/src/action.rs#L64-L99)
-- [main.rs:1046-1054](file://crates/app/src/main.rs#L1046-L1054)
+- [main.rs:1199-1207](file://crates/app/src/main.rs#L1199-L1207)
 
 ### `--print-log` Display
 
 `main.rs` parses a `--print-log` flag into `Options.print_log`. During argument handling, if this flag is set the program prints the result of `config::log_path(opts.config.as_deref()).display()` and exits immediately with `ExitCode::SUCCESS`. Crucially, it does **not** create the log file — the config loader only reads it. This exists specifically so shell wrappers like `switch.bat` can tell the user where the log is located without launching the listener or touching the filesystem.
 
 **Section sources**
-- [main.rs:164-169](file://crates/app/src/main.rs#L164-L169)
+- [main.rs:179-184](file://crates/app/src/main.rs#L179-L184)
 - [config.rs:203-217](file://crates/core/src/config.rs#L203-L217)
 
 ### Sample Log Fragments
@@ -266,7 +266,7 @@ Every `fired:` line corresponds to exactly one matched rule, and the decision ab
 
 **Section sources**
 - [journal.rs:109-124](file://crates/core/src/journal.rs#L109-L124)
-- [main.rs:988-1055](file://crates/app/src/main.rs#L988-L1055)
+- [main.rs:1151-1208](file://crates/app/src/main.rs#L1151-L1208)
 
 ## Dependency Analysis
 
@@ -316,7 +316,7 @@ classDiagram
 **Diagram sources**
 - [journal.rs:30-45](file://crates/core/src/journal.rs#L30-L45)
 - [config.rs:59-65](file://crates/core/src/config.rs#L59-L65)
-- [main.rs:74-105](file://crates/app/src/main.rs#L74-L105)
+- [main.rs:89-120](file://crates/app/src/main.rs#L89-L120)
 
 **Section sources**
 - [journal.rs:30-142](file://crates/core/src/journal.rs#L30-L142)
@@ -338,7 +338,7 @@ Several characteristics follow directly from the implementation.
 
 **Section sources**
 - [journal.rs:54-81](file://crates/core/src/journal.rs#L54-L81)
-- [main.rs:553-585](file://crates/app/src/main.rs#L553-L585)
+- [main.rs:577-609](file://crates/app/src/main.rs#L577-L609)
 
 ## Troubleshooting Guide
 
@@ -353,10 +353,10 @@ Common symptoms and their origins:
 
 **Section sources**
 - [journal.rs:102-107](file://crates/core/src/journal.rs#L102-L107)
-- [main.rs:988-1055](file://crates/app/src/main.rs#L988-L1055)
-- [main.rs:583-585](file://crates/app/src/main.rs#L583-L585)
-- [main.rs:1489-1504](file://crates/app/src/main.rs#L1489-L1504)
-- [main.rs:164-169](file://crates/app/src/main.rs#L164-L169)
+- [main.rs:1151-1208](file://crates/app/src/main.rs#L1151-L1208)
+- [main.rs:607-609](file://crates/app/src/main.rs#L607-L609)
+- [main.rs:1640-1655](file://crates/app/src/main.rs#L1640-L1655)
+- [main.rs:179-184](file://crates/app/src/main.rs#L179-L184)
 
 ## Conclusion
 

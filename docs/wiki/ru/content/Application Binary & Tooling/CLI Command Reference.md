@@ -64,11 +64,11 @@ graph TB
 ```
 
 **Источники диаграмм**
-- [main.rs:1-94](file://crates/app/src/main.rs#L1-L94)
+- [main.rs:1-109](file://crates/app/src/main.rs#L1-L109)
 - [Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
 
 **Источники раздела**
-- [main.rs:1-94](file://crates/app/src/main.rs#L1-L94)
+- [main.rs:1-109](file://crates/app/src/main.rs#L1-L109)
 - [Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
 
 ## Ключевые компоненты
@@ -99,7 +99,7 @@ graph TB
 | `init` | `bool` | `false` | Создать конфигурацию по умолчанию и напечатать путь. |
 
 **Источники раздела**
-- [main.rs:74-105](file://crates/app/src/main.rs#L74-L105)
+- [main.rs:89-120](file://crates/app/src/main.rs#L89-L120)
 
 ## Обзор архитектуры
 
@@ -138,7 +138,7 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [main.rs:132-255](file://crates/app/src/main.rs#L132-L255)
+- [main.rs:147-273](file://crates/app/src/main.rs#L147-L273)
 
 ## Подробный разбор компонентов
 
@@ -154,13 +154,13 @@ flowchart TD
 6. **signal** — если `opts.signal.is_some()`, вызывается `send_signal(name)` и немедленный возврат (при успехе печатается текст, при ошибке — `switch: <err>`). Больше ничего не выполняется.
 7. **init** — если `opts.init`, то `config::load(opts.config.as_deref())` печатает диагностику в stderr (`конфиг создан значениями по умолчанию` или `конфиг уже был`, плюс предупреждения), затем `println!("{}", loaded.path.display())` уходит в stdout, и процесс завершается.
 8. **Загрузка** — обычное `config::load()`.
-9. **Журнал** — `Journal::open(resolve(&loaded.dir, &loaded.config.log_file), true)`, когда `log_file` непустой, иначе `Journal::console_only(true)`.
+9. **Журнал** — `Journal::open(resolve(&loaded.dir, &loaded.config.log_file), true)`, когда `log_file` непустой, иначе `Journal::console_only(true)`. Сразу после этого ставится процессный хук паники (`install_panic_hook`), чтобы текст паники ушёл в журнал, а не только в `stderr`.
 10. **run** — полный жизненный цикл слушателя/инъектора.
 
 Из-за этой цепочки в режимах короткого возврата (help, print-config, print-log, signal, init) флаги `--send`, `--selftest`, `--set-hotkey`, `--set-double-hotkey`, `--spy-keys`, `--consume`, `--count`, `--gap-ms`, `--hold-ms`, `--linger-ms`, `--settle-ms` и `--pause` никогда не наблюдаются во время работы, хотя всё равно разбираются.
 
 **Источники раздела**
-- [main.rs:132-255](file://crates/app/src/main.rs#L132-L255)
+- [main.rs:147-273](file://crates/app/src/main.rs#L147-L273)
 
 ### Справочник по флагам
 
@@ -174,8 +174,8 @@ flowchart TD
 Пример: `switch --config C:\my\settings.json`
 
 **Источники раздела**
-- [main.rs:75](file://crates/app/src/main.rs#L75)
-- [main.rs:301-315](file://crates/app/src/main.rs#L301-L315)
+- [main.rs:90](file://crates/app/src/main.rs#L90)
+- [main.rs:319-333](file://crates/app/src/main.rs#L319-L333)
 
 #### `--send <spec>`
 
@@ -190,8 +190,8 @@ flowchart TD
 Типовая ловушка: запуск `--send` без работающего слушателя не даёт никакого видимого эффекта, кроме порождения потока.
 
 **Источники раздела**
-- [main.rs:76](file://crates/app/src/main.rs#L76)
-- [main.rs:1629-1657](file://crates/app/src/main.rs#L1629-L1657)
+- [main.rs:91](file://crates/app/src/main.rs#L91)
+- [main.rs:1780-1808](file://crates/app/src/main.rs#L1780-L1808)
 
 #### `--selftest [spec]`
 
@@ -209,8 +209,8 @@ flowchart TD
 - `switch --selftest "rctrl" --count 2` — отправить дважды с паузой по умолчанию.
 
 **Источники раздела**
-- [main.rs:77](file://crates/app/src/main.rs#L77)
-- [main.rs:1629-1657](file://crates/app/src/main.rs#L1629-L1657)
+- [main.rs:92](file://crates/app/src/main.rs#L92)
+- [main.rs:1780-1808](file://crates/app/src/main.rs#L1780-L1808)
 
 #### `--set-hotkey` / `--set-double-hotkey`
 
@@ -225,8 +225,8 @@ flowchart TD
 - `switch --set-double-hotkey`
 
 **Источники раздела**
-- [main.rs:79](file://crates/app/src/main.rs#L79)
-- [main.rs:1347-1446](file://crates/app/src/main.rs#L1347-L1446)
+- [main.rs:94](file://crates/app/src/main.rs#L94)
+- [main.rs:1498-1597](file://crates/app/src/main.rs#L1498-L1597)
 
 #### `--spy-keys [--spy-ms <ms>]`
 
@@ -242,8 +242,8 @@ flowchart TD
 - `switch --spy-keys --spy-ms 10000`
 
 **Источники раздела**
-- [main.rs:81-83](file://crates/app/src/main.rs#L81-L83)
-- [main.rs:1468-1533](file://crates/app/src/main.rs#L1468-L1533)
+- [main.rs:96-98](file://crates/app/src/main.rs#L96-L98)
+- [main.rs:1619-1684](file://crates/app/src/main.rs#L1619-L1684)
 
 #### `--consume`
 
@@ -255,8 +255,8 @@ flowchart TD
 Пример: `switch --consume`
 
 **Источники раздела**
-- [main.rs:86](file://crates/app/src/main.rs#L86)
-- [main.rs:635-640](file://crates/app/src/main.rs#L635-L640)
+- [main.rs:101](file://crates/app/src/main.rs#L101)
+- [main.rs:659-664](file://crates/app/src/main.rs#L659-L664)
 
 #### `--count N`
 
@@ -268,8 +268,8 @@ flowchart TD
 Пример: `switch --send "ctrl+shift" --count 2`
 
 **Источники раздела**
-- [main.rs:94](file://crates/app/src/main.rs#L94)
-- [main.rs:1629-1657](file://crates/app/src/main.rs#L1629-L1657)
+- [main.rs:109](file://crates/app/src/main.rs#L109)
+- [main.rs:1780-1808](file://crates/app/src/main.rs#L1780-L1808)
 
 #### `--gap-ms`
 
@@ -280,9 +280,9 @@ flowchart TD
 Пример: `switch --send "ctrl+shift" --gap-ms 200`
 
 **Источники раздела**
-- [main.rs:95](file://crates/app/src/main.rs#L95)
-- [main.rs:1723](file://crates/app/src/main.rs#L1723)
-- [main.rs:1629-1657](file://crates/app/src/main.rs#L1629-L1657)
+- [main.rs:110](file://crates/app/src/main.rs#L110)
+- [main.rs:1874](file://crates/app/src/main.rs#L1874)
+- [main.rs:1780-1808](file://crates/app/src/main.rs#L1780-L1808)
 
 #### `--hold-ms`
 
@@ -293,9 +293,9 @@ flowchart TD
 Пример: `switch --hold-ms 100`
 
 **Источники раздела**
-- [main.rs:96](file://crates/app/src/main.rs#L96)
-- [main.rs:1724](file://crates/app/src/main.rs#L1724)
-- [main.rs:871-891](file://crates/app/src/main.rs#L871-L891)
+- [main.rs:111](file://crates/app/src/main.rs#L111)
+- [main.rs:1875](file://crates/app/src/main.rs#L1875)
+- [main.rs:910-937](file://crates/app/src/main.rs#L910-L937)
 
 #### `--linger-ms`
 
@@ -306,9 +306,9 @@ flowchart TD
 Пример: `switch --selftest "rctrl" --linger-ms 1200`
 
 **Источники раздела**
-- [main.rs:97](file://crates/app/src/main.rs#L97)
-- [main.rs:1726](file://crates/app/src/main.rs#L1726)
-- [main.rs:1629-1657](file://crates/app/src/main.rs#L1629-L1657)
+- [main.rs:112](file://crates/app/src/main.rs#L112)
+- [main.rs:1877](file://crates/app/src/main.rs#L1877)
+- [main.rs:1780-1808](file://crates/app/src/main.rs#L1780-L1808)
 
 #### `--settle-ms`
 
@@ -319,9 +319,9 @@ flowchart TD
 Пример: `switch --settle-ms 400`
 
 **Источники раздела**
-- [main.rs:100](file://crates/app/src/main.rs#L100)
-- [main.rs:1725](file://crates/app/src/main.rs#L1725)
-- [main.rs:1168-1171](file://crates/app/src/main.rs#L1168-L1171)
+- [main.rs:115](file://crates/app/src/main.rs#L115)
+- [main.rs:1876](file://crates/app/src/main.rs#L1876)
+- [main.rs:1319-1322](file://crates/app/src/main.rs#L1319-L1322)
 
 #### `--signal reload|takeover|pause|resume`
 
@@ -346,9 +346,9 @@ flowchart TD
 - Предположение, что `pid {}` — текущий процесс. Это pid слушателя. Расхождение с `std::process::id()` ожидаемо и правильно по замыслу, потому что отправитель и слушатель — разные процессы.
 
 **Источники раздела**
-- [main.rs:89](file://crates/app/src/main.rs#L89)
-- [main.rs:505-519](file://crates/app/src/main.rs#L505-L519)
-- [main.rs:1767-1775](file://crates/app/src/main.rs#L1767-L1775)
+- [main.rs:104](file://crates/app/src/main.rs#L104)
+- [main.rs:529-543](file://crates/app/src/main.rs#L529-L543)
+- [main.rs:1918-1926](file://crates/app/src/main.rs#L1918-L1926)
 - [ipc.rs:61-63](file://crates/win/src/ipc.rs#L61-L63)
 - [ipc.rs:70-82](file://crates/win/src/ipc.rs#L70-L82)
 - [ipc.rs:350-374](file://crates/win/src/ipc.rs#L350-L374)
@@ -363,13 +363,13 @@ flowchart TD
 Пример: `switch --pause 1234`
 
 **Источники раздела**
-- [main.rs:405](file://crates/app/src/main.rs#L405)
-- [main.rs:93](file://crates/app/src/main.rs#L93)
-- [main.rs:298-315](file://crates/app/src/main.rs#L298-L315)
-- [main.rs:454-489](file://crates/app/src/main.rs#L454-L489)
-- [main.rs:415-435](file://crates/app/src/main.rs#L415-L435)
-- [main.rs:773-780](file://crates/app/src/main.rs#L773-L780)
-- [main.rs:1779-1786](file://crates/app/src/main.rs#L1779-L1786)
+- [main.rs:429](file://crates/app/src/main.rs#L429)
+- [main.rs:108](file://crates/app/src/main.rs#L108)
+- [main.rs:316-333](file://crates/app/src/main.rs#L316-L333)
+- [main.rs:478-513](file://crates/app/src/main.rs#L478-L513)
+- [main.rs:439-459](file://crates/app/src/main.rs#L439-L459)
+- [main.rs:797-804](file://crates/app/src/main.rs#L797-L804)
+- [main.rs:1930-1937](file://crates/app/src/main.rs#L1930-L1937)
 
 #### `--print-config`
 
@@ -380,8 +380,8 @@ flowchart TD
 Пример: `switch --print-config`
 
 **Источники раздела**
-- [main.rs:102](file://crates/app/src/main.rs#L102)
-- [main.rs:160-162](file://crates/app/src/main.rs#L160-L162)
+- [main.rs:117](file://crates/app/src/main.rs#L117)
+- [main.rs:175-177](file://crates/app/src/main.rs#L175-L177)
 
 #### `--print-log`
 
@@ -392,8 +392,8 @@ flowchart TD
 Пример: `switch --print-log`
 
 **Источники раздела**
-- [main.rs:103](file://crates/app/src/main.rs#L103)
-- [main.rs:166-168](file://crates/app/src/main.rs#L166-L168)
+- [main.rs:118](file://crates/app/src/main.rs#L118)
+- [main.rs:181-183](file://crates/app/src/main.rs#L181-L183)
 
 #### `--init`
 
@@ -405,8 +405,8 @@ flowchart TD
 Пример: `switch --init`
 
 **Источники раздела**
-- [main.rs:104](file://crates/app/src/main.rs#L104)
-- [main.rs:187-200](file://crates/app/src/main.rs#L187-L200)
+- [main.rs:119](file://crates/app/src/main.rs#L119)
+- [main.rs:202-215](file://crates/app/src/main.rs#L202-L215)
 
 #### `--help` / `-h`
 
@@ -417,8 +417,8 @@ flowchart TD
 Пример: `switch --help`
 
 **Источники раздела**
-- [main.rs:156-158](file://crates/app/src/main.rs#L156-L158)
-- [main.rs:1791-1904](file://crates/app/src/main.rs#L1791-L1904)
+- [main.rs:171-173](file://crates/app/src/main.rs#L171-L173)
+- [main.rs:1942-2055](file://crates/app/src/main.rs#L1942-L2055)
 
 ### Разбор аргументов (`parse_args`)
 
@@ -443,7 +443,7 @@ flowchart TD
 | Pause только для слушателя | `opts.pause.is_some()` + (`send` / `selftest` / `record` / `spy` / `signal`) | `--pause работает только у слушателя` |
 
 **Источники раздела**
-- [main.rs:1700-1789](file://crates/app/src/main.rs#L1700-L1789)
+- [main.rs:1851-1940](file://crates/app/src/main.rs#L1851-L1940)
 
 ### Путь ошибки при неверных аргументах
 
@@ -458,8 +458,8 @@ switch: <err>
 Всё это уходит в **stderr**, а процесс завершается кодом `ExitCode::FAILURE`. Пользователь получает конкретное сообщение плюс полный текст запуска — так неизвестные флаги легко обнаружить.
 
 **Источники раздела**
-- [main.rs:149-155](file://crates/app/src/main.rs#L149-L155)
-- [main.rs:1700-1789](file://crates/app/src/main.rs#L1700-L1789)
+- [main.rs:164-170](file://crates/app/src/main.rs#L164-L170)
+- [main.rs:1851-1940](file://crates/app/src/main.rs#L1851-L1940)
 
 ### Машина таймингов инъекции (`start_injector` и `tap`)
 
@@ -486,13 +486,13 @@ flowchart TD
 ```
 
 **Источники диаграмм**
-- [main.rs:1629-1657](file://crates/app/src/main.rs#L1629-L1657)
-- [main.rs:1660-1670](file://crates/app/src/main.rs#L1660-L1670)
+- [main.rs:1780-1808](file://crates/app/src/main.rs#L1780-L1808)
+- [main.rs:1811-1821](file://crates/app/src/main.rs#L1811-L1821)
 
 `tap(backend, keys, hold_ms)` нажимает клавиши в порядке объявления, спит `hold_ms`, затем отпускает их в обратном порядке. Клавиши конкретизируются, чтобы стороны модификаторов стали точными (`Side::Any` разрешается в `Left`).
 
 **Источники раздела**
-- [main.rs:1629-1670](file://crates/app/src/main.rs#L1629-L1670)
+- [main.rs:1780-1821](file://crates/app/src/main.rs#L1780-L1821)
 
 ### Текст `usage()`
 
@@ -505,7 +505,7 @@ flowchart TD
 Ветка справки печатает её дословно через `print!(usage())`. Ветка ошибки встраивает её под `switch: <err>\n\n`.
 
 **Источники раздела**
-- [main.rs:1791-1904](file://crates/app/src/main.rs#L1791-L1904)
+- [main.rs:1942-2055](file://crates/app/src/main.rs#L1942-L2055)
 
 ## Анализ зависимостей
 
@@ -544,7 +544,7 @@ graph LR
 ```
 
 **Источники диаграмм**
-- [main.rs:1-94](file://crates/app/src/main.rs#L1-L94)
+- [main.rs:1-109](file://crates/app/src/main.rs#L1-L109)
 
 Итоги связности:
 
@@ -553,8 +553,8 @@ graph LR
 - Циклических зависимостей нет: `app` → `core` → `win` — и то только через гейт фич Windows.
 
 **Источники раздела**
-- [main.rs:1-94](file://crates/app/src/main.rs#L1-L94)
-- [main.rs:505-519](file://crates/app/src/main.rs#L505-L519)
+- [main.rs:1-109](file://crates/app/src/main.rs#L1-L109)
+- [main.rs:529-543](file://crates/app/src/main.rs#L529-L543)
 
 ## Вопросы производительности
 
@@ -582,7 +582,7 @@ graph LR
 | `нет ни одного правила: задайте hotkey или double_hotkey в конфиге` | Слушатель стартовал без правил. | Сначала задайте `hotkey`/`double_hotkey` через `--set-hotkey`/`--set-double-hotkey`. |
 | `самопроверка молчала бы и выглядела как сломанный хоткей` | `ignore_injected` блокирует собственную инъекцию. | Это ожидаемо; `--selftest` автоматически принудительно выключает `ignore_injected`. |
 | Нет вывода от `--send` | Не работает слушатель, который принял бы внедрённое событие. | Отдельно запустите `switch.exe` (слушателя) либо используйте `--selftest`. |
-| `перекодировка не удалась: буфер обмена на этой платформе ещё не подключён` | Не-Windows цель. | Запускайте на Windows, где API буфера обмена подключены. |
+| `recode error: буфер обмена на этой платформе ещё не подключён` (в журнале, не в консоли) | Не-Windows цель. | Запускайте на Windows, где API буфера обмена подключены. |
 | `сигнал reload отправлен слушателю (pid 1234)`, но `std::process::id()` печатает другое | `pid {}` намеренно pid **слушателя**, его сообщает `ipc::post`, который получает значение через `GetWindowThreadProcessId`. Два процесса различаются по замыслу. | Это правильное поведение. Сравнивайте `pid {}` из вывода `--signal` с соответствующей строкой `ipc: пришёл сигнал ... от pid N` в журнале принимающего слушателя, а не с собственным id процесса. |
 
 ### Чек-лист проверки
@@ -595,11 +595,11 @@ graph LR
 6. Чтобы подтвердить перезагрузку на месте, выполните `switch --signal reload` и дождитесь и `сигнал reload отправлен слушателю (pid …)` в stdout, и парной строки `ipc: пришёл сигнал Reload от pid …` в журнале принявшего слушателя.
 
 **Источники раздела**
-- [main.rs:149-155](file://crates/app/src/main.rs#L149-L155)
-- [main.rs:505-519](file://crates/app/src/main.rs#L505-L519)
-- [main.rs:635-640](file://crates/app/src/main.rs#L635-L640)
-- [main.rs:1468-1533](file://crates/app/src/main.rs#L1468-L1533)
-- [main.rs:1629-1657](file://crates/app/src/main.rs#L1629-L1657)
+- [main.rs:164-170](file://crates/app/src/main.rs#L164-L170)
+- [main.rs:529-543](file://crates/app/src/main.rs#L529-L543)
+- [main.rs:659-664](file://crates/app/src/main.rs#L659-L664)
+- [main.rs:1619-1684](file://crates/app/src/main.rs#L1619-L1684)
+- [main.rs:1780-1808](file://crates/app/src/main.rs#L1780-L1808)
 
 ## Заключение
 

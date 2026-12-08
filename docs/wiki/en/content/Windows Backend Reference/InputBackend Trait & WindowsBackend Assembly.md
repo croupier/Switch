@@ -79,10 +79,10 @@ graph TB
 **Diagram sources**
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [crates/win/src/hook.rs:1-78](file://crates/win/src/hook.rs#L1-L78)
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [crates/win/src/vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
-- [main.rs:1137-1242](file://crates/app/src/main.rs#L1137-L1242)
+- [main.rs:1288-1393](file://crates/app/src/main.rs#L1288-L1393)
 
 The crate declares four dependencies in its manifest: `switch-core` for the platform-neutral API surface, `thiserror` for error formatting, `windows` for all Win32 bindings, and an implicit dependency on the process's own executable module handle, which every message-loop component uses.
 
@@ -105,7 +105,7 @@ The default `inject` makes unsupported platforms compile cleanly — the app lay
 
 **Section sources**
 - [crates/core/src/input.rs:28-53](file://crates/core/src/input.rs#L28-L53)
-- [main.rs:1177-1197](file://crates/app/src/main.rs#L1177-L1197)
+- [main.rs:1328-1348](file://crates/app/src/main.rs#L1328-L1348)
 
 ### `WindowsBackend`
 
@@ -134,8 +134,8 @@ That solves the exact problem described in the function’s documentation commen
 
 **Section sources**
 - [crates/win/src/lib.rs:47-51](file://crates/win/src/lib.rs#L47-L51)
-- [crates/win/src/hook.rs:25-53](file://crates/win/src/hook.rs#L25-L53)
-- [main.rs:1157-1172](file://crates/app/src/main.rs#L1157-L1172)
+- [crates/win/src/hook.rs:25-48](file://crates/win/src/hook.rs#L25-L48)
+- [main.rs:1308-1323](file://crates/app/src/main.rs#L1308-L1323)
 
 ## Architecture Overview
 
@@ -170,7 +170,7 @@ sequenceDiagram
 
 **Diagram sources**
 - [crates/win/src/lib.rs:34-41](file://crates/win/src/lib.rs#L34-L41)
-- [crates/win/src/hook.rs:40-121](file://crates/win/src/hook.rs#L40-L121)
+- [crates/win/src/hook.rs:35-78](file://crates/win/src/hook.rs#L35-L78)
 - [crates/win/src/inject.rs:17-60](file://crates/win/src/inject.rs#L17-L60)
 - [crates/win/src/vk.rs:39-84](file://crates/win/src/vk.rs#L39-L84)
 
@@ -199,7 +199,7 @@ graph LR
 - [crates/win/src/hook.rs:25-29](file://crates/win/src/hook.rs#L25-L29)
 - [crates/win/src/ipc.rs:68-83](file://crates/win/src/ipc.rs#L68-L83)
 - [crates/win/src/window.rs:56-115](file://crates/win/src/window.rs#L56-L115)
-- [crates/win/src/instance.rs:17-84](file://crates/win/src/instance.rs#L17-L84)
+- [crates/win/src/instance.rs:19-113](file://crates/win/src/instance.rs#L19-L113)
 
 | Module | Responsibility | Public surface | Depends on other win modules |
 |---|---|---|---|
@@ -219,9 +219,9 @@ Note that `instance.rs` and `ipc.rs` use the same mutex-name pattern (`Local\QEX
 - [crates/win/src/lib.rs:3-13](file://crates/win/src/lib.rs#L3-L13)
 - [crates/win/src/vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [crates/win/src/hook.rs:1-78](file://crates/win/src/hook.rs#L1-L78)
 - [crates/win/src/ipc.rs:1-251](file://crates/win/src/ipc.rs#L1-L251)
-- [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
+- [crates/win/src/instance.rs:1-113](file://crates/win/src/instance.rs#L1-L113)
 - [crates/win/src/window.rs:1-115](file://crates/win/src/window.rs#L1-L115)
 
 #### `KeyboardHook` Class Shape
@@ -255,7 +255,7 @@ classDiagram
 ```
 
 **Diagram sources**
-- [crates/win/src/hook.rs:25-52](file://crates/win/src/hook.rs#L25-L52)
+- [crates/win/src/hook.rs:25-47](file://crates/win/src/hook.rs#L25-L47)
 - [crates/core/src/input.rs:28-53](file://crates/core/src/input.rs#L28-L53)
 
 #### Event-to-Send Flow Inside `listen`
@@ -284,7 +284,7 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [crates/win/src/hook.rs:40-96](file://crates/win/src/hook.rs#L40-L96)
+- [crates/win/src/hook.rs:35-73](file://crates/win/src/hook.rs#L35-L73)
 
 The important detail here is that `listen` installs the hook **in the calling thread**, not in a newly spawned thread — `pump_messages` runs `GetMessageW` synchronously. This is why `HOOK_THREAD` is an `AtomicU32` storing the caller’s thread id: it lets `quit()` target the correct loop even though `quit()` itself never blocks.
 
@@ -321,7 +321,7 @@ A third possibility worth naming comes from the higher layer: if the injector wa
 
 **Section sources**
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
-- [main.rs:1189-1215](file://crates/app/src/main.rs#L1189-L1215)
+- [main.rs:1340-1366](file://crates/app/src/main.rs#L1340-L1366)
 
 #### Poison Lock Errors Are Treated as Unrecoverable
 
@@ -334,8 +334,8 @@ Three places in `hook.rs` use `expect("handler lock poisoned")` on the static `H
 In short: a poisoned static lock indicates prior corruption of shared runtime state, not a transient condition anyone can reasonably retry.
 
 **Section sources**
-- [crates/win/src/hook.rs:25-52](file://crates/win/src/hook.rs#L25-L52)
-- [crates/win/src/hook.rs:70-96](file://crates/win/src/hook.rs#L70-L96)
+- [crates/win/src/hook.rs:25-47](file://crates/win/src/hook.rs#L25-L47)
+- [crates/win/src/hook.rs:65-73](file://crates/win/src/hook.rs#L65-L73)
 - [crates/win/src/ipc.rs:129-190](file://crates/win/src/ipc.rs#L129-L190)
 
 #### When the User Releases Hands During Recording
@@ -355,14 +355,14 @@ stateDiagram-v2
 ```
 
 **Diagram sources**
-- [crates/win/src/hook.rs:40-53](file://crates/win/src/hook.rs#L40-L53)
+- [crates/win/src/hook.rs:35-48](file://crates/win/src/hook.rs#L35-L48)
 - [crates/win/src/lib.rs:47-51](file://crates/win/src/lib.rs#L47-L51)
 
 Recording mode depends on `stop_listen()` because nothing else can reach the blocked message loop. Once every physical key from the recorded sequence has been released, the next keyboard interrupt may never come. Freeing the background recorder then requires breaking `GetMessageW`, which only knows how to do that reliably through `PostThreadMessageW(id, WM_QUIT)`.
 
 **Section sources**
 - [crates/win/src/lib.rs:47-51](file://crates/win/src/hook.rs#L47-L51)
-- [crates/win/src/hook.rs:40-53](file://crates/win/src/hook.rs#L40-L53)
+- [crates/win/src/hook.rs:35-48](file://crates/win/src/hook.rs#L35-L48)
 
 ## Dependency Analysis
 
@@ -405,7 +405,7 @@ graph TD
 - [crates/win/src/inject.rs:1-12](file://crates/win/src/inject.rs#L1-L12)
 - [crates/win/src/clipboard.rs](file://crates/win/src/clipboard.rs)
 - [crates/win/src/window.rs:1-15](file://crates/win/src/window.rs#L1-L15)
-- [crates/win/src/instance.rs:1-12](file://crates/win/src/instance.rs#L1-L12)
+- [crates/win/src/instance.rs:1-14](file://crates/win/src/instance.rs#L1-L14)
 
 There is no circular dependency between `hook` and `ipc` despite both maintaining static handler storage and worker lifetimes. `hook` depends only on `vk` and `switch-core`; `ipc` has no internal win-module import. `clipboard` is the deepest consumer, depending on `window` and indirectly on `focus` and `instance`. `lib.rs` flattens everything except the private plumbing into a single flat namespace.
 
@@ -413,7 +413,7 @@ The only outward dependency of the backend proper is on `switch-core`; the rever
 
 **Section sources**
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
-- [main.rs:1137-1197](file://crates/app/src/main.rs#L1137-L1197)
+- [main.rs:1288-1348](file://crates/app/src/main.rs#L1288-L1348)
 
 ## Performance Considerations
 
@@ -440,9 +440,9 @@ The only outward dependency of the backend proper is on `switch-core`; the rever
 A useful operational distinction: `BackendError::Listen` and `BackendError::Inject` travel up to the app binary and become human-readable stderr lines, whereas poison panics bypass normal error handling entirely. Treat `Listen` as recoverable at startup (try again, downgrade logging, report cause), `Inject` as conditional failure (some keys may still have reached the system), and poison locks as evidence of prior unrecoverable corruption.
 
 **Section sources**
-- [crates/win/src/hook.rs:64-96](file://crates/win/src/hook.rs#L64-L96)
+- [crates/win/src/hook.rs:59-73](file://crates/win/src/hook.rs#L59-L73)
 - [crates/win/src/inject.rs:17-60](file://crates/win/src/inject.rs#L17-L60)
-- [crates/win/src/instance.rs:56-83](file://crates/win/src/instance.rs#L56-L83)
+- [crates/win/src/instance.rs:67-112](file://crates/win/src/instance.rs#L67-L112)
 - [crates/win/src/window.rs:66-115](file://crates/win/src/window.rs#L66-L115)
 - [crates/core/src/input.rs:30-41](file://crates/core/src/input.rs#L30-L41)
 

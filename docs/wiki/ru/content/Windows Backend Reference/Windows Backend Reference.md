@@ -78,11 +78,11 @@ graph TB
 
 **Источники схемы**
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [crates/win/src/hook.rs:1-78](file://crates/win/src/hook.rs#L1-L78)
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
-- [crates/win/src/clipboard.rs:1-1047](file://crates/win/src/clipboard.rs#L1-L1047)
+- [crates/win/src/clipboard.rs:1-1102](file://crates/win/src/clipboard.rs#L1-L1102)
 - [crates/win/src/console.rs:1-187](file://crates/win/src/console.rs#L1-L187)
-- [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
+- [crates/win/src/instance.rs:1-113](file://crates/win/src/instance.rs#L1-L113)
 - [crates/win/src/ipc.rs:1-251](file://crates/win/src/ipc.rs#L1-L251)
 - [crates/win/src/focus.rs:1-246](file://crates/win/src/focus.rs#L1-L246)
 - [crates/win/src/window.rs:1-115](file://crates/win/src/window.rs#L1-L115)
@@ -142,7 +142,7 @@ sequenceDiagram
 
 **Источники схемы**
 - [crates/win/src/lib.rs:25-51](file://crates/win/src/lib.rs#L25-L51)
-- [crates/win/src/hook.rs:44-121](file://crates/win/src/hook.rs#L44-L121)
+- [crates/win/src/hook.rs:39-78](file://crates/win/src/hook.rs#L39-L78)
 
 Второй независимый цикл живёт в `ipc.rs` и маршрутизирует сигналы `Reload`/`Takeover` из другого процесса через message-only окно собственного класса. Третий оконный объект живёт в `window.rs` и создаётся на каждый поток только затем, чтобы удовлетворить требование `OpenClipboard` к владельцу.
 
@@ -166,9 +166,9 @@ flowchart TD
 
 **Источники схемы**
 - [crates/win/src/console.rs:108-187](file://crates/win/src/console.rs#L108-L187)
-- [crates/win/src/instance.rs:60-84](file://crates/win/src/instance.rs#L60-L84)
+- [crates/win/src/instance.rs:71-113](file://crates/win/src/instance.rs#L71-L113)
 - [crates/win/src/ipc.rs:99-198](file://crates/win/src/ipc.rs#L99-L198)
-- [crates/win/src/hook.rs:64-121](file://crates/win/src/hook.rs#L64-L121)
+- [crates/win/src/hook.rs:59-78](file://crates/win/src/hook.rs#L59-L78)
 
 ## Подробный анализ компонентов
 
@@ -204,10 +204,10 @@ flowchart TD
 ```
 
 **Источники схемы**
-- [crates/win/src/hook.rs:64-121](file://crates/win/src/hook.rs#L64-L121)
+- [crates/win/src/hook.rs:59-78](file://crates/win/src/hook.rs#L59-L78)
 
 **Источники раздела**
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [crates/win/src/hook.rs:1-78](file://crates/win/src/hook.rs#L1-L78)
 
 ### inject.rs — выдача синтетического ввода
 
@@ -293,7 +293,7 @@ flowchart TD
 | Путь ошибки | Возвращает `String` — CLI печатает причину и перестаёт слушать |
 
 **Источники раздела**
-- [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
+- [crates/win/src/instance.rs:1-113](file://crates/win/src/instance.rs#L1-L113)
 
 ### ipc.rs — маршрутизация сигналов через оконное сообщение
 
@@ -510,10 +510,10 @@ graph LR
 После срабатывания хоткея пользователь может всё ещё физически удерживать Ctrl/Shift. Обычный синтетический Ctrl+C целевое приложение тогда читает как Ctrl+Shift+C. Перед синтетическим вводом нужен `wait_for_release`, а затем `force_release`, как документирует модуль инъекций. Без этого последующее синтетическое отпускание приходит поздно, а приложение видит настоящее (несинтетическое) отпускание, которое просто убирает клавишу из множества нажатых.
 
 **Источники раздела**
-- [crates/win/src/hook.rs:64-121](file://crates/win/src/hook.rs#L64-L121)
+- [crates/win/src/hook.rs:59-78](file://crates/win/src/hook.rs#L59-L78)
 - [crates/win/src/clipboard.rs:1-200](file://crates/win/src/clipboard.rs#L1-L200)
 - [crates/win/src/console.rs:108-187](file://crates/win/src/console.rs#L108-L187)
-- [crates/win/src/instance.rs:60-84](file://crates/win/src/instance.rs#L60-L84)
+- [crates/win/src/instance.rs:71-113](file://crates/win/src/instance.rs#L71-L113)
 - [crates/win/src/inject.rs:70-108](file://crates/win/src/inject.rs#L70-L108)
 
 ## Заключение

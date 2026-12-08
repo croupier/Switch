@@ -144,7 +144,7 @@ graph TB
 - [crates/core/src/lib.rs:1-21](file://crates/core/src/lib.rs#L1-L21)
 - [crates/core/src/engine.rs:1-90](file://crates/core/src/engine.rs#L1-L90)
 - [crates/core/src/config.rs:1-120](file://crates/core/src/config.rs#L1-L120)
-- [crates/core/src/hotkey.rs:1-70](file://crates/core/src/hotkey.rs#L1-L70)
+- [crates/core/src/hotkey.rs:1-64](file://crates/core/src/hotkey.rs#L1-L64)
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 
 ## Обзор архитектуры
@@ -172,17 +172,17 @@ sequenceDiagram
 ```
 
 **Источники схемы**
-- [crates/win/src/hook.rs:85-121](file://crates/win/src/hook.rs#L85-L121)
+- [crates/win/src/hook.rs:73-78](file://crates/win/src/hook.rs#L73-L78)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [crates/core/src/input.rs:20-59](file://crates/core/src/input.rs#L20-L59)
-- [crates/core/src/engine.rs:70-200](file://crates/core/src/engine.rs#L70-L200)
-- [crates/core/src/action.rs:70-99](file://crates/core/src/action.rs#L70-L99)
+- [crates/core/src/engine.rs:70-207](file://crates/core/src/engine.rs#L70-L207)
+- [crates/core/src/action.rs:75-104](file://crates/core/src/action.rs#L75-L104)
 - [crates/core/src/journal.rs:1-54](file://crates/core/src/journal.rs#L1-L54)
 
 Слой конфигурации стоит между командной строкой и поведением во время работы. Приложение находит `config.json`, при необходимости создаёт значения по умолчанию, читает `hotkey`, `double_hotkey`, окно двойного нажатия, флаги consume, обработку инъекций, путь журнала, основное действие и необязательное двойное действие. Относительные пути к программам разрешаются относительно папки конфигурации и папки исполняемого файла, прежде чем попасть в исполнитель действий.
 
 **Источники раздела**
-- [main.rs:1-124](file://crates/app/src/main.rs#L1-L124)
+- [main.rs:1-139](file://crates/app/src/main.rs#L1-L139)
 - [crates/core/src/config.rs:1-180](file://crates/core/src/config.rs#L1-L180)
 
 ## Подробный анализ компонентов
@@ -282,7 +282,7 @@ classDiagram
 **Источники схемы**
 - [crates/core/src/config.rs:1-120](file://crates/core/src/config.rs#L1-L120)
 - [crates/core/src/engine.rs:1-120](file://crates/core/src/engine.rs#L1-L120)
-- [crates/core/src/hotkey.rs:1-100](file://crates/core/src/hotkey.rs#L1-L100)
+- [crates/core/src/hotkey.rs:1-94](file://crates/core/src/hotkey.rs#L1-L94)
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
 
 #### Поток событий через движок
@@ -312,8 +312,8 @@ flowchart TD
 ```
 
 **Источники схемы**
-- [crates/core/src/engine.rs:70-210](file://crates/core/src/engine.rs#L70-L210)
-- [crates/core/src/hotkey.rs:80-160](file://crates/core/src/hotkey.rs#L80-L160)
+- [crates/core/src/engine.rs:70-220](file://crates/core/src/engine.rs#L70-L220)
+- [crates/core/src/hotkey.rs:74-149](file://crates/core/src/hotkey.rs#L74-L149)
 
 #### Переназначение текста по физическому коду
 
@@ -361,13 +361,13 @@ sequenceDiagram
 ```
 
 **Источники схемы**
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [crates/win/src/hook.rs:1-78](file://crates/win/src/hook.rs#L1-L78)
 - [crates/win/src/vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 
 **Источники раздела**
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [crates/win/src/hook.rs:1-78](file://crates/win/src/hook.rs#L1-L78)
 - [crates/win/src/vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 
 ### Исполняемый файл приложения
@@ -384,7 +384,7 @@ sequenceDiagram
 - конфигурация по умолчанию создаёт действия-заглушки, по умолчанию подавляет хоткеи, по умолчанию игнорирует инъекции и хранит файл рядом с исполняемым файлом, а не в профиле пользователя.
 
 **Источники раздела**
-- [main.rs:1-204](file://crates/app/src/main.rs#L1-L204)
+- [main.rs:1-219](file://crates/app/src/main.rs#L1-L219)
 - [crates/app/Cargo.toml:1-21](file://crates/app/Cargo.toml#L1-L21)
 - [switch.bat:1-118](file://switch.bat#L1-L118)
 
@@ -396,7 +396,7 @@ sequenceDiagram
 
 **Источники раздела**
 - [crates/stub/src/main.rs:1-90](file://crates/stub/src/main.rs#L1-L90)
-- [crates/core/src/action.rs:70-99](file://crates/core/src/action.rs#L70-L99)
+- [crates/core/src/action.rs:75-104](file://crates/core/src/action.rs#L75-L104)
 
 ## Анализ зависимостей
 
@@ -474,7 +474,7 @@ graph TB
 - [crates/core/src/journal.rs:17-54](file://crates/core/src/journal.rs#L17-L54)
 - [crates/core/src/recode.rs:160-243](file://crates/core/src/recode.rs#L160-L243)
 - [crates/core/src/engine.rs:90-140](file://crates/core/src/engine.rs#L90-L140)
-- [crates/core/src/action.rs:20-60](file://crates/core/src/action.rs#L20-L60)
+- [crates/core/src/action.rs:20-65](file://crates/core/src/action.rs#L20-L65)
 
 ## Заключение
 

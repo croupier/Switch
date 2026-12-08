@@ -79,10 +79,10 @@ graph TB
 **Источники диаграммы**
 - [crates/win/src/lib.rs:1-51](file://crates/win/src/lib.rs#L1-L51)
 - [crates/core/src/input.rs:1-59](file://crates/core/src/input.rs#L1-L59)
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [crates/win/src/hook.rs:1-78](file://crates/win/src/hook.rs#L1-L78)
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
 - [crates/win/src/vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
-- [main.rs:1137-1242](file://crates/app/src/main.rs#L1137-L1242)
+- [main.rs:1288-1393](file://crates/app/src/main.rs#L1288-L1393)
 
 В манифесте крейт объявляет четыре зависимости: `switch-core` — платформенно-нейтральная поверхность API, `thiserror` — форматирование ошибок, `windows` — все биндинги Win32, плюс неявная зависимость от хэндла собственного исполняемого модуля процесса, который используют все компоненты цикла сообщений.
 
@@ -105,7 +105,7 @@ graph TB
 
 **Источники раздела**
 - [crates/core/src/input.rs:28-53](file://crates/core/src/input.rs#L28-L53)
-- [main.rs:1177-1197](file://crates/app/src/main.rs#L1177-L1197)
+- [main.rs:1328-1348](file://crates/app/src/main.rs#L1328-L1348)
 
 ### `WindowsBackend`
 
@@ -134,8 +134,8 @@ graph TB
 
 **Источники раздела**
 - [crates/win/src/lib.rs:47-51](file://crates/win/src/lib.rs#L47-L51)
-- [crates/win/src/hook.rs:25-53](file://crates/win/src/hook.rs#L25-L53)
-- [main.rs:1157-1172](file://crates/app/src/main.rs#L1157-L1172)
+- [crates/win/src/hook.rs:25-48](file://crates/win/src/hook.rs#L25-L48)
+- [main.rs:1308-1323](file://crates/app/src/main.rs#L1308-L1323)
 
 ## Обзор архитектуры
 
@@ -170,7 +170,7 @@ sequenceDiagram
 
 **Источники диаграммы**
 - [crates/win/src/lib.rs:34-41](file://crates/win/src/lib.rs#L34-L41)
-- [crates/win/src/hook.rs:40-121](file://crates/win/src/hook.rs#L40-L121)
+- [crates/win/src/hook.rs:35-78](file://crates/win/src/hook.rs#L35-L78)
 - [crates/win/src/inject.rs:17-60](file://crates/win/src/inject.rs#L17-L60)
 - [crates/win/src/vk.rs:39-84](file://crates/win/src/vk.rs#L39-L84)
 
@@ -199,7 +199,7 @@ graph LR
 - [crates/win/src/hook.rs:25-29](file://crates/win/src/hook.rs#L25-L29)
 - [crates/win/src/ipc.rs:68-83](file://crates/win/src/ipc.rs#L68-L83)
 - [crates/win/src/window.rs:56-115](file://crates/win/src/window.rs#L56-L115)
-- [crates/win/src/instance.rs:17-84](file://crates/win/src/instance.rs#L17-L84)
+- [crates/win/src/instance.rs:19-113](file://crates/win/src/instance.rs#L19-L113)
 
 | Модуль | Ответственность | Публичная поверхность | Зависит от других модулей win |
 |---|---|---|---|
@@ -219,9 +219,9 @@ graph LR
 - [crates/win/src/lib.rs:3-13](file://crates/win/src/lib.rs#L3-L13)
 - [crates/win/src/vk.rs:1-171](file://crates/win/src/vk.rs#L1-L171)
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
-- [crates/win/src/hook.rs:1-121](file://crates/win/src/hook.rs#L1-L121)
+- [crates/win/src/hook.rs:1-78](file://crates/win/src/hook.rs#L1-L78)
 - [crates/win/src/ipc.rs:1-251](file://crates/win/src/ipc.rs#L1-L251)
-- [crates/win/src/instance.rs:1-84](file://crates/win/src/instance.rs#L1-L84)
+- [crates/win/src/instance.rs:1-113](file://crates/win/src/instance.rs#L1-L113)
 - [crates/win/src/window.rs:1-115](file://crates/win/src/window.rs#L1-L115)
 
 #### Форма класса `KeyboardHook`
@@ -255,7 +255,7 @@ classDiagram
 ```
 
 **Источники диаграммы**
-- [crates/win/src/hook.rs:25-52](file://crates/win/src/hook.rs#L25-L52)
+- [crates/win/src/hook.rs:25-47](file://crates/win/src/hook.rs#L25-L47)
 - [crates/core/src/input.rs:28-53](file://crates/core/src/input.rs#L28-L53)
 
 #### Поток от события к отправке внутри `listen`
@@ -284,7 +284,7 @@ flowchart TD
 ```
 
 **Источники диаграммы**
-- [crates/win/src/hook.rs:40-96](file://crates/win/src/hook.rs#L40-L96)
+- [crates/win/src/hook.rs:35-73](file://crates/win/src/hook.rs#L35-L73)
 
 Важная деталь: `listen` ставит хук **в вызывающем потоке**, а не в свежезапущенном — `pump_messages` крутит `GetMessageW` синхронно. Поэтому `HOOK_THREAD` — это `AtomicU32` с id вызывающего потока: так `quit()` попадает в нужный цикл, хотя сам `quit()` никогда не блокируется.
 
@@ -321,7 +321,7 @@ flowchart TD
 
 **Источники раздела**
 - [crates/win/src/inject.rs:1-108](file://crates/win/src/inject.rs#L1-L108)
-- [main.rs:1189-1215](file://crates/app/src/main.rs#L1189-L1215)
+- [main.rs:1340-1366](file://crates/app/src/main.rs#L1340-L1366)
 
 #### Ошибки отравения мьютекса считаются невосстановимыми
 
@@ -334,8 +334,8 @@ flowchart TD
 Коротко: отравленный статический мьютекс — признак уже случившейся порчи общего рантайм-состояния, а не временного условия, которое разумно повторить.
 
 **Источники раздела**
-- [crates/win/src/hook.rs:25-52](file://crates/win/src/hook.rs#L25-L52)
-- [crates/win/src/hook.rs:70-96](file://crates/win/src/hook.rs#L70-L96)
+- [crates/win/src/hook.rs:25-47](file://crates/win/src/hook.rs#L25-L47)
+- [crates/win/src/hook.rs:65-73](file://crates/win/src/hook.rs#L65-L73)
 - [crates/win/src/ipc.rs:129-190](file://crates/win/src/ipc.rs#L129-L190)
 
 #### Когда пользователь отпускает клавиши во время записи
@@ -355,14 +355,14 @@ stateDiagram-v2
 ```
 
 **Источники диаграммы**
-- [crates/win/src/hook.rs:40-53](file://crates/win/src/hook.rs#L40-L53)
+- [crates/win/src/hook.rs:35-48](file://crates/win/src/hook.rs#L35-L48)
 - [crates/win/src/lib.rs:47-51](file://crates/win/src/lib.rs#L47-L51)
 
 Режим записи зависит от `stop_listen()`, потому что до заблокированного цикла сообщений больше нечем достучаться. Как только все физические клавиши из записанной последовательности отпущены, следующее прерывание клавиатуры может не прийти вовсе. Чтобы освободить фоновый рекордер, нужно прервать `GetMessageW`, а надёжно это делается только через `PostThreadMessageW(id, WM_QUIT)`.
 
 **Источники раздела**
 - [crates/win/src/lib.rs:47-51](file://crates/win/src/hook.rs#L47-L51)
-- [crates/win/src/hook.rs:40-53](file://crates/win/src/hook.rs#L40-L53)
+- [crates/win/src/hook.rs:35-48](file://crates/win/src/hook.rs#L35-L48)
 
 ## Анализ зависимостей
 
@@ -405,7 +405,7 @@ graph TD
 - [crates/win/src/inject.rs:1-12](file://crates/win/src/inject.rs#L1-L12)
 - [crates/win/src/clipboard.rs](file://crates/win/src/clipboard.rs)
 - [crates/win/src/window.rs:1-15](file://crates/win/src/window.rs#L1-L15)
-- [crates/win/src/instance.rs:1-12](file://crates/win/src/instance.rs#L1-L12)
+- [crates/win/src/instance.rs:1-14](file://crates/win/src/instance.rs#L1-L14)
 
 Круговой зависимости между `hook` и `ipc` нет, хотя оба хранят статические слоты обработчиков и управляют временем жизни воркеров. `hook` зависит только от `vk` и `switch-core`; `ipc` вообще не импортирует внутренних модулей win. `clipboard` — самый глубокий потребитель: зависит от `window` и косвенно от `focus` и `instance`. `lib.rs` сводит всё, кроме приватной обвязки, в одно плоское пространство имён.
 
@@ -413,7 +413,7 @@ graph TD
 
 **Источники раздела**
 - [crates/win/Cargo.toml:1-9](file://crates/win/Cargo.toml#L1-L9)
-- [main.rs:1137-1197](file://crates/app/src/main.rs#L1137-L1197)
+- [main.rs:1288-1348](file://crates/app/src/main.rs#L1288-L1348)
 
 ## Соображения по производительности
 
@@ -440,9 +440,9 @@ graph TD
 Полезная эксплуатационная грань: `BackendError::Listen` и `BackendError::Inject` доходят до бинарника приложения и превращаются в читаемые человеком строки в stderr, а паники отравения обходят штатную обработку ошибок целиком. Относитесь к `Listen` как к восстановимой ошибке на старте (повторить, смягчить логирование, сообщить причину), к `Inject` — как к условному отказу (часть клавиш всё же могла долететь до системы), а к отравленным мьютексам — как к следу уже случившейся невосстановимой порчи.
 
 **Источники раздела**
-- [crates/win/src/hook.rs:64-96](file://crates/win/src/hook.rs#L64-L96)
+- [crates/win/src/hook.rs:59-73](file://crates/win/src/hook.rs#L59-L73)
 - [crates/win/src/inject.rs:17-60](file://crates/win/src/inject.rs#L17-L60)
-- [crates/win/src/instance.rs:56-83](file://crates/win/src/instance.rs#L56-L83)
+- [crates/win/src/instance.rs:67-112](file://crates/win/src/instance.rs#L67-L112)
 - [crates/win/src/window.rs:66-115](file://crates/win/src/window.rs#L66-L115)
 - [crates/core/src/input.rs:30-41](file://crates/core/src/input.rs#L30-L41)
 

@@ -173,7 +173,7 @@ Both files are referenced by ID and class names from `app.js`, which wires the t
 **Section sources**
 - [crates/ui/web/index.html:1-88](file://crates/ui/web/index.html#L1-L88)
 - [crates/ui/web/styles.css:1-50](file://crates/ui/web/styles.css#L1-L50)
-- [crates/ui/src/main.rs:221-255](file://crates/ui/src/main.rs#L221-L255)
+- [crates/ui/src/main.rs:221-258](file://crates/ui/src/main.rs#L221-L258)
 
 ### Recording flow: `keyboard_capture` feeding `Spec::from_web_codes`
 
@@ -223,8 +223,8 @@ flowchart TD
 ```
 
 **Diagram sources**
-- [crates/core/src/hotkey.rs:347-513](file://crates/core/src/hotkey.rs#L347-L513)
-- [crates/ui/src/main.rs:221-255](file://crates/ui/src/main.rs#L221-L255)
+- [crates/core/src/hotkey.rs:334-504](file://crates/core/src/hotkey.rs#L334-L504)
+- [crates/ui/src/main.rs:221-258](file://crates/ui/src/main.rs#L221-L258)
 
 ### Configuration and reload integration
 
@@ -268,13 +268,13 @@ sequenceDiagram
 ```
 
 **Diagram sources**
-- [crates/ui/src/main.rs:301-340](file://crates/ui/src/main.rs#L301-L340)
-- [crates/core/src/hotkey.rs:347-398](file://crates/core/src/hotkey.rs#L347-L398)
+- [crates/ui/src/main.rs:304-343](file://crates/ui/src/main.rs#L304-L343)
+- [crates/core/src/hotkey.rs:334-383](file://crates/core/src/hotkey.rs#L334-L383)
 - [crates/win/src/ipc.rs:49-82](file://crates/win/src/ipc.rs#L49-L82)
 
 **Section sources**
-- [crates/ui/src/main.rs:201-340](file://crates/ui/src/main.rs#L201-L340)
-- [crates/core/src/hotkey.rs:286-398](file://crates/core/src/hotkey.rs#L286-L398)
+- [crates/ui/src/main.rs:201-343](file://crates/ui/src/main.rs#L201-L343)
+- [crates/core/src/hotkey.rs:249-383](file://crates/core/src/hotkey.rs#L249-L383)
 
 ### Packaging alongside `switch.exe` and `stub.exe`
 
@@ -339,7 +339,7 @@ graph LR
 
 **Diagram sources**
 - [crates/ui/web/index.html:1-88](file://crates/ui/web/index.html#L1-L88)
-- [crates/ui/src/main.rs:201-340](file://crates/ui/src/main.rs#L201-L340)
+- [crates/ui/src/main.rs:201-343](file://crates/ui/src/main.rs#L201-L343)
 - [crates/win/src/ipc.rs:49-82](file://crates/win/src/ipc.rs#L49-L82)
 
 ## Detailed Component Analysis
@@ -366,7 +366,7 @@ stateDiagram-v2
 ```
 
 **Diagram sources**
-- [crates/ui/src/main.rs:341-446](file://crates/ui/src/main.rs#L341-L446)
+- [crates/ui/src/main.rs:344-449](file://crates/ui/src/main.rs#L344-L449)
 
 ### Configuration field representation
 
@@ -392,8 +392,8 @@ stateDiagram-v2
 Journal entries cover start pid/exe, tab/config/`--record` choice, raw key traces, each save attempt and result, IPC send attempts and failures, and final quit. This lets a reporter distinguish “no key arrived” from “key arrived but was rejected as duplicate/too-long/unknown”.
 
 **Section sources**
-- [crates/ui/src/main.rs:257-287](file://crates/ui/src/main.rs#L257-L287)
-- [crates/ui/src/main.rs:450-534](file://crates/ui/src/main.rs#L450-L534)
+- [crates/ui/src/main.rs:260-290](file://crates/ui/src/main.rs#L260-L290)
+- [crates/ui/src/main.rs:453-537](file://crates/ui/src/main.rs#L453-L537)
 
 ### Single-instance and tray coordination
 
@@ -412,7 +412,7 @@ The tray holds a `Mutex<Option<Child>>` for the dialog and passes:
 
 **Section sources**
 - [crates/ui/src/main.rs:57-128](file://crates/ui/src/main.rs#L57-L128)
-- [crates/ui/src/main.rs:450-534](file://crates/ui/src/main.rs#L450-L534)
+- [crates/ui/src/main.rs:453-537](file://crates/ui/src/main.rs#L453-L537)
 - [crates/app/src/tray.rs:79-87](file://crates/app/src/tray.rs#L79-L87)
 
 ### Non-Windows behavior
@@ -420,7 +420,7 @@ The tray holds a `Mutex<Option<Child>>` for the dialog and passes:
 On platforms other than Windows, `notify_reload` and `send_pause` degrade gracefully: no reload signal can reach a listener, and pause/resume requests are no-ops. The dialog still reads/writes `config.json` and still offers `--config`, so the recorder remains usable; applying live requires restarting the listener manually.
 
 **Section sources**
-- [crates/ui/src/main.rs:341-410](file://crates/ui/src/main.rs#L341-L410)
+- [crates/ui/src/main.rs:344-413](file://crates/ui/src/main.rs#L344-L413)
 
 ## Dependency Analysis
 
@@ -498,8 +498,8 @@ If the listener is not running, `on_focus` and `quit` still attempt to resume, w
 Do not rely on `cargo build --release` alone. The documentation comment records the measured breakage: adding `Win32_UI_Controls` injects a reference to `TaskDialogIndirect`, producing `STATUS_ENTRYPOINT_NOT_FOUND`. Build only the members needed — `-p switch-ui` for the dialog, or the default set for the listener and stub.
 
 **Section sources**
-- [crates/ui/src/main.rs:240-410](file://crates/ui/src/main.rs#L240-L410)
-- [crates/core/src/hotkey.rs:347-513](file://crates/core/src/hotkey.rs#L347-L513)
+- [crates/ui/src/main.rs:240-413](file://crates/ui/src/main.rs#L240-L413)
+- [crates/core/src/hotkey.rs:334-504](file://crates/core/src/hotkey.rs#L334-L504)
 - [Cargo.toml:1-20](file://Cargo.toml#L1-L20)
 
 ## Conclusion

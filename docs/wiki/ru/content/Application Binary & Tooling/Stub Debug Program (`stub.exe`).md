@@ -44,7 +44,7 @@ Stub входит в релизный Windows-пакет, который ста�
 
 **Источники раздела**
 - [crates/stub/src/main.rs:1-9](file://crates/stub/src/main.rs#L1-L9)
-- [crates/core/src/action.rs:64-77](file://crates/core/src/action.rs#L64-L77)
+- [crates/core/src/action.rs:69-82](file://crates/core/src/action.rs#L69-L82)
 - [installer/product.wxs:52-58](file://installer/product.wxs#L52-L58)
 - [crates/stub/build.rs:1-9](file://crates/stub/build.rs#L1-L9)
 
@@ -129,7 +129,7 @@ graph TB
 
 **Источники раздела**
 - [crates/stub/src/main.rs:59-61](file://crates/stub/src/main.rs#L59-L61)
-- [crates/core/src/action.rs:64-77](file://crates/core/src/action.rs#L64-L77)
+- [crates/core/src/action.rs:69-82](file://crates/core/src/action.rs#L69-L82)
 
 ### Работа с файлом журнала
 
@@ -189,7 +189,7 @@ sequenceDiagram
 ```
 
 **Источники диаграммы**
-- [crates/core/src/action.rs:79-98](file://crates/core/src/action.rs#L79-L98)
+- [crates/core/src/action.rs:84-103](file://crates/core/src/action.rs#L84-L103)
 - [crates/stub/src/main.rs:16-61](file://crates/stub/src/main.rs#L16-L61)
 
 ## Подробный разбор компонентов
@@ -387,7 +387,7 @@ Stub рассчитан на почти нулевую цену события �
 Единственный заметный рост — увеличивающийся файл журнала при включённом `--log`. Это задумано и полезно для отладки частых срабатываний. Не оставляйте `--log` включённым в долгих развёртываниях, если файл не ротируется и не контролируется извне.
 
 **Источники раздела**
-- [crates/core/src/action.rs:88-98](file://crates/core/src/action.rs#L88-L98)
+- [crates/core/src/action.rs:93-103](file://crates/core/src/action.rs#L93-L103)
 - [crates/stub/src/main.rs:29-52](file://crates/stub/src/main.rs#L29-L52)
 
 ## Руководство по устранению неполадок
@@ -403,8 +403,8 @@ Stub рассчитан на почти нулевую цену события �
 5. Проверьте, не переопределяет ли `action.env` в конфиге какую-нибудь переменную `QEX_*`.
 
 **Источники раздела**
-- [crates/core/src/action.rs:28-77](file://crates/core/src/action.rs#L28-L77)
-- [crates/core/src/action.rs:79-98](file://crates/core/src/action.rs#L79-L98)
+- [crates/core/src/action.rs:28-82](file://crates/core/src/action.rs#L28-L82)
+- [crates/core/src/action.rs:84-103](file://crates/core/src/action.rs#L84-L103)
 
 ### Появляются только отметка времени и `pid`
 
@@ -473,7 +473,7 @@ Stub упакован в пер-юзер MSI, ставится рядом с `sw
 
 **Источники раздела**
 - [crates/stub/src/main.rs:29-52](file://crates/stub/src/main.rs#L29-L52)
-- [crates/core/src/action.rs:79-98](file://crates/core/src/action.rs#L79-L98)
+- [crates/core/src/action.rs:84-103](file://crates/core/src/action.rs#L84-L103)
 - [installer/product.wxs:50-79](file://installer/product.wxs#L50-L79)
 
 ### Точный контракт переменных окружения
@@ -488,7 +488,7 @@ Stub упакован в пер-юзер MSI, ставится рядом с `sw
 Считайте эти четыре переменные публичным интерфейсом stub. Всё остальное — служебный механизм, который может измениться без предупреждения.
 
 **Источники раздела**
-- [crates/core/src/action.rs:64-77](file://crates/core/src/action.rs#L64-L77)
+- [crates/core/src/action.rs:69-82](file://crates/core/src/action.rs#L69-L82)
 
 ### Справочник по набору установленных бинарников
 

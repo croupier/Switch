@@ -73,7 +73,7 @@ graph TB
 Бинарник получает пути конфигурации и журнала через `--print-config` и `--print-log`, поэтому `switch.bat` строит пользовательское меню без зашитых расположений файлов.
 
 **Источники раздела**
-- [main.rs:160-171](file://crates/app/src/main.rs#L160-L171)
+- [main.rs:175-186](file://crates/app/src/main.rs#L175-L186)
 - [switch.bat:29-39](file://switch.bat#L29-L39)
 - [Cargo.toml:1-16](file://Cargo.toml#L1-L16)
 
@@ -125,7 +125,7 @@ sequenceDiagram
 ```
 
 **Источники схемы**
-- [main.rs:132-236](file://crates/app/src/main.rs#L132-L236)
+- [main.rs:147-254](file://crates/app/src/main.rs#L147-L254)
 - [engine.rs:92-106](file://crates/core/src/engine.rs#L92-L106)
 - [journal.rs:54-95](file://crates/core/src/journal.rs#L54-L95)
 
@@ -147,10 +147,10 @@ sequenceDiagram
 Различие важно для эксплуатации, потому что `--settle-ms` задаёт, сколько код ждёт после `Ctrl+V` перед снятием буфера обмена: приложения читают буфер асинхронно, и слишком раннее снятие вернёт устаревшее содержимое.
 
 **Источники раздела**
-- [main.rs:74-105](file://crates/app/src/main.rs#L74-L105)
-- [main.rs:1468-1534](file://crates/app/src/main.rs#L1468-L1534)
-- [main.rs:107-131](file://crates/app/src/main.rs#L107-L131)
-- [main.rs:1796-1819](file://crates/app/src/main.rs#L1796-L1819)
+- [main.rs:89-120](file://crates/app/src/main.rs#L89-L120)
+- [main.rs:1619-1685](file://crates/app/src/main.rs#L1619-L1685)
+- [main.rs:122-146](file://crates/app/src/main.rs#L122-L146)
+- [main.rs:1947-1970](file://crates/app/src/main.rs#L1947-L1970)
 
 ### Проверка самотестом
 
@@ -159,8 +159,8 @@ sequenceDiagram
 Важная деталь эксплуатации: во время `--selftest` `ignore_injected` принудительно выключается, иначе слушатель игнорировал бы собственные события `SendInput`, и тест выглядел бы сломанным.
 
 **Источники раздела**
-- [main.rs:680-704](file://crates/app/src/main.rs#L680-L704)
-- [main.rs:1721-1722](file://crates/app/src/main.rs#L1721-L1722)
+- [main.rs:704-728](file://crates/app/src/main.rs#L704-L728)
+- [main.rs:1872-1873](file://crates/app/src/main.rs#L1872-L1873)
 - [switch.bat:110-118](file://switch.bat#L110-L118)
 
 ### Формат журнала и разбор постфактум
@@ -174,8 +174,8 @@ sequenceDiagram
 **Источники раздела**
 - [journal.rs:109-137](file://crates/core/src/journal.rs#L109-L137)
 - [config.rs:200-217](file://crates/core/src/config.rs#L200-L217)
-- [main.rs:216-236](file://crates/app/src/main.rs#L216-L236)
-- [main.rs:1478-1534](file://crates/app/src/main.rs#L1478-L1534)
+- [main.rs:231-254](file://crates/app/src/main.rs#L231-L254)
+- [main.rs:1629-1685](file://crates/app/src/main.rs#L1629-L1685)
 - [switch.bat:29-39](file://switch.bat#L29-L39)
 
 ### Устаревший промежуток и сопоставление таймингов
@@ -223,9 +223,9 @@ flowchart TD
 1. Замена `CF_UNICODETEXT` должна быть атомарной относительно читателей. Приложение способно начать чтение буфера после `Ctrl+V`, но до конца замены — на выходе испорченный текст. Ровно для этого и существует `--settle-ms`: код сознательно паузит перед возвратом снимка, чтобы успевающие в гонку наблюдатели увидели согласованное содержимое.
 2. Неоднозначные пары пунктуации безопасно поменять нельзя. Функция `skipped()` их перечисляет и документирует как намеренное отсутствие операции, а не как потерянные клавиши.
 
-Ещё одна тонкость приходит со стороны приложения, а не конвейера: `Ctrl+C` в поле чата Chromium приносит каждую строку contenteditable с завершающей невидимкой U+200B. С `865c024` конвейер перекодировки считает её границей слова, поэтому расширение больше не обрывается на невидимом символе, а хвост возвращается байт в байт ([clipboard.rs:212-247](file://crates/core/src/clipboard.rs#L212-L247)).
+Ещё одна тонкость приходит со стороны приложения, а не конвейера: `Ctrl+C` в поле чата Chromium приносит каждую строку contenteditable с завершающей невидимкой U+200B. С `865c024` конвейер перекодировки считает её границей слова, поэтому расширение больше не обрывается на невидимом символе, а хвост возвращается байт в байт ([clipboard.rs:207-242](file://crates/core/src/clipboard.rs#L207-L242)).
 
-Если при активной работе буфер обмена оказывается испорчен, сначала снижают конкуренцию за него, затем смотрят на варианты ошибок буфера обмена в `BackendError::Clipboard`.
+Если при активной работе буфер обмена оказывается испорчен, сначала снижают конкуренцию за него, затем смотрят на варианты ошибок буфера обмена в `BackendError::Clipboard`. С коммита `d9ef66f` любой отказ перекодировки после нашего `Ctrl+C` сам пытается вернуть снимок, а если возврат не удался, дописывает в ошибку «буфер остался с нашей копией, снимок не вернулся: …» ([clipboard.rs:312-343](file://crates/core/src/clipboard.rs#L312-L343)).
 
 **Источники раздела**
 - [recode.rs:26-96](file://crates/core/src/recode.rs#L26-L96)
@@ -348,7 +348,7 @@ graph LR
 **Источники раздела**
 - [engine.rs:272-278](file://crates/core/src/engine.rs#L272-L278)
 - [journal.rs:54-81](file://crates/core/src/journal.rs#L54-L81)
-- [main.rs:218-236](file://crates/app/src/main.rs#L218-L236)
+- [main.rs:233-254](file://crates/app/src/main.rs#L233-L254)
 
 ### Устаревшие слушатели требуют ручного перезапуска
 
@@ -383,7 +383,7 @@ graph LR
 
 **Источники раздела**
 - [input.rs:29-41](file://crates/core/src/input.rs#L29-L41)
-- [main.rs:94-100](file://crates/app/src/main.rs#L94-L100)
+- [main.rs:109-115](file://crates/app/src/main.rs#L109-L115)
 
 ### `ignore_injected` мешает нужным срабатываниям
 
@@ -395,7 +395,7 @@ graph LR
 - Если настоящие действия не запускаются после `Ctrl+V`, стоит подумать, не зависит ли рабочий процесс от того, что синтетические нажатия придут тому же слушателю.
 
 **Источники раздела**
-- [main.rs:680-690](file://crates/app/src/main.rs#L680-L690)
+- [main.rs:704-714](file://crates/app/src/main.rs#L704-L714)
 - [engine.rs:269-271](file://crates/core/src/engine.rs#L269-L271)
 - [config.rs:51-58](file://crates/core/src/config.rs#L51-L58)
 
@@ -410,7 +410,7 @@ graph LR
 **Источники раздела**
 - [engine.rs:445-466](file://crates/core/src/engine.rs#L445-L466)
 - [config.rs:51-58](file://crates/core/src/config.rs#L51-L58)
-- [main.rs:641-661](file://crates/app/src/main.rs#L641-L661)
+- [main.rs:665-685](file://crates/app/src/main.rs#L665-L685)
 
 ## Заключение
 
