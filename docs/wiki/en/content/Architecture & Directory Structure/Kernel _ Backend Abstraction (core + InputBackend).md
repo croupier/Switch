@@ -358,7 +358,7 @@ The hook callback returns `LRESULT(1)` for suppressed events so applications do 
 6. Spawn a named worker thread (`worker`) that receives `Task::Deliver(Fire)` and performs I/O-heavy work outside the hook dispatcher; every task body it runs goes through `guarded`.
 7. Block on `backend.listen(...)`, join the worker, and map the resulting `BackendError` to user-facing text. If the worker died, `run()` returns `рабочий поток умер: перекодировка больше невозможна`, and the process exits together with the tray icon.
 
-`deliver` is executed in the named worker thread so journaling, clipboard access, child spawning, and synthetic key delays do not starve the hook callback. No bare `println!` calls are left on the worker paths: the console only sees the journal mirror, and one panicking task no longer stops the thread ([main.rs:74-87](file://crates/app/src/main.rs#L74-L87), [main.rs:930-981](file://crates/app/src/main.rs#L930-L981)).
+`deliver` is executed in the named worker thread so journaling, clipboard access, child spawning, and synthetic key delays do not starve the hook callback. No bare `println!` calls are left on the worker paths: the console only sees the journal mirror, and one panicking task no longer stops the thread ([main.rs:1072-1121](file://crates/app/src/main.rs#L1072-L1121), [main.rs:1195-1206](file://crates/app/src/main.rs#L1195-L1206), [main.rs:930-981](file://crates/app/src/main.rs#L930-L981)).
 
 **Section sources**
 - [main.rs:560-676](file://crates/app/src/main.rs#L560-L676)
