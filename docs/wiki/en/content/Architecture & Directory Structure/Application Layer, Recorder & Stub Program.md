@@ -467,7 +467,7 @@ Tray integration is compiled only for Windows and declared in the Windows featur
 3. Verify that an instance actually started normally. Tray callbacks are owned by the running listener; a crash during listener setup will leave no icon.
 4. Check that the earlier IPC signal branch did not intercept the command unintentionally. Commands ending in `--signal reload`, `--signal takeover`, `--signal pause`, or `--signal resume` are designed to contact an existing window and exit without owning the tray lifecycle themselves.
 5. Review the journal for a startup error printed before tray registration.
-6. Remember that the normal exit path calls both `shutdown()` on the IPC guard and `tray::quit()`, so an icon can survive only if the process terminates unexpectedly without reaching that cleanup.
+6. Remember that the normal exit path calls both `shutdown()` on the IPC guard and `tray::quit()`, so an icon survives only when the process dies before that cleanup or when `quit()` gives up after its two-second budget (a tray thread stuck in the modal "Выйти?" question) — the second case is journalled, so a leftover icon has a line behind it.
 
 **Section sources**
 - [main.rs:1-30](file://crates/app/src/main.rs#L1-L30)
