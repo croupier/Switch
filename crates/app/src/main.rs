@@ -150,6 +150,10 @@ struct Options {
     /// Автозапуск: `on`, `off` или `status`. Отдельный режим — клавиатуру не слушает, конфиг не
     /// трогает, работает только со значением `HKCU\...\CurrentVersion\Run`.
     autostart: Option<String>,
+    /// Поднять слушателя отсоединённой копией себя и выйти сразу. Режим для установщика: MSI
+    /// дожидается прямого ребёнка даже с `Return="ignore"`, поэтому вечный слушатель вешал бы
+    /// транзакцию (замер 2026-12-08, `.sandbox/msi-c1.log`).
+    start_listener: bool,
 }
 
 impl Default for Options {
@@ -175,6 +179,7 @@ impl Default for Options {
             print_log: false,
             init: false,
             autostart: None,
+            start_listener: false,
         }
     }
 }
@@ -236,6 +241,20 @@ pub fn main() -> ExitCode {
     // журнал ему не нужны — выводим и выходим до всего остального.
     if let Some(mode) = &opts.autostart {
         return match autostart_cmd(mode) {
+            Ok(text) => {
+                println!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("switch: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    // --start-listener: поднять слушателя отсоединённо и выйти сразу. Конфиг и журнал этому
+    // режиму не нужны: ребёнок откроет их сам, а MSI ждёт только этот короткий процесс.
+    if opts.start_listener {
+        return match start_listener_cmd(&opts) {
             Ok(text) => {
                 println!("{text}");
                 ExitCode::SUCCESS
@@ -712,6 +731,49 @@ fn autostart_cmd(mode: &str) -> Result<String, String> {
 fn autostart_cmd(mode: &str) -> Result<String, String> {
     let _ = mode;
     Err("автозапуск через реестр умеет только Windows".into())
+}
+
+/// Поднять слушателя и выйти, не дожидаясь его. Режим для установщика.
+///
+/// Зачем отдельный ключ, а не просто запуск `switch.exe`: Windows Installer ждёт завершения
+/// прямого ребёнка CustomAction даже с `Return="ignore"` (тип 82 — синхронное ожидание, замер
+/// 2026-12-08: msiexec не возвращал управление, пока жил запущенный слушатель). Поэтому здесь
+/// поднимается ОТСОЕДИНЁННАЯ копия себя, а этот процесс живёт миллисекунды.
+///
+/// Занятое имя слушателя — не ошибка: установщик просит «чтобы программа работала», а не «вытесни
+/// работающую копию». Вытеснение делает обычный запуск, и ему для этого есть `acquire_listener`.
+fn start_listener_cmd(opts: &Options) -> Result<String, String> {
+    use std::process::Stdio;
+
+    #[cfg(windows)]
+    if switch_win::instance::acquire(switch_win::instance::LISTENER).is_err() {
+        return Ok("слушатель уже работает — второй экземпляр не поднимаем".to_string());
+    }
+    let exe = std::env::current_exe().map_err(|err| format!("не узнать путь к себе: {err}"))?;
+    let mut cmd = std::process::Command::new(&exe);
+    // Явный конфиг передаём ребёнку: установщик мог выбрать папку, а рядом с exe файла ещё нет.
+    if let Some(path) = &opts.config {
+        cmd.arg("--config").arg(path);
+    }
+    // Ни одна ручка не наследуется: у MSI-действия stdout — это журнал установки, и живой
+    // слушатель держал бы его открытым до конца транзакции.
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        // Без этого шага слушатель унаследовал бы трубу вывода оболочки/установщика и держал бы
+        // её открытой: вызывающий не дождался бы конца нашего вывода (замер 2026-12-08 21:39).
+        switch_win::console::uninherit_std_handles();
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    }
+    let child = cmd
+        .spawn()
+        .map_err(|err| format!("{}: {err}", exe.display()))?;
+    Ok(format!("слушатель поднят (pid {})", child.id()))
 }
 
 /// Сказать работающему слушателю, что конфиг перезаписан, и вернуть человеку, что из этого вышло.
@@ -2149,6 +2211,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
             "printlog" => opts.print_log = true,
             "init" => opts.init = true,
             "autostart" => opts.autostart = Some(value(&arg)?.to_ascii_lowercase()),
+            "startlistener" => opts.start_listener = true,
             "help" | "h" => opts.help = true,
             "sethotkey" => opts.record = Some(RuleKind::Hotkey),
             "setdoublehotkey" => opts.record = Some(RuleKind::DoubleHotkey),
@@ -2220,6 +2283,22 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
             "--autostart: нужно on, off или status, получено {mode:?}"
         ));
     }
+    // --start-listener — одноразовый лаунчер: ни слушать, ни писать, ни стучаться в чужое окно в
+    // этом запуске нечего, а молча проигнорированный второй ключ выглядел бы как выполненное дело.
+    if opts.start_listener
+        && (opts.send.is_some()
+            || opts.selftest.is_some()
+            || opts.record.is_some()
+            || opts.spy
+            || opts.signal.is_some()
+            || opts.autostart.is_some()
+            || opts.init
+            || opts.consume
+            || opts.pause.is_some()
+            || opts.restarts > 0)
+    {
+        return Err("--start-listener не совмещается ни с одним другим действием".into());
+    }
     // --pause имеет смысл только слушателю: наблюдатель и отправщик живут секунду и сами ни перед
     // кем замирать не должны, а молча проигнорированный pid окна выглядел бы как «мы в паузе».
     if opts.pause.is_some()
@@ -2252,6 +2331,9 @@ qexSwitcher — переключатель раскладки по горячи�
 
 Использование:
   switch [--config <файл>]                 слушать клавиши
+  switch --help                            эта справка
+  switch --start-listener                  поднять слушателя отсоединённо и выйти сразу (для
+                                           установщика: MSI ждёт завершения прямого ребёнка)
   switch --set-hotkey                      записать одинарную комбинацию и сохранить в конфиг
   switch --set-double-hotkey               записать клавишу для двойного нажатия
   switch --signal reload                   сказать работающему слушателю перечитать конфиг
@@ -2280,6 +2362,8 @@ qexSwitcher — переключатель раскладки по горячи�
   switch --autostart off                     снять запись автозапуска
 
 Регистр и вид ключа не важны: --set-hotkey, --SetHotKey и --set_hotkey — один ключ.
+Ключ --config <файл> принимают все режимы: без него конфиг ищется рядом с exe.
+Служебные --pause <pid> и --restarts <n> программа подставляет себе сама при перезапуске.
 
 Запись (--set-hotkey): программа показывает каждую нажатую клавишу, затем просит подтвердить
 сохранение. Меняется только одно поле файла, остальные настройки и порядок ключей остаются.
@@ -2540,6 +2624,28 @@ mod tests {
                 .err()
                 .unwrap_or_else(|| panic!("{args:?} должны отклоняться"));
             assert!(err.contains("--init"), "сообщение про {args:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn start_listener_is_a_one_shot_launcher() {
+        // Ключ установщика: поднимает слушателя и выходит сразу. Второй смысл в том же запуске
+        // был бы молча проигнорирован, а MSI дожидается ровно этот короткий процесс.
+        assert!(flags(&["--start-listener"]).start_listener);
+        assert!(flags(&["--Start_Listener"]).start_listener);
+        for extra in [
+            ["--send", "ctrl+shift"].as_slice(),
+            ["--signal", "reload"].as_slice(),
+            ["--autostart", "on"].as_slice(),
+            ["--set-hotkey"].as_slice(),
+            ["--pause", "123"].as_slice(),
+        ] {
+            let mut args = vec!["--start-listener"];
+            args.extend_from_slice(extra);
+            let err = parse_args(args.iter().map(|s| s.to_string()))
+                .err()
+                .unwrap_or_else(|| panic!("{args:?} должны отклоняться"));
+            assert!(err.contains("--start-listener"), "сообщение про {args:?}: {err}");
         }
     }
 
