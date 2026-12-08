@@ -117,6 +117,9 @@ struct Options {
     print_config: bool, // напечатать путь к конфигу и выйти
     print_log: bool,    // напечатать путь к журналу и выйти
     init: bool,         // создать конфиг по умолчанию и напечатать путь к нему
+    /// Автозапуск: `on`, `off` или `status`. Отдельный режим — клавиатуру не слушает, конфиг не
+    /// трогает, работает только со значением `HKCU\...\CurrentVersion\Run`.
+    autostart: Option<String>,
 }
 
 impl Default for Options {
@@ -140,6 +143,7 @@ impl Default for Options {
             print_config: false,
             print_log: false,
             init: false,
+            autostart: None,
         }
     }
 }
@@ -187,6 +191,20 @@ pub fn main() -> ExitCode {
     // иконку в трее.
     if let Some(name) = &opts.signal {
         return match send_signal(name) {
+            Ok(text) => {
+                println!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("switch: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    // --autostart on|off|status: режим трогает только значение реестра, поэтому ни конфиг, ни
+    // журнал ему не нужны — выводим и выходим до всего остального.
+    if let Some(mode) = &opts.autostart {
+        return match autostart_cmd(mode) {
             Ok(text) => {
                 println!("{text}");
                 ExitCode::SUCCESS
@@ -546,6 +564,59 @@ fn send_signal(name: &str) -> Result<String, String> {
 fn send_signal(name: &str) -> Result<String, String> {
     let _ = name;
     Err("сигналы работающему слушателю пока умеет отправлять только Windows".into())
+}
+
+/// Автозапуск одной командой: `on`, `off`, `status` (критерий готовности Этапа 2.5).
+///
+/// В реестр пишется путь ТОГО бинарника, который запустили, а не путь из конфига: портативную
+/// копию из другой папки включает своя команда, и человеку сразу видно, что именно поднимется при
+/// входе. Тот же путь показывает `status` после переноса папки — там запись становится устаревшей.
+#[cfg(windows)]
+fn autostart_cmd(mode: &str) -> Result<String, String> {
+    use switch_win::autostart::{self, State};
+
+    let exe = std::env::current_exe().map_err(|err| format!("не узнать путь к себе: {err}"))?;
+    let here = autostart::value_for(&exe);
+    match mode {
+        "on" => {
+            let before = autostart::state(&exe)?;
+            autostart::write(&exe)?;
+            Ok(match before {
+                State::Off => format!("автозапуск включён: {here}"),
+                State::On => format!("автозапуск уже включён: {here}"),
+                State::Stale(old) => {
+                    format!("автозапуск переведён на эту копию: было {old}, стало {here}")
+                }
+            })
+        }
+        "off" => match autostart::state(&exe)? {
+            State::Off => Ok("автозапуск выключен: значения в реестре нет".to_string()),
+            State::On => {
+                autostart::erase()?;
+                Ok(format!("автозапуск выключен: снято {here}"))
+            }
+            // Чужой путь снимаем намеренно: после переноса папки запись всё равно мёртвая, а
+            // «выключено» должно означать «при входе не запускается ничего».
+            State::Stale(old) => {
+                autostart::erase()?;
+                Ok(format!("автозапуск выключен: снято устаревшее {old}"))
+            }
+        },
+        _ => Ok(match autostart::state(&exe)? {
+            State::Off => format!("автозапуск выключен · было бы: {here}"),
+            State::On => format!("автозапуск включён: {here}"),
+            State::Stale(old) => format!(
+                "автозапуск указывает на другой файл: {old}\n\
+                 эта копия: {here} — `switch --autostart on` переведёт на неё"
+            ),
+        }),
+    }
+}
+
+#[cfg(not(windows))]
+fn autostart_cmd(mode: &str) -> Result<String, String> {
+    let _ = mode;
+    Err("автозапуск через реестр умеет только Windows".into())
 }
 
 /// Сказать работающему слушателю, что конфиг перезаписан, и вернуть человеку, что из этого вышло.
@@ -1878,6 +1949,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
             "printconfig" => opts.print_config = true,
             "printlog" => opts.print_log = true,
             "init" => opts.init = true,
+            "autostart" => opts.autostart = Some(value(&arg)?.to_ascii_lowercase()),
             "help" | "h" => opts.help = true,
             "sethotkey" => opts.record = Some(RuleKind::Hotkey),
             "setdoublehotkey" => opts.record = Some(RuleKind::DoubleHotkey),
@@ -1925,6 +1997,27 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Options, String>
     {
         return Err("--signal не совмещается ни с одним другим действием".into());
     }
+    // --autostart — отдельный режим: он не слушает клавиатуру, не пишет конфиг и не стучится в
+    // чужое окно, поэтому второй смысл в том же запуске был бы непонятен.
+    if opts.autostart.is_some()
+        && (opts.send.is_some()
+            || opts.selftest.is_some()
+            || opts.record.is_some()
+            || opts.spy
+            || opts.signal.is_some()
+            || opts.init
+            || opts.consume
+            || opts.pause.is_some())
+    {
+        return Err("--autostart не совмещается ни с одним другим действием".into());
+    }
+    if let Some(mode) = &opts.autostart
+        && !matches!(mode.as_str(), "on" | "off" | "status")
+    {
+        return Err(format!(
+            "--autostart: нужно on, off или status, получено {mode:?}"
+        ));
+    }
     // --pause имеет смысл только слушателю: наблюдатель и отправщик живут секунду и сами ни перед
     // кем замирать не должны, а молча проигнорированный pid окна выглядел бы как «мы в паузе».
     if opts.pause.is_some()
@@ -1968,6 +2061,9 @@ qexSwitcher — переключатель раскладки по горячи�
   switch --print-config                      показать путь к конфигу
   switch --print-log                         показать путь к журналу
   switch --init                              создать конфиг по умолчанию и показать путь к нему
+  switch --autostart status                  показать значение автозапуска в реестре
+  switch --autostart on                      запускать ЭТУ копию при входе в систему
+  switch --autostart off                     снять запись автозапуска
 
 Регистр и вид ключа не важны: --set-hotkey, --SetHotKey и --set_hotkey — один ключ.
 
@@ -1976,7 +2072,8 @@ qexSwitcher — переключатель раскладки по горячи�
 Esc до первого нажатия и Ctrl+C отменяют без записи в файл.
 
 Меню правого клика по иконке: «Назначить одиночный хоткей», «Назначить двойной хоткей», галочки
-«Менять раскладку по Caps», «Менять раскладку при перекодировке» и «Умная замена», «Выход».
+«Менять раскладку по Caps», «Менять раскладку при перекодировке», «Умная замена» и «Запускать при
+входе в систему», «Выход».
 Пункты записи поднимают окно настройки `switch-ui.exe` (лежит рядом с switch.exe, окно одно) на
 нужной вкладке; там рекордер показывает каждую нажатую клавишу, а после сохранения сам сигналит
 слушателю — тот выходит и поднимается заново с новым конфигом. Нет `switch-ui.exe` — в журнале
@@ -1988,6 +2085,15 @@ Esc до первого нажатия и Ctrl+C отменяют без зап�
 установки, поэтому наблюдатель, запущенный первым, стоит «ниже» слушателя, запущенного вторым.
 Если слушатель спрятал комбинацию, наблюдатель её не печатает. Без --spy-ms наблюдатель работает
 до Ctrl+C.
+
+Автозапуск (--autostart) — одно строковое значение `qexSwitcher` в
+`HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run`: его видно в «Диспетчере задач →
+Автозагрузка», и человек снимает его сам без админских прав. Планировщик не нужен: switch.exe собран
+GUI-подсистемой, поэтому окно при входе не мелькает. Пишется путь ТОГО запуска, который автозапуск
+включил: копия из другой папки переводит запись на себя, а `status` после переноса показывает её
+устаревшей и подсказывает команду. Та же галочка есть в меню правого клика по иконке — она снимает
+и чужой путь тоже, потому что «выключено» должно означать «при входе не запускается ничего».
+`status` никогда ничего не пишет.
 
 Второй «боевой» запуск запрещён: слушатель занимает системный мьютекс и выходит с объяснением,
 если он уже занят. Два слушателя подрались бы за хоткей — поздний прячет нажатие от раннего, и
@@ -2124,6 +2230,36 @@ mod tests {
         .err()
         .expect("сигнал с записью хоткея обязан отклоняться");
         assert!(err.contains("--signal"), "{err}");
+    }
+
+    #[test]
+    fn autostart_takes_one_of_three_words() {
+        // Значение человек набирает руками, поэтому режим принимает ровно три слова и приводит их
+        // к нижнему регистру: «ON» и «on» — одна команда.
+        assert_eq!(
+            flags(&["--autostart", "ON"]).autostart.as_deref(),
+            Some("on")
+        );
+        assert_eq!(
+            flags(&["--autostart", "status"]).autostart.as_deref(),
+            Some("status")
+        );
+        let err = parse_args(["--autostart"].iter().map(|s| s.to_string()))
+            .err()
+            .expect("--autostart без значения — ошибка");
+        assert!(err.contains("--autostart"), "{err}");
+        let err = parse_args(["--autostart", "now"].iter().map(|s| s.to_string()))
+            .err()
+            .expect("четвёртого слова нет");
+        assert!(err.contains("--autostart"), "{err}");
+        let err = parse_args(
+            ["--autostart", "on", "--set-hotkey"]
+                .iter()
+                .map(|s| s.to_string()),
+        )
+        .err()
+        .expect("реестр и запись хоткея в одном запуске — непонятно, что делать");
+        assert!(err.contains("--autostart"), "{err}");
     }
 
     #[test]

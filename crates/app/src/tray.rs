@@ -1,8 +1,9 @@
-//! Иконка в системном лотке: левый клик — пауза/возобновление, правый — меню из шести пунктов:
+//! Иконка в системном лотке: левый клик — пауза/возобновление, правый — меню из семи пунктов:
 //! назначить одиночный хоткей, назначить двойной хоткей, три галочки («Менять раскладку
-//! по Caps» и «Менять раскладку при перекодировке», «Умная замена»), выйти. Первые два пункта
-//! открывают окно настройки (`switch-ui.exe`) на нужной вкладке, галочки правят `config.json` на
-//! месте, а «Выход» сперва спрашивает «Да/Нет» (см. [`confirm_exit`]).
+//! по Caps» и «Менять раскладку при перекодировке», «Умная замена»), галочка «Запускать при входе
+//! в систему», выйти. Первые два пункта открывают окно настройки (`switch-ui.exe`) на нужной
+//! вкладке, галочки правят `config.json` на месте, галочка автозапуска правит одно значение
+//! реестра (см. [`toggle_autostart`]), а «Выход» сперва спрашивает «Да/Нет» (см. [`confirm_exit`]).
 //!
 //! Трей нужен не «для красоты», а потому что с пререлиза программа стартует без окна: без
 //! иконки её нельзя ни выключить на время, ни остановить, только `taskkill`-ом.
@@ -74,6 +75,13 @@ const SET_DOUBLE_HOTKEY: &str = "switch.set-double-hotkey";
 const CAPS_LAYOUT: &str = "caps_switches_layout";
 const RECODE_LAYOUT: &str = "recode_switches_layout";
 const SMART_REPLACE: &str = "smart_replace";
+/// Галочка автозапуска. Её id намеренно НЕ повторяет имя поля конфига: это не настройка движка, а
+/// одно значение реестра (`HKCU\...\CurrentVersion\Run`), и общий обработчик галочек [`toggle_flag`]
+/// писал бы её в файл настроек.
+const AUTOSTART: &str = "switch.autostart";
+/// Подпись пункта: в меню человек ищет свои слова «запускать при входе», а не термин «реестр» или
+/// «Run key» — то, где именно лежит значение, он читает в подтверждении.
+const AUTOSTART_TITLE: &str = "Запускать при входе в систему";
 
 /// Идентификаторы вкладок окна настройки — те же строки, что принимает `switch-ui.exe --tab`.
 const TAB_SINGLE: &str = "hotkey";
@@ -167,8 +175,8 @@ impl Flag {
     }
 }
 
-/// Сами пункты нужны, чтобы снять галочку обратно, если конфиг записать не удалось: файл победил,
-/// а нарисованное состояние осталось бы врать.
+/// Сами пункты нужны, чтобы снять галочку обратно, если настройку записать не удалось: файл или
+/// реестр победили, а нарисованное состояние осталось бы врать.
 ///
 /// Храним в `thread_local`, а не в замыкании обработчика: `CheckMenuItem` построен на `Rc` и не
 /// является `Send`, глобальный же обработчик требует `Send + Sync`. Вызов идёт из того же потока
@@ -176,6 +184,9 @@ impl Flag {
 /// что и с [`TRAY`].
 struct Flags {
     items: [CheckMenuItem; 3],
+    /// Галочка «Запускать при входе в систему»: отдельный пункт, потому что её состояние живёт не
+    /// в `Flag::ALL` (там только поля конфига), а в реестре.
+    autostart: CheckMenuItem,
 }
 
 impl Flags {
@@ -191,6 +202,12 @@ impl Flags {
     /// трея галочку показывать негде, а конфиг всё равно записан.
     fn set(&self, flag: Flag, on: bool) {
         self.item(flag).set_checked(on);
+    }
+
+    /// То же для галочки автозапуска — по той же причине, что и `set`: после неудачной попытки
+    /// реестра нарисованное состояние обязано вернуться к настоящему.
+    fn set_autostart(&self, on: bool) {
+        self.autostart.set_checked(on);
     }
 }
 
@@ -614,6 +631,31 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
         }
         check_items.push(item);
     }
+    // Галочка автозапуска рисуется по РЕЕСТРУ, а не по конфигу: её значение живёт вне файла
+    // настроек, человек мог снять его «Диспетчером задач → Автозагрузка» или включить другой копией
+    // программы. Не прочитать — рисуем выключенной и пишем причину в журнал: «нет значения» и есть
+    // «выключено», а врать про включённый автозапуск опаснее, чем наоборот.
+    let autostart_on = match std::env::current_exe() {
+        Ok(exe) => match switch_win::autostart::state(&exe) {
+            Ok(state) => state.registered(),
+            Err(err) => {
+                journal.line(&format!("tray error: автозапуск не проверить: {err}"));
+                false
+            }
+        },
+        Err(err) => {
+            journal.line(&format!("tray error: свой путь не узнать: {err}"));
+            false
+        }
+    };
+    let autostart_item =
+        CheckMenuItem::with_id(AUTOSTART, AUTOSTART_TITLE, true, autostart_on, None);
+    if let Err(err) = menu.append(&autostart_item) {
+        journal.line(&format!(
+            "tray error: меню «{AUTOSTART_TITLE}» не собрано: {err}"
+        ));
+        return;
+    }
     // Вектор здесь заведомо из трёх элементов (`Flag::ALL` именно такой), и `unwrap` нужен, чтобы
     // `Flags` хранил массив, а не вектор: индексы пунктов соответствуют порядку перечисления.
     FLAGS.with(|slot| {
@@ -622,6 +664,7 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
                 .try_into()
                 .ok()
                 .expect("три пункта — три элемента"),
+            autostart: autostart_item,
         })
     });
     if let Err(err) = menu.append(&PredefinedMenuItem::separator()) {
@@ -704,6 +747,8 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
                 toggle_flag(&journal, &config, Flag::Recode);
             } else if event.id == SMART_REPLACE {
                 toggle_flag(&journal, &config, Flag::Smart);
+            } else if event.id == AUTOSTART {
+                toggle_autostart(&journal);
             }
         })));
     }
@@ -716,7 +761,7 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf) {
     };
     journal.line(&format!(
         "tray: иконка в трее (левый клик — вкл/выкл, правый — меню: одиночный хоткей, двойной \
-         хоткей, галочки раскладки и умная замена; конфиг {}{build})",
+         хоткей, галочки раскладки и умная замена, «{AUTOSTART_TITLE}»; конфиг {}{build})",
         config.display()
     ));
     THREAD_ID.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
@@ -843,6 +888,92 @@ fn toggle_flag(journal: &Journal, path: &Path, flag: Flag) {
             );
         }
     }
+}
+
+/// Клик по галочке автозапуска: записать значение в `HKCU\...\CurrentVersion\Run` или снять его.
+///
+/// Через [`toggle_flag`] пункт не проходит принципиально: тот правит поле `config.json` и зовёт
+/// слушателя перечитывать, а автозапуск не меняет в работающем движке ничего — он описывает только
+/// следующий вход в систему, поэтому и Reload ему не нужен.
+///
+/// Направление решаем по факту в реестре, а не по нарисованной галочке: `CheckMenuItem` на Windows
+/// muda инвертирует состояние сам в момент клика, а «устаревшая» запись (путь из перенесённой
+/// папки или другой копии) показана включённой. Клик по ней обязан снять мёртвое значение, а не
+/// оставить в реестре вторую команду наряду с ней.
+fn toggle_autostart(journal: &Journal) {
+    use switch_win::autostart::{self, State};
+
+    /// Нарисовать пункту настоящее состояние: после неудачной попытки реестра библиотека уже
+    /// показала переворот, и без явной правки галочка врала бы до следующего открытия меню.
+    fn redraw(on: bool) {
+        FLAGS.with(|slot| {
+            if let Some(flags) = slot.borrow().as_ref() {
+                flags.set_autostart(on);
+            }
+        });
+    }
+
+    fn denied(journal: &Journal, err: String, keep: bool) {
+        redraw(keep);
+        journal.line(&format!("tray error: автозапуск не изменить: {err}"));
+        balloon(
+            "Автозапуск не изменён",
+            &format!("Значение в реестре осталось прежним: {err}"),
+            true,
+            journal,
+        );
+    }
+
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(err) => return denied(journal, format!("свой путь не определить: {err}"), false),
+    };
+    // Настоящее состояние читаем перед записью: галочка нарисована при старте трея, а с тех пор
+    // значение мог снять «Диспетчер задач» или переписать другой экземпляр программы. Не прочитать —
+    // показываем «выключено» и прямо говорим про отказ: включённая галочка обещала бы запуск при
+    // входе, а обещать то, чего не проверили, хуже, чем недообещать.
+    let before = match autostart::state(&exe) {
+        Ok(state) => state,
+        Err(err) => return denied(journal, err, false),
+    };
+    if !before.registered() {
+        if let Err(err) = autostart::write(&exe) {
+            return denied(journal, err, false);
+        }
+        redraw(true);
+        journal.line(&format!(
+            "autostart: записано {}",
+            autostart::value_for(&exe)
+        ));
+        balloon(
+            "Автозапуск включён",
+            &format!(
+                "При следующем входе стартует эта копия: {}. Снять — этот же пункт меню.",
+                exe.display()
+            ),
+            false,
+            journal,
+        );
+        return;
+    }
+    // Снимаем и нашу запись, и чужую: «выключено» должно означать, что при входе не запускается
+    // ничего, а мёртвый путь после переноса папки всё равно слушателя не поднимает.
+    let removed = match before {
+        State::Stale(old) => old,
+        _ => autostart::value_for(&exe),
+    };
+    if let Err(err) = autostart::erase() {
+        return denied(journal, err, true);
+    }
+    redraw(false);
+    journal.line(&format!("autostart: снято {removed}"));
+    balloon(
+        "Автозапуск выключен",
+        "При входе в систему qexSwitcher больше не стартует. Работающий слушатель не тронут: он \
+         перехватывает клавиши, пока его не остановить.",
+        false,
+        journal,
+    );
 }
 
 /// Инвертируем состояние движка и перекрашиваем иконку. Движок — единственный источник истины:

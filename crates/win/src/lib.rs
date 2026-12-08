@@ -1,5 +1,7 @@
 //! Windows-реализация [`InputBackend`]: низкоуровневый хук клавиатуры + SendInput.
 
+/// Автозапуск: единственное значение в `HKCU\...\CurrentVersion\Run`, которым владеет программа.
+pub mod autostart;
 pub mod clipboard;
 pub mod console;
 pub mod focus;
