@@ -246,6 +246,20 @@ body {
   padding: 1px 4px;
 }
 
+/*
+  Строка галки: подпись с чекбоксом тянется, кружок «i» прижат к правому краю и не входит в label —
+  иначе наведение на пояснение было бы кликом по настройке.
+*/
+.flag-row {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+
+.flag-row .flag {
+  flex: 1;
+}
+
 .flag:hover {
   background: var(--graphite-soft);
 }
@@ -263,18 +277,49 @@ body {
 }
 
 /* Нечем рисовать (не Windows или реестр не ответил): строка видна, но неактивна. */
-.flag.muted {
+.flag-row.muted {
   color: var(--muted);
+}
+
+.flag-row.muted .flag {
   cursor: default;
 }
 
-.flag.muted:hover {
+.flag-row.muted .flag:hover {
   background: transparent;
 }
 
 .flag-note {
   color: var(--muted);
   font-size: 12px;
+}
+
+/* Курсивная «i» в кружке: курсор help говорит «это наводят», а не «это нажимают». */
+.flag-info {
+  align-items: center;
+  border: 1px solid var(--graphite-line);
+  border-radius: 50%;
+  color: var(--muted);
+  cursor: help;
+  display: inline-flex;
+  flex: none;
+  font-size: 11px;
+  font-style: italic;
+  font-weight: 700;
+  height: 16px;
+  justify-content: center;
+  line-height: 1;
+  width: 16px;
+}
+
+.flag-info:focus {
+  outline: none;
+}
+
+.flag-info:focus-visible,
+.flag-info:hover {
+  border-color: var(--mint);
+  color: var(--mint);
 }
 
 .flags-status {

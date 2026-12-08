@@ -67,25 +67,67 @@
       Галочки трея, продублированные в окне: три поля config.json и автозапуск из реестра.
       Применяются сразу по клику — отдельной кнопки «Сохранить» у них нет, иначе закрытие окна
       после клика потеряло бы настройку. Подписи совпадают с меню трея слово в слово.
+      Пояснение вынесено на иконку «i» справа от строки: у самой строки клик = переключение, и
+      вложенный в label значок переворачивал бы галку вместо того, чтобы что-то объяснять.
     -->
     <section class="flags" aria-label="Настройки">
-      <label class="flag" title="Тап по Caps Lock меняет раскладку, долгое нажатие включает Caps Lock">
-        <input type="checkbox" id="flag-caps" data-flag="caps_switches_layout" />
-        <span>Менять раскладку по Caps</span>
-      </label>
-      <label class="flag" title="После перекодировки раскладка меняется так же, как у Punto Switcher">
-        <input type="checkbox" id="flag-recode" data-flag="recode_switches_layout" />
-        <span>Менять раскладку при перекодировке</span>
-      </label>
-      <label class="flag" title="Расширять выделение до пробела и править только латинские куски">
-        <input type="checkbox" id="flag-smart" data-flag="smart_replace" />
-        <span>Умная замена</span>
-      </label>
-      <label class="flag" title="Запись в HKCU\...\CurrentVersion\Run: слушатель поднимется при входе в систему">
-        <input type="checkbox" id="flag-autostart" data-flag="autostart" />
-        <span>Запускать при входе в систему</span>
-        <span class="flag-note" id="autostart-note" hidden></span>
-      </label>
+      <div class="flag-row">
+        <label class="flag">
+          <input type="checkbox" id="flag-caps" data-flag="caps_switches_layout" />
+          <span>Менять раскладку по Caps</span>
+        </label>
+        <span
+          class="flag-info"
+          role="img"
+          tabindex="0"
+          title="Тап по Caps Lock меняет раскладку, долгое нажатие включает Caps Lock"
+          aria-label="Пояснение: тап по Caps Lock меняет раскладку, долгое нажатие включает Caps Lock"
+          >i</span
+        >
+      </div>
+      <div class="flag-row">
+        <label class="flag">
+          <input type="checkbox" id="flag-recode" data-flag="recode_switches_layout" />
+          <span>Менять раскладку при перекодировке</span>
+        </label>
+        <span
+          class="flag-info"
+          role="img"
+          tabindex="0"
+          title="После перекодировки раскладка меняется так же, как у Punto Switcher"
+          aria-label="Пояснение: после перекодировки раскладка меняется так же, как у Punto Switcher"
+          >i</span
+        >
+      </div>
+      <div class="flag-row">
+        <label class="flag">
+          <input type="checkbox" id="flag-smart" data-flag="smart_replace" />
+          <span>Умная замена</span>
+        </label>
+        <span
+          class="flag-info"
+          role="img"
+          tabindex="0"
+          title="Расширять выделение до пробела и править только латинские куски"
+          aria-label="Пояснение: расширять выделение до пробела и править только латинские куски"
+          >i</span
+        >
+      </div>
+      <div class="flag-row">
+        <label class="flag">
+          <input type="checkbox" id="flag-autostart" data-flag="autostart" />
+          <span>Запускать при входе в систему</span>
+          <span class="flag-note" id="autostart-note" hidden></span>
+        </label>
+        <span
+          class="flag-info"
+          role="img"
+          tabindex="0"
+          title="Запись в HKCU\...\CurrentVersion\Run: слушатель поднимется при входе в систему"
+          aria-label="Пояснение: запись в раздел Run реестра, слушатель поднимется при входе в систему"
+          >i</span
+        >
+      </div>
       <p class="flags-status" id="flags-status" role="status"></p>
     </section>
 

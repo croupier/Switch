@@ -210,7 +210,7 @@ function renderFlags() {
     const known = value !== null && value !== undefined;
     input.checked = known ? Boolean(value) : false;
     input.disabled = !known || flagPending.has(name);
-    input.closest(".flag").classList.toggle("muted", !known);
+    input.closest(".flag-row").classList.toggle("muted", !known);
   }
   const note = flags?.autostartNote ?? "";
   nodes.autostartNote.textContent = note;
