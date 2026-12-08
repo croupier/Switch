@@ -9,12 +9,20 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use switch_core::input::{BackendError, Control, EventHandler, InputBackend, KeyEvent, now_ms};
 use windows::Win32::Foundation::{GetLastError, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Memory::{QUOTA_LIMITS_HARDWS_MIN_ENABLE, SetProcessWorkingSetSizeEx};
+use windows::Win32::System::Registry::{
+    HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
+};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetCurrentThread, GetCurrentThreadId, HIGH_PRIORITY_CLASS, SetPriorityClass,
+    SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetMessageW, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED,
     LLKHF_UP, MSG, PostQuitMessage, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
     UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_QUIT,
 };
+use windows::core::PCWSTR;
 
 use crate::vk;
 
@@ -68,6 +76,122 @@ pub fn quit() {
             let _ = PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0));
         }
     }
+}
+
+/// Пол рабочего набора, ниже которого процессу не позволено опускаться, и потолок.
+///
+/// 12 МБ — по замеру стенда 2026-12-08: слушатель держит 13.13 МБ, то есть закрепляем ровно то, что
+/// он и так использует, а не наращиваем запас. Потолок в 192 МБ на практике не наступает (полный
+/// снимок буфера с HTML весит килобайты), но без него вызов считается неполным.
+const WS_MIN: usize = 12 * 1024 * 1024;
+const WS_MAX: usize = 192 * 1024 * 1024;
+
+/// Поднять приоритет прослушивания: класс процесса, приоритет нити хука, запрет системе срезать
+/// рабочий набор процесса. Возвращает строки для журнала: по одной на каждый вызов плюс строка про
+/// лимит колбэка.
+///
+/// Зачем это нужно. На машине с дефицитом ОЗУ нить `listen` висит в `GetMessageW` часами (замер
+/// стенда: 0 с CPU за 8.5 ч работы), балансировщик памяти срезает её рабочий набор, страницы кода
+/// уходят в файл подкачки, и первое же нажатие превращается в серию жёстких фолатов. Колбэк
+/// `WH_KEYBOARD_LL` обязан вернуть управление за `LowLevelHooksTimeout`, а по истечении этого
+/// времени Windows **молча снимает хук**. Дальше выглядит как «программа перестала реагировать»:
+/// иконка в трее живая, а клавиши до нас не доходят — ни хоткей, ни двойное нажатие, ни
+/// переключение раскладки капсом, потому что всё это висит на одном хуке. Фактический лимит пишем
+/// в журнал той же функцией: на стенде 2026-12-08 20:27 в HKCU лежит 3000 мс, тогда как без
+/// параметра действует системные 300 мс — на машине с дефицитом ОЗУ эта разница и решает.
+///
+/// Вызываем с нити слушателя перед `listen`, иначе `SetThreadPriority` поднял бы приоритет той
+/// нити, которая только запускает программу.
+///
+/// Про границу закрепления: `QUOTA_LIMITS_HARDWS_MIN_ENABLE` мешает системе убирать страницы
+/// самой, по нехватке памяти. Прямой приказ сжать набор работает и поверх него — замер стенда
+/// 2026-12-08: после `EmptyWorkingSet` рабочий набор упал с 13.13 МБ до 1.91 МБ при минимуме 12 МБ,
+/// и слушатель выжил. То есть минимум закрывает ровно тот сценарий, который и ломался, — фоновое
+/// сжатие, а не принудительную чистку.
+///
+/// Замечание о цене: закреплённый минимум — это 12 МБ, которые не отдадут другим при дефиците
+/// памяти. Для перехвата клавиатуры это осознанный размен: без резидентного кода программа не делает
+/// ничего, а 12 МБ на машине, где помещается браузер, — та же цена, что и одна лишняя вкладка.
+pub fn raise_priority() -> Vec<String> {
+    let mut notes = Vec::new();
+    unsafe {
+        let me = GetCurrentProcess();
+        let done = |ok: windows::core::Result<()>| if ok.is_ok() { "да" } else { "нет" };
+        let class = SetPriorityClass(me, HIGH_PRIORITY_CLASS);
+        notes.push(format!(
+            "класс процесса High: {} (ошибка {})",
+            done(class),
+            last_error()
+        ));
+        let thread = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+        notes.push(format!(
+            "приоритет нити хука Highest: {} (ошибка {})",
+            done(thread),
+            last_error()
+        ));
+        let ws = SetProcessWorkingSetSizeEx(me, WS_MIN, WS_MAX, QUOTA_LIMITS_HARDWS_MIN_ENABLE);
+        notes.push(format!(
+            "рабочий набор закреплён от {} МБ до {} МБ: {} (ошибка {})",
+            WS_MIN / (1024 * 1024),
+            WS_MAX / (1024 * 1024),
+            done(ws),
+            last_error()
+        ));
+        notes.push(hooks_timeout_note());
+    }
+    notes
+}
+
+/// Сколько миллисекунд Windows даёт колбэку `WH_KEYBOARD_LL`. Пишем в журнал рядом с приоритетом:
+/// на слабой машине именно это число решает, через сколько промедления хук снимут молча. Параметр
+/// встречается и REG_DWORD, и REG_SZ, поэтому пробуем оба типа; если параметра нет, отвечаем про
+/// системные 300 мс.
+fn hooks_timeout_note() -> String {
+    const KEY: &str = r"Control Panel\Desktop";
+    const VALUE: &str = "LowLevelHooksTimeout";
+    let key: Vec<u16> = KEY.encode_utf16().chain(std::iter::once(0)).collect();
+    let name: Vec<u16> = VALUE.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let mut ms: u32 = 0;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        let status = RegGetValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(name.as_ptr()),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut ms as *mut u32 as *mut _),
+            Some(&mut size),
+        );
+        if status.is_ok() {
+            return format!("лимит колбэка хука: HKCU\\{KEY}\\{VALUE} = {ms} мс");
+        }
+        let mut buf = [0u16; 16];
+        let mut size = std::mem::size_of_val(&buf) as u32;
+        let status = RegGetValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(key.as_ptr()),
+            PCWSTR(name.as_ptr()),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut _),
+            Some(&mut size),
+        );
+        if status.is_ok() {
+            // size — длина в байтах вместе с завершающим NUL.
+            let chars = (size as usize / 2).saturating_sub(1);
+            let raw = String::from_utf16_lossy(&buf[..chars.min(buf.len())]);
+            return format!("лимит колбэка хука: HKCU\\{KEY}\\{VALUE} = {raw} мс (строкой)");
+        }
+        format!("лимит колбэка хука: HKCU\\{KEY}\\{VALUE} не задан → действуют системные 300 мс")
+    }
+}
+
+/// Код последней ошибки, если вызов упал: `GetLastError` имеет смысл читать только сразу за
+/// отказом, и читать его надо внутри `unsafe`-блока вызывающего.
+#[allow(unsafe_op_in_unsafe_fn)]
+unsafe fn last_error() -> u32 {
+    unsafe { GetLastError().0 }
 }
 
 unsafe fn pump_messages() -> Result<(), BackendError> {
