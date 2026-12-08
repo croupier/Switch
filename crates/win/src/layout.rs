@@ -41,12 +41,11 @@ const LEGACY_SUBKEY: &str = r"Control\Keyboard Layout";
 const LEGACY_VALUE: &str = "Toggle\0Hotkey";
 
 // VK-коды модификаторов. Держим их именованными константами, чтобы список комбинаций читался без
-// справочника: 0x10 Shift, 0x11 Ctrl, 0x12 Alt, 0x14 Caps Lock, 0xA5 правый Alt (он же AltGr).
+// справочника: 0x10 Shift, 0x11 Ctrl, 0x12 Alt, 0x14 Caps Lock.
 const VK_SHIFT: u16 = 0x10;
 const VK_CONTROL: u16 = 0x11;
 const VK_MENU: u16 = 0x12;
 const VK_CAPITAL: u16 = 0x14;
-const VK_RMENU: u16 = 0xA5;
 
 /// Системный дефолт переключателя: левые Alt+Shift. Применяем, когда параметр в реестре отсутствует
 /// (значит, пользователь ничего не менял) или когда значение нам незнакомо.
@@ -60,7 +59,8 @@ pub const DEFAULT_CHORD: [u16; 2] = [VK_MENU, VK_SHIFT];
 ///
 /// Значения «3» и «5» здесь сознательно НЕ разобраны: достоверного соответствия у нас нет, а
 /// догадка стоила бы того, что человек с ненастроенным переключателем получил бы в приложение
-/// правый Alt. Такие значения уходят в запасной Alt+Shift и видны в журнале.
+/// правый Alt. Такие значения уходят в запасной Alt+Shift и видны в журнале. По той же причине в
+/// `describe` нет имени для правого Alt: комбинация с ним сюда не попадает ниоткуда.
 fn hotkey_codes(raw: &str) -> Option<Vec<u16>> {
     let chord: &[u16] = match raw.trim() {
         // Left ALT + SHIFT
@@ -288,7 +288,6 @@ fn describe(chord: &[u16]) -> String {
             VK_SHIFT => "Shift",
             VK_CONTROL => "Ctrl",
             VK_MENU => "Alt",
-            VK_RMENU => "AltGr",
             VK_CAPITAL => "CapsLock",
             _ => "?",
         })
@@ -383,9 +382,10 @@ mod tests {
     }
 
     #[test]
-    fn chord_names_stay_short_enough_for_the_journal() {
+    fn names_of_parsed_chords_are_the_ones_the_journal_prints() {
         assert_eq!(describe(&[VK_MENU, VK_SHIFT]), "Alt+Shift");
-        assert_eq!(describe(&[VK_RMENU]), "AltGr");
+        assert_eq!(describe(&[VK_CONTROL, VK_SHIFT]), "Ctrl+Shift");
+        assert_eq!(describe(&[VK_CAPITAL]), "CapsLock");
     }
 
     #[test]
