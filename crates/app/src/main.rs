@@ -270,6 +270,18 @@ pub fn main() -> ExitCode {
         Ok(loaded) => loaded,
         Err(err) => {
             eprintln!("switch: {err}");
+            // Пункт 7 очереди плана релиза: при запуске из трея или двойным кликом stderr не
+            // читает никто, и отказ конфига выглядит как «программа молча не запустилась».
+            // Обычный журнал открывается строкой ниже и берётся из этого же файла, поэтому
+            // причину пишем в журнал по пути из конфига (или по умолчанию). `mirror = false`:
+            // в консоль уже ушла строка выше, дублировать её с меткой времени незачем.
+            if let Ok(journal) = Journal::with_max(
+                config::log_path(opts.config.as_deref()),
+                false,
+                Config::default().log_max_bytes,
+            ) {
+                journal.line(&format!("config error: {err}"));
+            }
             return ExitCode::FAILURE;
         }
     };
