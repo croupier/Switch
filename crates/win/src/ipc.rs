@@ -357,7 +357,9 @@ pub fn post(signal: Signal) -> Result<u32, String> {
     // SAFETY: строка UTF-16 с нулём на конце, указатель жив до конца вызова.
     let Ok(hwnd) = (unsafe { FindWindowExW(None, None, PCWSTR(wide.as_ptr()), PCWSTR::null()) })
     else {
-        return Err(format!("слушатель умер, пока мы ему писали (pid {listener_pid})"));
+        return Err(format!(
+            "слушатель умер, пока мы ему писали (pid {listener_pid})"
+        ));
     };
     // pid отправителя в lParam — чтобы в журнале слушателя было видно, кто дёрнул конфиг.
     let from = std::process::id() as usize;

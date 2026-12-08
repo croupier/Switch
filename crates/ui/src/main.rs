@@ -245,7 +245,10 @@ fn codes_to_spec(codes: Vec<String>) -> Result<String, String> {
 #[tauri::command]
 fn key_trace(ui: tauri::State<'_, Ui>, kind: String, code: String, key: String, repeat: bool) {
     let flag = if repeat { "да" } else { "нет" };
-    say(&ui, &format!("key: {kind} code={code} key={key} repeat={flag}"));
+    say(
+        &ui,
+        &format!("key: {kind} code={code} key={key} repeat={flag}"),
+    );
 }
 
 /// Состояние окна настройки.

@@ -54,7 +54,9 @@ pub fn terminate(pid: u32) -> Result<(), String> {
     let Ok(handle) = (unsafe { OpenProcess(PROCESS_TERMINATE, false, pid) }) else {
         // Доступа нет, если процесс уже умер (pid отдан другому) или если он принадлежит другой
         // учётной записи.
-        return Err(format!("OpenProcess({pid}): отказано в доступе или процесса нет"));
+        return Err(format!(
+            "OpenProcess({pid}): отказано в доступе или процесса нет"
+        ));
     };
     let killed = unsafe { TerminateProcess(handle, 1) };
     let _ = unsafe { CloseHandle(handle) };

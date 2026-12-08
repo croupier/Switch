@@ -328,7 +328,9 @@ impl Engine {
             // отпуская переключатель). Тапом по переключателю такой жест не считается, поэтому метку
             // не снимаем, а помечаем нажатие испорченным: отпускание Caps уйдёт как `Hold` и включит
             // toggle — ровно то, что сделала бы система по незакрытому нажатию.
-            if key != CAPS_KEY && let Some(press) = self.caps_press.as_mut() {
+            if key != CAPS_KEY
+                && let Some(press) = self.caps_press.as_mut()
+            {
                 press.disqualified = true;
             }
             if hands_empty {

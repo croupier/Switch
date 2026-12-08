@@ -378,13 +378,17 @@ fn acquire_listener(journal: &Journal) -> Result<switch_win::instance::Guard, St
     match switch_win::instance::acquire(switch_win::instance::LISTENER) {
         Ok(guard) => return Ok(guard),
         Err(reason) => {
-            journal.line(&format!("takeover: {reason} — вытесняю работающий экземпляр"));
+            journal.line(&format!(
+                "takeover: {reason} — вытесняю работающий экземпляр"
+            ));
         }
     }
 
     let pid = switch_win::ipc::post(switch_win::ipc::Signal::Takeover)
         .map_err(|err| format!("второй экземпляр не запущен, и вытеснить некого: {err}"))?;
-    journal.line(&format!("takeover: прошу pid {pid} освободить имя слушателя"));
+    journal.line(&format!(
+        "takeover: прошу pid {pid} освободить имя слушателя"
+    ));
 
     for _ in 0..POLITE_TRIES {
         thread::sleep(STEP);
@@ -413,7 +417,9 @@ fn acquire_listener(journal: &Journal) -> Result<switch_win::instance::Guard, St
             return Ok(guard);
         }
     }
-    Err(format!("мьютекс слушателя так и не освободился (pid {pid})"))
+    Err(format!(
+        "мьютекс слушателя так и не освободился (pid {pid})"
+    ))
 }
 
 /// Сколько жить сторожу паузы между проверками. Секунду: `OpenProcess` раз в секунду — не
