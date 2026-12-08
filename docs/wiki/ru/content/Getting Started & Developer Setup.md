@@ -96,7 +96,7 @@ graph TB
    ```
    cargo build --release
    ```
-   Собираются `switch-core`, `switch-win`, `switch-app` (даёт `switch.exe`) и `crates/stub` (даёт `stub.exe`). Окно настройки на Tauri намеренно вынесено из `default-members`; собирается отдельной командой `cargo build --release -p switch-ui`.
+   Собираются `switch-core`, `switch-win`, `switch-app` (даёт `switch.exe`) и `crates/stub` (даёт `stub.exe`). Окно настройки на Tauri намеренно вынесено из `default-members`; собирается отдельной командой `cargo build --release -p switch-ui`. Дело не только в `--workspace`: любая одна команда, где рядом с `switch-app` оказывается `switch-ui`, объединяет фичи так же. Замер 2026-12-08: `cargo build --release -p switch-app -p switch-ui -p switch-stub` даёт `switch.exe`, который выходит `0xC0000139` за 0.04 с, не написав ни строки в журнал; те же три пакета, собранные тремя отдельными командами, дают работающего слушателя.
    Не используйте единую `cargo build --workspace --release`: Cargo объединяет features крейта `windows` у всех пакетов одного вызова, у `switch.exe` появляется импорт `TaskDialogIndirect` из comctl32 v6, и слушатель умирает в загрузчике с `0xC0000139` (STATUS_ENTRYPOINT_NOT_FOUND), не записав в журнал ни одной строки. Замерено на машине разработки: сборка `-p switch-app -p switch-stub` даёт слушателя, который стартует, а объединённая сборка `--workspace` того же коммита — такого, который не стартует.
 3. Запустить интерактивное меню:
    ```
