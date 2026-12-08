@@ -416,6 +416,16 @@ Operational consequence: enabling `consume_hotkey` makes the double rule's keyst
 - [config.rs:51-58](file://crates/core/src/config.rs#L51-L58)
 - [main.rs:677-697](file://crates/app/src/main.rs#L677-L697)
 
+### Keys go silent: look for `приоритет:` lines in the journal
+
+If every input path stops at once — the single hotkey, the double tap and the Caps Lock layout switch — while the tray icon stays alive, the likely cause is not a failed install but a removed hook: under a RAM shortage the process working set was trimmed, code pages moved to the paging file, the `WH_KEYBOARD_LL` callback missed `LowLevelHooksTimeout`, and Windows dropped the hook without a word.
+
+Start with the four lines prefixed with `приоритет:` that the listener thread writes just before `backend.listen()`: `класс процесса High`, `приоритет нити хука Highest`, `рабочий набор закреплён от 12 МБ до 192 МБ`, and `лимит колбэка хука: HKCU\Control Panel\Desktop\LowLevelHooksTimeout = … мс` (when the registry value is absent, the last line states that the system default of 300 ms applies). A failure of any of the three `raise_priority()` calls is itself the explanation for the silence, and the fourth line shows the limit that is actually in force. The 2026-12-08 stand measurement (`app\switch.exe`, md5 `f22a8f999ec2be2801248010fd0bbf98`, pid 20128) shows all four with "error 0": High process class, 13.18 MiB working set against a pinned 12 MiB floor, 9 threads, and `LowLevelHooksTimeout = 3000 ms` in HKCU. The pinned floor blocks background trimming by the system, not an explicit order — after `EmptyWorkingSet` the set dropped to 1.91 MiB and the listener survived. Then confirm the live hook with `--selftest` and check that exactly one listener instance is running.
+
+**Section sources**
+- [hook.rs (raise_priority):89-143](file://crates/win/src/hook.rs#L89-L143)
+- [main.rs (tap thread):1141-1155](file://crates/app/src/main.rs#L1141-L1155)
+
 ## Conclusion
 
 QEX Switch’s operations surface is intentionally compact: `--spy-keys` shows what reaches applications, `--spy-ms` bounds the observation window, `--selftest` verifies that injection and listening cooperate, and `switch.log` provides a chronological record of everything worth knowing afterward. Timing constants like `STALE_GAP_MS` exist specifically to prevent stale states from leaking past protected dialogs, and the `--gap-ms` / `--hold-ms` / `--linger-ms` / `--settle-ms` family shapes the timing envelopes around modifier handling and clipboard capture.

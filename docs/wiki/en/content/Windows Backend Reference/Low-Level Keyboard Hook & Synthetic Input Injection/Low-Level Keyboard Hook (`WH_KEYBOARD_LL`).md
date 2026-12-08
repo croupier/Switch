@@ -178,6 +178,26 @@ Note the ordering nuance: if `pump_messages` panics, step 3 never runs and `HAND
 **Section sources**
 - [hook.rs:43-61](file://crates/win/src/hook.rs#L43-L61)
 
+### Listening priority: `raise_priority()`
+
+The listener thread (`tap`) spends most of its lifetime blocked in `GetMessageW` and consumes no CPU — the 2026-12-08 stand measured 0 s of CPU over 8.5 h of uptime. Under a hard RAM shortage that costs the hook: the memory balancer trims the process working set, code pages drop back to the paging file, and the first keystroke turns into a series of hard faults. A `WH_KEYBOARD_LL` callback has to return within `LowLevelHooksTimeout`; if it does not, Windows **removes the hook silently**. From the outside this looks like "the program stopped reacting to keys": the tray icon is alive, while keys reach neither the single hotkey, nor the double tap, nor the Caps Lock layout switch, because all of them sit on one hook.
+
+The countermeasure is `switch_win::hook::raise_priority()` ([hook.rs:89-143](file://crates/win/src/hook.rs#L89-L143)), called by the `tap` thread right before `backend.listen()` ([main.rs:1141-1155](file://crates/app/src/main.rs#L1141-L1155)). It performs three Win32 calls plus one registry read, and reports each result as its own journal line prefixed with `приоритет:`:
+
+1. `SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS)` — the process runs at the High priority class.
+2. `SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST)` — the hook thread runs at Highest. The placement matters: the call affects the thread that makes it, so it lives inside the listener thread rather than in `main`.
+3. `SetProcessWorkingSetSizeEx(WS_MIN = 12 MiB, WS_MAX = 192 MiB, QUOTA_LIMITS_HARDWS_MIN_ENABLE)` — the system may not shrink the working set below 12 MiB.
+4. Reading `HKCU\Control Panel\Desktop\LowLevelHooksTimeout` (`hooks_timeout_note()`: `REG_DWORD` first, then `REG_SZ`) — the journal records the effective callback time limit; when the value is absent, the line says the system default of 300 ms applies.
+
+The working-set floor is one-directional: `QUOTA_LIMITS_HARDWS_MIN_ENABLE` stops the system from trimming the set on its own under memory pressure, but an explicit trim command still works. The 2026-12-08 measurement (stand `app\switch.exe`, md5 `f22a8f999ec2be2801248010fd0bbf98`, pid 20128) checks this directly: four `приоритет:` lines with "error 0", process at the High class, working set 13.18 MiB against a pinned 12 MiB floor, 9 threads, and `LowLevelHooksTimeout = 3000 ms` present in HKCU; after `EmptyWorkingSet` the set fell from 13.13 MiB to 1.91 MiB and the listener survived. The hook on the prioritized thread does receive events — a selftest in a fresh console produced `gate: пропуск срабатывания — класс окна CASCADIA_HOSTING_WINDOW_CLASS · pid 25012 · процесс windowsterminal.exe`.
+
+The price of the trade-off is 12 MiB that will not be handed back to other processes under memory pressure.
+
+**Section sources**
+- [hook.rs (raise_priority):89-143](file://crates/win/src/hook.rs#L89-L143)
+- [hook.rs (hooks_timeout_note):145-188](file://crates/win/src/hook.rs#L145-L188)
+- [main.rs (tap thread):1141-1155](file://crates/app/src/main.rs#L1141-L1155)
+
 ### Static ownership semantics
 
 **`HANDLER` — exactly one handler.** The `Mutex<Option<EventHandler>>` ensures mutual exclusion and identity. Because the field is wrapped in `Option`, `None` is the initial state and also the terminal state. Any attempt to read while locked must handle poison; the pump path uses `expect`, while `dispatch` explicitly falls through to `Pass` when locking fails, preventing a panic from killing the hook.
