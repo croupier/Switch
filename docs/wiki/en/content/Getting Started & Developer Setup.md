@@ -96,7 +96,7 @@ Follow these exact steps. They mirror the logic described inside the batch wrapp
    ```
    cargo build --release
    ```
-   This compiles `switch-core`, `switch-win`, `switch-app` (producing `switch.exe`), and `crates/stub` (producing `stub.exe`). The Tauri settings window is intentionally outside `default-members`; build it with a separate invocation, `cargo build --release -p switch-ui`.
+   This compiles `switch-core`, `switch-win`, `switch-app` (producing `switch.exe`), and `crates/stub` (producing `stub.exe`). The Tauri settings window is intentionally outside `default-members`; build it with a separate invocation, `cargo build --release -p switch-ui`. The trap is not limited to `--workspace`: any single invocation that pulls `switch-ui` in beside `switch-app` unifies the features the same way. Measured 2026-12-08: `cargo build --release -p switch-app -p switch-ui -p switch-stub` produces a `switch.exe` that exits with `0xC0000139` in 0.04 s without writing a single journal line, while the same three packages built through three separate invocations produce a working listener.
    Do not use a single `cargo build --workspace --release`: Cargo unifies the `windows` crate features of all packages in one invocation, `switch.exe` gains an import of `TaskDialogIndirect` from comctl32 v6, and the listener dies in the loader with `0xC0000139` (STATUS_ENTRYPOINT_NOT_FOUND) without writing a single journal line. Measured on the development machine: `-p switch-app -p switch-stub` produces a listener that starts, the unified `--workspace` build of the same commit produces one that does not.
 3. Launch the interactive menu:
    ```
