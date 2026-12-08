@@ -228,7 +228,7 @@ Because layout switching posts real modifier keystrokes, `IgnoreInjected` behavi
 **Section sources**
 - [lib.rs (win):1-54](file://crates/win/src/lib.rs#L1-L54)
 - [layout.rs:1-29](file://crates/win/src/layout.rs#L1-L29)
-- [layout.rs:155-292](file://crates/win/src/layout.rs#L155-L292)
+- [layout.rs:155-296](file://crates/win/src/layout.rs#L155-L296)
 - [config.rs:72-77](file://crates/core/src/config.rs#L72-L77)
 - [config.rs:386-411](file://crates/core/src/config.rs#L386-L411)
 - [engine.rs:200-225](file://crates/core/src/engine.rs#L200-L225)
@@ -590,7 +590,7 @@ Two independent checks govern this:
 - [lib.rs (win):49-54](file://crates/win/src/lib.rs#L49-L54)
 - [config.rs:72-77](file://crates/core/src/config.rs#L72-L77)
 - [config.rs:441-465](file://crates/core/src/config.rs#L441-L465)
-- [layout.rs:155-292](file://crates/win/src/layout.rs#L155-L292)
+- [layout.rs:155-296](file://crates/win/src/layout.rs#L155-L296)
 
 ## Conclusion
 
