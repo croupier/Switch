@@ -411,6 +411,10 @@ pub fn post(signal: Signal) -> Result<u32, String> {
 mod tests {
     use super::*;
 
+    /// Тесты приёмника пишут в статики процесса (`HANDLER`, `IDS`, `WORKER`, `RECEIVER`), а `cargo
+    /// test` по умолчанию пускает тесты в разных нитях — без этого замка они мешают друг другу.
+    static SERIAL: Mutex<()> = Mutex::new(());
+
     #[test]
     fn every_signal_gets_its_own_non_zero_id() {
         // Четыре имени — четыре разных ненулевых id. Ноль означал бы отказ регистрации, а совпадение
@@ -430,6 +434,7 @@ mod tests {
     /// раскрутки нет (пункт 2.14 аудита). После паники следующий сигнал должен дойти.
     #[test]
     fn a_panicking_signal_handler_leaves_the_receiver_working() {
+        let _serial = SERIAL.lock().expect("serial lock poisoned");
         let ids: Vec<(u32, Signal)> = ALL
             .iter()
             .filter_map(|signal| signal.message_id().map(|id| (id, *signal)))
@@ -462,5 +467,88 @@ mod tests {
             vec![(Signal::Pause, 9u32)],
             "после паники обработчик должен получать следующие сигналы"
         );
+    }
+
+    /// Интеграция приёмника (§6 пункт 1 аудита 2026-12-08): приёмник поднят в нити, `Reload`
+    /// приходит из другой нити, обработчик его видит и дописывает журнал. Ловит 2.11 — отказ
+    /// регистрации имени сообщения изнутри выглядит как «сигнал не дошёл», а человек в это время
+    /// видит «применено».
+    #[test]
+    fn a_signal_from_another_thread_reaches_the_receiver_and_the_journal() {
+        let _serial = SERIAL.lock().expect("serial lock poisoned");
+
+        let dir = std::env::temp_dir().join(format!("qex-ipc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("временный каталог под журнал");
+        let journal_path = dir.join("journal.log");
+        let journal =
+            Arc::new(Journal::open(journal_path.clone(), false).expect("журнал открывается"));
+
+        let seen = Arc::new(Mutex::new(Vec::<(Signal, u32)>::new()));
+        let recorder = Arc::clone(&seen);
+        let handler_journal = Arc::clone(&journal);
+        spawn(
+            move |signal, from| {
+                recorder
+                    .lock()
+                    .expect("recorder poisoned")
+                    .push((signal, from));
+                handler_journal.line(&format!("ipc test: {signal:?} от {from}"));
+            },
+            Arc::clone(&journal),
+        );
+
+        // Приёмник встаёт в другой нити, а `post` ищет окно по классу: пока оно не наше, сигнал
+        // уходит живому слушателю, который может быть запущен на машине. Ждём именно этого.
+        let self_pid = std::process::id();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while owner() != Some(self_pid) {
+            if std::time::Instant::now() >= deadline {
+                shutdown();
+                let _ = std::fs::remove_dir_all(&dir);
+                panic!("окно класса {CLASS} не наше: owner() = {:?}", owner());
+            }
+            thread::sleep(std::time::Duration::from_millis(20));
+        }
+
+        // Тот же путь, что у записи хоткея из окна настройки: отправитель — отдельная нить.
+        let posted = thread::spawn(|| post(Signal::Reload))
+            .join()
+            .expect("нить отправителя не паниковала");
+        assert!(
+            matches!(posted, Ok(pid) if pid == self_pid),
+            "post вернул не наш pid: {posted:?}"
+        );
+
+        // Обработчик живёт в нити приёмника, поэтому ждём и сигнал, и строку журнала.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let got = seen.lock().expect("recorder poisoned").clone();
+            let logged = std::fs::read_to_string(&journal_path).unwrap_or_default();
+            if !got.is_empty() && logged.contains("ipc test: Reload") {
+                assert_eq!(
+                    got,
+                    vec![(Signal::Reload, self_pid)],
+                    "обработчик получил не тот сигнал"
+                );
+                break;
+            }
+            if std::time::Instant::now() >= deadline {
+                shutdown();
+                let _ = std::fs::remove_dir_all(&dir);
+                panic!("сигнал не дошёл: обработчик видит {got:?}, журнал: {logged}");
+            }
+            thread::sleep(std::time::Duration::from_millis(20));
+        }
+
+        shutdown();
+        // Окно наше снято: пока оно живо, следующий экземпляр нашёл бы умирающий слушатель. Чужой
+        // слушатель на машине в этой проверке не мешает.
+        assert_ne!(
+            owner(),
+            Some(self_pid),
+            "после shutdown окно осталось за нами"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
