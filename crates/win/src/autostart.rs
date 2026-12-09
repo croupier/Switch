@@ -17,6 +17,7 @@ use std::path::Path;
 use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_PATH_NOT_FOUND, WIN32_ERROR,
 };
+use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW,
     RegGetValueW, RegSetKeyValueW,
@@ -67,11 +68,41 @@ pub fn state(exe: &Path) -> Result<State, String> {
 
 fn classify(raw: Option<String>, exe: &Path) -> State {
     let Some(raw) = raw else { return State::Off };
-    if paths_equal(raw.trim().trim_matches('"'), &exe.display().to_string()) {
+    if paths_equal(
+        &expand(raw.trim().trim_matches('"')),
+        &exe.display().to_string(),
+    ) {
         State::On
     } else {
         State::Stale(raw)
     }
+}
+
+/// Раскрыть `%ИМЯ%` так же, как это делает проводник при запуске.
+///
+/// `read_at` допускает и `REG_SZ`, и `REG_EXPAND_SZ`, а значение, написанное другим установщиком,
+/// приходит с процентами: `%LOCALAPPDATA%\qexSwitcher\switch.exe` — та же копия, но сравнение строк
+/// решение бы выдало «другой файл» (пункт 9 раздела 3 аудита 2026-12-08). Раскрытие нужно только
+/// для сравнения: в `State::Stale` остаётся строка как в реестре, чтобы человек видел, что именно
+/// лежит в ключе.
+///
+/// Не удалось раскрыть (нет имени, слишком длинный результат) — возвращаем строку как есть: тогда
+/// запись просто не совпадёт с путём и будет показана устаревшей, что честнее догадки.
+fn expand(raw: &str) -> String {
+    let wide = to_wide(raw);
+    // Первый вызов — только ради размера: буфера нет, и ответ приходит числом символов.
+    let needed = unsafe { ExpandEnvironmentStringsW(PCWSTR(wide.as_ptr()), None) };
+    if needed == 0 {
+        return raw.to_string();
+    }
+    let mut buf = vec![0u16; needed as usize];
+    let written = unsafe { ExpandEnvironmentStringsW(PCWSTR(wide.as_ptr()), Some(&mut buf)) };
+    // `written` считает символы вместе с нулём; при нехватке места вызов возвращает нужный размер,
+    // и строка тогда не целиком — такой ответ лучше отдать как есть, чем обрезанный путь.
+    if written == 0 || written > needed {
+        return raw.to_string();
+    }
+    String::from_utf16_lossy(&buf[..(written as usize).saturating_sub(1)])
 }
 
 /// Пути равны, если совпадают посимвольно без учёта регистра, а прямой слэш считается обратным.
@@ -252,6 +283,39 @@ mod tests {
             classify(Some("\"D:\\Old\\switch.exe\"".into()), &exe),
             State::Stale("\"D:\\Old\\switch.exe\"".into()),
             "перенесённая папка — устаревшая запись, а не выключенный автозапуск"
+        );
+    }
+
+    /// Значение `Run`, написанное другим установщиком, приходит с `%ИМЕНЕМ%`: сравнивать его с путём
+    /// к exe надо после раскрытия, иначе та же копия выглядит «другим файлом» (пункт 9 раздела 3
+    /// аудита 2026-12-08). `%SystemRoot%` есть у любого процесса Windows, поэтому тест не трогает
+    /// окружение и не зависит от порядка прогонов.
+    #[test]
+    fn a_value_with_percent_signs_is_compared_after_expansion() {
+        let root = std::env::var("SystemRoot").expect("SystemRoot есть у любого процесса Windows");
+        let exe = PathBuf::from(format!(r"{root}\qexSwitcher\switch.exe"));
+        assert_eq!(
+            classify(
+                Some("\"%SystemRoot%\\qexSwitcher\\switch.exe\"".to_string()),
+                &exe
+            ),
+            State::On,
+            "та же копия под именем из реестра"
+        );
+        assert_eq!(
+            classify(Some(r"%SystemRoot%\Old\switch.exe".to_string()), &exe),
+            State::Stale(r"%SystemRoot%\Old\switch.exe".to_string()),
+            "чужой путь остаётся устаревшим, и в тексте — строка как в реестре"
+        );
+        assert_eq!(
+            expand(r"%SystemRoot%\qexSwitcher"),
+            format!(r"{root}\qexSwitcher"),
+            "раскрытие даёт тот же путь, что и окружение"
+        );
+        assert_eq!(
+            expand(r"%NAMED_SUCH_VAR_NET%"),
+            "%NAMED_SUCH_VAR_NET%",
+            "раскрыть нечего — строка остаётся как есть"
         );
     }
 
