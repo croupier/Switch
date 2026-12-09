@@ -645,6 +645,17 @@ impl WinClipboard {
             sleep(self.pause);
         }
     }
+
+    /// Только текст `CF_UNICODETEXT`: без перечисления форматов и без их имён. Нужен
+    /// [`WinClipboard::wait_change`], который в ожидании ответа на Ctrl+C сравнивает именно текст
+    /// (§7 аудита 2026-12-08: полный `peek` на каждый раунд — это сотни системных вызовов).
+    fn text_now(&self) -> Result<Option<String>, BackendError> {
+        let session = self.session()?;
+        // SAFETY: буфер только что открыт этим потоком.
+        let text = unsafe { Self::read_text() };
+        drop(session);
+        Ok(text)
+    }
 }
 
 impl Clipboard for WinClipboard {
@@ -850,11 +861,20 @@ impl Clipboard for WinClipboard {
 
     /// Ctrl+C асинхронен: приложение отвечает на него не в той же миллисекунде, поэтому буфер
     /// опрощаем циклом, а не одним чтением.
+    ///
+    /// Раунды дешёвые: перечисление форматов, их имена и метка line-copy нужны только самому
+    /// результату, поэтому полный [`WinClipboard::peek`] строится один раз — когда текст действительно
+    /// изменился (§7 аудита 2026-12-08). Сравнение ведёт тот же `read_text`, что и `peek`, так что
+    /// набор раундов не меняется.
     fn wait_change(&mut self, before: &Option<String>) -> Result<Option<Peek>, BackendError> {
         for round in 0..self.wait_rounds {
-            let now = self.peek()?;
-            if now.text != *before {
-                return Ok(Some(now));
+            if self.text_now()? != *before {
+                let now = self.peek()?;
+                // Буфер успевает измениться и обратно между двумя чтениями: результат отдаём только
+                // когда полный `peek` подтвердил изменение.
+                if now.text != *before {
+                    return Ok(Some(now));
+                }
             }
             if round + 1 < self.wait_rounds {
                 sleep(Duration::from_millis(25));
