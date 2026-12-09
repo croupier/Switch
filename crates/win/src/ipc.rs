@@ -85,14 +85,20 @@ impl Signal {
 
     /// Id сообщения в этом процессе. `RegisterWindowMessageW` идемпотентна: повторный вызов с той
     /// же строкой вернёт тот же id, так что звать её можно и в отправителе, и в обработчике.
-    pub fn message_id(self) -> u32 {
+    ///
+    /// `None` — система отказала в регистрации имени. Ноль здесь не «ещё один id», а `WM_NULL`:
+    /// `PostMessageW` такое сообщение принимает и молча выбрасывает, поэтому отправитель обязан
+    /// узнать об отказе, иначе человек увидит «применено», а слушатель не получит ничего
+    /// (пункт 2.11 аудита 2026-12-08).
+    pub fn message_id(self) -> Option<u32> {
         let wide: Vec<u16> = self
             .name()
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
         // SAFETY: буфер живёт до конца вызова, строка ASCII-совместима и оканчивается нулём.
-        unsafe { RegisterWindowMessageW(PCWSTR(wide.as_ptr())) }
+        let id = unsafe { RegisterWindowMessageW(PCWSTR(wide.as_ptr())) };
+        (id != 0).then_some(id)
     }
 }
 
@@ -106,9 +112,10 @@ type Handler = Arc<dyn Fn(Signal, u32) + Send + Sync + 'static>;
 static HANDLER: Mutex<Option<Handler>> = Mutex::new(None);
 
 /// Держим id, чтобы в процедуре не звать `RegisterWindowMessageW` на каждое сообщение.
-/// Пары «id → сигнал» ровно те, что перечислены в [`ALL`]: четыре зарегистрированных имени — это
-/// четыре разных числа, и угадывать по старым двум было бы «сигнал Pause долетит как Takeover».
-static IDS: Mutex<Option<[(u32, Signal); ALL.len()]>> = Mutex::new(None);
+/// Пары «id → сигнал» ровно те, что зарегистрировались: четыре имени — это четыре разных числа, и
+/// угадывать по старым двум было бы «сигнал Pause долетит как Takeover». Невырожденное имя в
+/// таблицу не попадает, а причина уходит в журнал из [`run`].
+static IDS: Mutex<Option<Vec<(u32, Signal)>>> = Mutex::new(None);
 
 /// Нить приёмника: по ней [`shutdown`] стучится в цикл сообщений, когда процесс решает выйти.
 static WORKER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
@@ -197,7 +204,22 @@ fn clear_ids() {
 
 /// Поставить окно и крутить его цикл сообщений, пока поток не попросят закрыть.
 fn run(journal: &Journal) {
-    let ids: [(u32, Signal); ALL.len()] = ALL.map(|signal| (signal.message_id(), signal));
+    let mut ids: Vec<(u32, Signal)> = Vec::with_capacity(ALL.len());
+    let mut refused: Vec<&str> = Vec::new();
+    for signal in ALL {
+        match signal.message_id() {
+            Some(id) => ids.push((id, signal)),
+            None => refused.push(signal.name()),
+        }
+    }
+    if !refused.is_empty() {
+        // Отказ в регистрации имени виден только здесь: в таблице он отсутствует, и «сигнал не
+        // дошёл» иначе выглядит как «чего не нажимали».
+        journal.line(&format!(
+            "ipc: система отказала в регистрации сообщений {} — эти сигналы до слушателя не дойдут",
+            refused.join(", ")
+        ));
+    }
     *IDS.lock().expect("ids lock poisoned") = Some(ids);
 
     let Ok(module) = (unsafe { GetModuleHandleW(None) }) else {
@@ -304,7 +326,7 @@ unsafe extern "system" fn wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    let known = IDS.lock().ok().and_then(|g| *g);
+    let known = IDS.lock().ok().and_then(|g| g.clone());
     if let Some(table) = known
         && let Some((_, signal)) = table.iter().find(|(id, _)| *id == msg)
     {
@@ -314,7 +336,15 @@ unsafe extern "system" fn wnd_proc(
             // CLI: зарегистрировать то же имя сообщения может любая программа, и в журнале это
             // будет видно по pid 0. Для Pause это pid окна настройки — по нему слушатель потом
             // проверяет, живо ли ещё окно.
-            handler(*signal, lparam.0.max(0) as u32);
+            //
+            // Паника в обработчике не должна раскручиваться сквозь границу `extern "system"`: за
+            // ней контракт Windows без раскрутки, и уход паники означал бы abort с недописанным
+            // журналом и снятым окном приёмника (пункт 2.14 аудита 2026-12-08). Контроль на старом
+            // коде: тест роняет процесс — «thread caused non-unwinding panic», 0xC0000409. О самой
+            // панике пишет хук процесса; приёмник остаётся живым и принимает следующие сигналы.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                handler(*signal, lparam.0.max(0) as u32)
+            }));
         }
         return LRESULT(0);
     }
@@ -348,6 +378,14 @@ pub fn owner() -> Option<u32> {
 /// стоит потерянных минут при разборе). Ошибку возвращаем текстом: вызывающий — CLI, ему нужно
 /// напечатать, почему ничего не применилось.
 pub fn post(signal: Signal) -> Result<u32, String> {
+    // Отказ регистрации проверяем первым: нулевой id — это `WM_NULL`, `PostMessageW` такое принимает
+    // молча, и вызывающий напечатал бы «применено», хотя слушатель не получил ничего.
+    let id = signal.message_id().ok_or_else(|| {
+        format!(
+            "система отказала в регистрации сообщения {} — сигнал не отправлен",
+            signal.name()
+        )
+    })?;
     let listener_pid = owner().ok_or_else(|| {
         format!("слушатель не найден по классу {CLASS}: значит он не запущен (или запущен из другой учётной записи)")
     })?;
@@ -367,11 +405,63 @@ pub fn post(signal: Signal) -> Result<u32, String> {
     unsafe {
         PostMessageW(
             Some(hwnd),
-            signal.message_id(),
+            id,
             WPARAM(0),
             LPARAM(from as isize),
         )
     }
     .map_err(|e| format!("PostMessageW: {e}"))?;
     Ok(listener_pid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_signal_gets_its_own_non_zero_id() {
+        // Четыре имени — четыре разных ненулевых id. Ноль означал бы отказ регистрации, а совпадение
+        // двух id — что `Pause` долетит как `Takeover`.
+        let ids: Vec<u32> = ALL.iter().filter_map(|signal| signal.message_id()).collect();
+        assert_eq!(ids.len(), ALL.len());
+        let mut sorted = ids.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), ALL.len());
+    }
+
+    /// Паника в обработчике сигнала не должна уносить приёмник: за границей `extern "system"`
+    /// раскрутки нет (пункт 2.14 аудита). После паники следующий сигнал должен дойти.
+    #[test]
+    fn a_panicking_signal_handler_leaves_the_receiver_working() {
+        let ids: Vec<(u32, Signal)> = ALL
+            .iter()
+            .filter_map(|signal| signal.message_id().map(|id| (id, *signal)))
+            .collect();
+        *IDS.lock().expect("ids lock poisoned") = Some(ids);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let recorder = Arc::clone(&seen);
+        *HANDLER.lock().expect("handler lock poisoned") = Some(Arc::new(move |signal, from| {
+            if signal == Signal::Reload {
+                panic!("обработчик паникует")
+            }
+            recorder.lock().expect("recorder poisoned").push((signal, from));
+        }));
+        let reload = Signal::Reload.message_id().expect("система дала id");
+        let pause = Signal::Pause.message_id().expect("система дала id");
+        // SAFETY: окно приёмнику не нужно — процедура разбирает только номер сообщения и зовёт
+        // обработчик, HWND она при этом не читает.
+        let null_hwnd = HWND(std::ptr::null_mut());
+        let first = unsafe { wnd_proc(null_hwnd, reload, WPARAM(0), LPARAM(7)) };
+        let second = unsafe { wnd_proc(null_hwnd, pause, WPARAM(0), LPARAM(9)) };
+        *HANDLER.lock().expect("handler lock poisoned") = None;
+        *IDS.lock().expect("ids lock poisoned") = None;
+        assert_eq!(first.0, 0, "сигнал не был принят как обработанный");
+        assert_eq!(second.0, 0, "сигнал после паники не был принят");
+        assert_eq!(
+            *seen.lock().expect("recorder poisoned"),
+            vec![(Signal::Pause, 9u32)],
+            "после паники обработчик должен получать следующие сигналы"
+        );
+    }
 }

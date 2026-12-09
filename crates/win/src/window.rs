@@ -16,7 +16,9 @@
 use std::iter::once;
 use std::sync::OnceLock;
 
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{
+    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, FindWindowW, GA_ROOT, GetAncestor,
@@ -44,17 +46,22 @@ unsafe extern "system" fn wnd_proc(
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-/// Окно-владелец буфера обмена **этого потока**, либо `None`, если Windows отказала в создании.
+/// Окно-владелец буфера обмена **этого потока**, либо причина отказа.
 ///
 /// Хранить окно на весь процесс нельзя, и вот почему: `OpenClipboard` требует, чтобы окно
 /// принадлежало вызывающему потоку. Проверено на этой машине (2026-12-05): окно, созданное в одном
 /// потоке и переданное в другом, даёт `ERROR_INVALID_WINDOW_HANDLE (0x80070578)` — буфер не
 /// открывается вовсе. Поэтому окно локальное для потока, а класс окна общий: регистрация класса
 /// процессу не мешает.
-pub fn owner() -> Option<HWND> {
+///
+/// Отказ больше не превращается в `NULL`-владельца. С `NULL` Windows некому считать владельцем, и
+/// запись проходит без ошибки, а следующее чтение того же процесса отдаёт пустое перечисление
+/// форматов — то есть содержимое теряется молча. Честный отказ с причиной в журнале лучше тихой
+/// порчи буфера (пункт 2.13 аудита 2026-12-08).
+pub fn owner() -> Result<HWND, String> {
     thread_local! {
-        // None — окно ещё не пытались создать; Some(None) — пытались, не вышло, повторно не зовём.
-        static OWNER: std::cell::RefCell<Option<Option<HWND>>> = const {
+        // None — окно ещё не пытались создать; Some(_) — пытались, и результат за нами на этот поток.
+        static OWNER: std::cell::RefCell<Option<Result<HWND, String>>> = const {
             std::cell::RefCell::new(None)
         };
     }
@@ -63,21 +70,20 @@ pub fn owner() -> Option<HWND> {
         if slot.is_none() {
             *slot = Some(create());
         }
-        slot.unwrap_or(None)
+        slot.as_ref().unwrap().clone()
     })
 }
 
-fn create() -> Option<HWND> {
-    if !class_registered() {
-        return None;
-    }
+fn create() -> Result<HWND, String> {
+    register_class()?;
     let class = wide(CLASS_NAME);
     let title = wide(WINDOW_TITLE);
     // SAFETY: модуль текущего процесса; строки UTF-16 с завершающим нулём живут до конца вызова.
-    let module = unsafe { GetModuleHandleW(None) }.ok()?;
+    let module = unsafe { GetModuleHandleW(None) }
+        .map_err(|err| format!("GetModuleHandleW отказался: {err}"))?;
     // SAFETY: класс зарегистрирован, HWND_MESSAGE делает окно служебным (не видно ни в одном
     // списке окон), геометрия для такого окна не значащая.
-    unsafe {
+    let hwnd = unsafe {
         CreateWindowExW(
             Default::default(),
             PCWSTR(class.as_ptr()),
@@ -92,29 +98,60 @@ fn create() -> Option<HWND> {
             Some(HINSTANCE(module.0)),
             None,
         )
-        .ok()
+    };
+    match hwnd {
+        Ok(hwnd) => Ok(hwnd),
+        Err(err) => {
+            // SAFETY: код Win32 читаем сразу за отказом и в том же потоке.
+            let code = unsafe { GetLastError().0 };
+            Err(format!(
+                "CreateWindowExW для класса {CLASS_NAME} отказался: {err} (Windows {code})"
+            ))
+        }
     }
 }
 
 /// Класс окна регистрируем один раз на процесс: повторный `RegisterClassW` с тем же именем
 /// возвращает 0 («имя уже занято»), и окно перестало бы создаваться на втором потоке.
-fn class_registered() -> bool {
-    static REGISTERED: OnceLock<bool> = OnceLock::new();
-    *REGISTERED.get_or_init(|| {
-        let class = wide(CLASS_NAME);
-        // SAFETY: строка имени живёт до конца вызова, модуль — это мы сами.
-        let Ok(module) = (unsafe { GetModuleHandleW(None) }) else {
-            return false;
-        };
-        let template = WNDCLASSW {
-            lpfnWndProc: Some(wnd_proc),
-            hInstance: HINSTANCE(module.0),
-            lpszClassName: PCWSTR(class.as_ptr()),
-            ..Default::default()
-        };
-        // SAFETY: структура заполнена по полям.
-        (unsafe { RegisterClassW(&template) }) != 0
-    })
+///
+/// Причина отказа возвращается текстом, а не `false`: раньше отказ — и «имя занято», и настоящая
+/// ошибка Windows — выглядел одинаково, и буфер тихо уходил на `NULL`-владельца.
+fn register_class() -> Result<(), String> {
+    static REGISTERED: OnceLock<Result<(), String>> = OnceLock::new();
+    REGISTERED
+        .get_or_init(|| {
+            let class = wide(CLASS_NAME);
+            // SAFETY: модуль — это мы сами.
+            let Ok(module) = (unsafe { GetModuleHandleW(None) }) else {
+                return Err(
+                    "GetModuleHandleW отказался — класс окна не зарегистрирован".to_string(),
+                );
+            };
+            let template = WNDCLASSW {
+                lpfnWndProc: Some(wnd_proc),
+                hInstance: HINSTANCE(module.0),
+                lpszClassName: PCWSTR(class.as_ptr()),
+                ..Default::default()
+            };
+            // SAFETY: структура заполнена по полям.
+            let atom = unsafe { RegisterClassW(&template) };
+            if atom != 0 {
+                return Ok(());
+            }
+            // SAFETY: код Win32 читаем сразу за отказом и в том же потоке.
+            let code = unsafe { GetLastError() };
+            if code == ERROR_CLASS_ALREADY_EXISTS {
+                // Имя в процессе уже занято — значит класс зарегистрирован, и окно создастся.
+                // Свои сообщения мы всё равно не разбираем (см. [`wnd_proc`]), поэтому чужая
+                // процедура здесь не мешает.
+                return Ok(());
+            }
+            Err(format!(
+                "RegisterClassW для {CLASS_NAME} отказался (Windows {})",
+                code.0
+            ))
+        })
+        .clone()
 }
 
 /// Заголовок окна настройки. По нему [`raise_by_title`] находит открытое окно, а названо окно в
@@ -196,4 +233,23 @@ pub fn foreground_note() -> String {
     let name = crate::focus::process_name(pid);
     let class = crate::focus::class_name(fg);
     format!("pid {pid}, {name}, {class}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Окно-владелец обязано создаваться: без него буфер уходит на `NULL`-владельца, а это тихая
+    /// потеря записанных данных. Заодно проверяем, что повторный вызов отдаёт то же окно, а
+    /// повторная регистрация класса не отваливается.
+    #[test]
+    fn the_owner_window_is_created_and_stays_the_same() {
+        let first = owner().expect("окно-владелец не создалось");
+        let second = owner().expect("повторный вызов отказал");
+        assert_eq!(first, second, "окно на поток меняется от вызова к вызову");
+        assert!(
+            register_class().is_ok(),
+            "повторная регистрация класса должна быть без отказа"
+        );
+    }
 }

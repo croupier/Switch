@@ -288,12 +288,16 @@ impl WinClipboard {
     ///
     /// Окно-владелец берём у [`crate::window`] — с `NULL` Windows не кому считать владельцем, и
     /// записанные без ошибки данные теряются (замерено тестами 2026-12-05, подробности там).
+    /// Поэтому отказ окна не повод для повторов и не повод садиться на `NULL`: он прерывает
+    /// попытку с причиной (пункт 2.13 аудита 2026-12-08).
     fn open(&self) -> Result<(), BackendError> {
-        let owner = crate::window::owner();
+        let owner = crate::window::owner().map_err(|reason| {
+            BackendError::Clipboard(format!("окно-владелец буфера не создано: {reason}"))
+        })?;
         let mut last = WinError::empty();
         for _ in 0..self.tries.max(1) {
-            // SAFETY: hwnd валиден (или None, если окно создать не удалось) и живёт весь процесс.
-            match unsafe { OpenClipboard(owner) } {
+            // SAFETY: hwnd валиден и живёт до выхода процесса: окно мы не уничтожаем.
+            match unsafe { OpenClipboard(Some(owner)) } {
                 Ok(()) => return Ok(()),
                 Err(err) => last = err,
             }
