@@ -526,52 +526,139 @@ fn notify_reload(_path: &Path) -> String {
     "на лету не применилось: перезапустите switch вручную".to_string()
 }
 
-/// Сказать слушателю «замри» (окно в фокусе) или «живи» (фокус ушёл).
-///
-/// `Pause` уходит сразу, `Resume` — только если за [`BLUR_SETTLE_MS`] окно не вернули себе:
-/// WebView2 шумит ложной деактивацией, а проснувшийся на мгновение слушатель успевает запустить
-/// перекодировку прямо под набираемой комбинацией.
-///
-/// Смена вкладки, «Сохранить» и перезапуск слушателя паузы не касаются: `Reload` передаёт её новой
-/// копии вместе с нашим pid.
+/// Исход передачи состояния паузы слушателю.
 #[cfg(windows)]
-fn send_pause(ui: &Ui, on: bool) {
+enum PauseOutcome {
+    /// Слушатель получил сигнал; в круглых скобках — его pid.
+    Sent(u32),
+    /// Передавать было нечего: [`PAUSE_SENT`] уже совпадал с запрошенным состоянием.
+    Unchanged,
+    /// Слушатель не ответил: его нет (перезапуск после «Сохранить») или окно не зарегистрировано.
+    Failed(String),
+}
+
+/// Передать слушателю «замри» (`on = true`) или «живи» (`on = false`).
+///
+/// Флаг [`PAUSE_SENT`] при отказе откатывается: он описывает состояние СЛУШАТЕЛЯ, а мы его не
+/// изменили. Без отката следующее «в окно» промолчало бы (`was == on`), и запущенный позже
+/// слушатель так и остался бы живым под набираемой комбинацией.
+#[cfg(windows)]
+fn post_pause_state(on: bool) -> PauseOutcome {
     let was = PAUSE_SENT.swap(on, Ordering::SeqCst);
     if was == on {
-        return;
+        return PauseOutcome::Unchanged;
     }
     let signal = if on {
         switch_win::ipc::Signal::Pause
     } else {
         switch_win::ipc::Signal::Resume
     };
+    match switch_win::ipc::post(signal) {
+        Ok(listener) => PauseOutcome::Sent(listener),
+        Err(err) => {
+            PAUSE_SENT.store(was, Ordering::SeqCst);
+            PauseOutcome::Failed(err)
+        }
+    }
+}
+
+/// Сказать слушателю «замри» (окно в фокусе) или «живи» (фокус ушёл) и записать исход в журнал.
+///
+/// `Pause` уходит сразу, `Resume` при уходе из окна — с повтором, см. [`resume_with_retry`].
+///
+/// Смена вкладки, «Сохранить» и перезапуск слушателя паузы не касаются: `Reload` передаёт её новой
+/// копии вместе с нашим pid.
+#[cfg(windows)]
+fn send_pause(ui: &Ui, on: bool) {
+    let signal = if on { "Pause" } else { "Resume" };
     let verb = if on {
         "перекодировка замерла"
     } else {
         "перекодировка снова работает"
     };
-    match switch_win::ipc::post(signal) {
-        Ok(listener) => say(
+    match post_pause_state(on) {
+        PauseOutcome::Sent(listener) => say(
             ui,
-            &format!("ui: ipc: {signal:?} слушателю (pid {listener}) — {verb}"),
+            &format!("ui: ipc: {signal} слушателю (pid {listener}) — {verb}"),
         ),
         // Слушателя нет — значит настраиваемся до запуска программы или после её выключения.
         // Окно от этого не сломается, но в журнале должно быть видно, почему пауза не встала.
-        // Флаг откатываем: он описывает состояние СЛУШАТЕЛЯ, а мы его не изменили. Без отката
-        // следующее «в окно» промолчало бы (`was == on`), и запущенный позже слушатель так и
-        // остался бы живым под набираемой комбинацией.
-        Err(err) => {
-            PAUSE_SENT.store(was, Ordering::SeqCst);
-            say(ui, &format!("ui: ipc: {signal:?} не прошёл — {err}"));
-        }
+        PauseOutcome::Failed(err) => say(ui, &format!("ui: ipc: {signal} не прошёл — {err}")),
+        PauseOutcome::Unchanged => {}
     }
 }
 
 /// Не-Windows: сигналам ещё некуда идти, окно живёт само по себе.
 #[cfg(not(windows))]
-fn send_pause(ui: &Ui, on: bool) {
-    let _ = (ui, on);
+fn send_pause(_ui: &Ui, _on: bool) {}
+
+/// Пауза между попытками «разбуди слушателя» и их предел.
+///
+/// Пункт 2.18 аудита 2026-12-08: после «Сохранить» слушатель перезапускается, и пока новый процесс
+/// не поднял своё окно, `PostMessageW` отваливается. Одна попытка теряла сигнал молча: новую копию
+/// она подняла притуплённой (`Reload` передаёт ей `--pause` с нашим pid), а снять паузу было некому,
+/// кроме закрытия окна, — перекодировка оставалась мёртвой при открытом, но уже не активном окне.
+///
+/// Замер 2026-12-09 на стенде: от `--signal reload` до первой строки журнала нового слушателя
+/// 147/161/150 мс (три прогона), то есть на практике хватает первой-второй попытки. Предел
+/// [`RESUME_TRIES`] × [`RESUME_RETRY_MS`] = 6 с взят с запасом на холодный старт и проверку
+/// защитника: дольше слушатель не поднимается, и слать сигнал в пустоту бессмысленно.
+#[cfg(windows)]
+const RESUME_TRIES: u32 = 12;
+#[cfg(windows)]
+const RESUME_RETRY_MS: u64 = 500;
+
+/// Разбудить слушателя с повтором: пока новая копия поднимается после «Сохранить», сигнал
+/// отваливается.
+///
+/// Повтор обрывается, если фокус вернулось окну ([`FOCUS_GEN`]) — тогда «замри» уже ушло и будить
+/// нечего. В журнал пишем первую неудачу и исход последней попытки: двенадцать одинаковых строк о
+/// поднимающемся слушателе читались бы как поломка, а не как ожидание.
+#[cfg(windows)]
+fn resume_with_retry(app: &AppHandle, epoch: u64) {
+    for attempt in 1..=RESUME_TRIES {
+        if FOCUS_GEN.load(Ordering::SeqCst) != epoch {
+            return;
+        }
+        match post_pause_state(false) {
+            // Слушатель уже разбужен (или паузы перед ним не было) — повторять нечего.
+            PauseOutcome::Unchanged => return,
+            PauseOutcome::Sent(listener) => {
+                let tried = if attempt == 1 {
+                    String::new()
+                } else {
+                    format!(" (попытка {attempt} из {RESUME_TRIES})")
+                };
+                say(
+                    &app.state::<Ui>(),
+                    &format!(
+                        "ui: ipc: Resume слушателю (pid {listener}) — перекодировка снова работает{tried}"
+                    ),
+                );
+                return;
+            }
+            PauseOutcome::Failed(err) if attempt == 1 => say(
+                &app.state::<Ui>(),
+                &format!("ui: ipc: Resume не прошёл — {err}"),
+            ),
+            PauseOutcome::Failed(err) if attempt == RESUME_TRIES => say(
+                &app.state::<Ui>(),
+                &format!(
+                    "ui: ipc: Resume не прошёл за {RESUME_TRIES} попыток через {RESUME_RETRY_MS} мс — \
+                     {err}; слушатель остался притуплённым, паузу снимет закрытие окна"
+                ),
+            ),
+            PauseOutcome::Failed(_) => {}
+        }
+        if attempt < RESUME_TRIES {
+            std::thread::sleep(Duration::from_millis(RESUME_RETRY_MS));
+        }
+    }
 }
+
+/// Не-Windows: будить некого, окно живёт само по себе.
+#[cfg(not(windows))]
+fn resume_with_retry(_app: &AppHandle, _epoch: u64) {}
 
 /// Окно получило фокус или отдало его.
 fn on_focus(app: &AppHandle, focused: bool) {
@@ -591,7 +678,7 @@ fn on_focus(app: &AppHandle, focused: bool) {
                 // Фокус вернулся — Pause уже ушёл, будить слушателя не надо.
                 return;
             }
-            send_pause(&app.state::<Ui>(), false);
+            resume_with_retry(&app, epoch);
         });
 }
 
