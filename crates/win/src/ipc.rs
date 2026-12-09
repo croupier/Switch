@@ -402,15 +402,8 @@ pub fn post(signal: Signal) -> Result<u32, String> {
     // pid отправителя в lParam — чтобы в журнале слушателя было видно, кто дёрнул конфиг.
     let from = std::process::id() as usize;
     // SAFETY: PostMessageW только кладёт сообщение в очередь чужого потока.
-    unsafe {
-        PostMessageW(
-            Some(hwnd),
-            id,
-            WPARAM(0),
-            LPARAM(from as isize),
-        )
-    }
-    .map_err(|e| format!("PostMessageW: {e}"))?;
+    unsafe { PostMessageW(Some(hwnd), id, WPARAM(0), LPARAM(from as isize)) }
+        .map_err(|e| format!("PostMessageW: {e}"))?;
     Ok(listener_pid)
 }
 
@@ -422,7 +415,10 @@ mod tests {
     fn every_signal_gets_its_own_non_zero_id() {
         // Четыре имени — четыре разных ненулевых id. Ноль означал бы отказ регистрации, а совпадение
         // двух id — что `Pause` долетит как `Takeover`.
-        let ids: Vec<u32> = ALL.iter().filter_map(|signal| signal.message_id()).collect();
+        let ids: Vec<u32> = ALL
+            .iter()
+            .filter_map(|signal| signal.message_id())
+            .collect();
         assert_eq!(ids.len(), ALL.len());
         let mut sorted = ids.clone();
         sorted.sort_unstable();
@@ -445,7 +441,10 @@ mod tests {
             if signal == Signal::Reload {
                 panic!("обработчик паникует")
             }
-            recorder.lock().expect("recorder poisoned").push((signal, from));
+            recorder
+                .lock()
+                .expect("recorder poisoned")
+                .push((signal, from));
         }));
         let reload = Signal::Reload.message_id().expect("система дала id");
         let pause = Signal::Pause.message_id().expect("система дала id");

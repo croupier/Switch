@@ -245,7 +245,8 @@ unsafe extern "system" fn wnd_proc(
             // «thread caused non-unwinding panic», 0xC0000409. О самой панике пишет хук процесса;
             // приёмник остаётся живым и принимает следующие запросы.
             let request = request_of(wparam, lparam);
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || handler(request)));
+            let _ =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || handler(request)));
         }
         return LRESULT(0);
     }
@@ -300,7 +301,10 @@ mod tests {
     /// `PostMessageW` такое сообщение принимает и молча выбрасывает.
     #[test]
     fn the_request_gets_a_non_zero_id() {
-        assert!(request_id().is_some(), "система обязана выдать id сообщения");
+        assert!(
+            request_id().is_some(),
+            "система обязана выдать id сообщения"
+        );
     }
 
     /// Биты разбираются по отдельности: перепутать вкладку с записью — значит показать человеку
@@ -370,7 +374,10 @@ mod tests {
     #[test]
     fn without_an_id_nothing_is_handed_over() {
         let id = request_id().expect("система дала id");
-        assert!(!is_request(id, None), "мёртвый приёмник не принимает запросы");
+        assert!(
+            !is_request(id, None),
+            "мёртвый приёмник не принимает запросы"
+        );
         assert!(is_request(id, Some(id)), "свой номер — запрос");
         assert!(!is_request(id + 1, Some(id)), "чужой номер — не запрос");
     }

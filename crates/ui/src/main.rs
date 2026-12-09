@@ -444,7 +444,10 @@ fn set_flag(ui: State<'_, Ui>, name: String, value: bool) -> Result<Saved, Strin
     let applied = notify_reload(&loaded.path);
     say(
         &ui,
-        &format!("ui: set_flag: {name} записано в {} → {applied}", loaded.path.display()),
+        &format!(
+            "ui: set_flag: {name} записано в {} → {applied}",
+            loaded.path.display()
+        ),
     );
     Ok(Saved {
         snapshot,
@@ -482,11 +485,11 @@ fn set_autostart(ui: State<'_, Ui>, on: bool) -> Result<Saved, String> {
             "автозапуск выключен: запись снята".to_string()
         };
         say(&ui, &format!("ui: set_autostart: {applied}"));
-        return Ok(Saved {
+        Ok(Saved {
             snapshot,
             applied,
             advice: None,
-        });
+        })
     }
     #[cfg(not(windows))]
     {
@@ -854,8 +857,7 @@ mod tests {
     /// Повтор одной и той же клавиши — отказ с именем клавиши, а не безымянный.
     #[test]
     fn a_duplicate_is_named_too() {
-        let case =
-            codes_to_spec(vec!["KeyA".into(), "KeyA".into()]).expect_err("клавиша дважды");
+        let case = codes_to_spec(vec!["KeyA".into(), "KeyA".into()]).expect_err("клавиша дважды");
         assert_eq!(case.code.as_deref(), Some("KeyA"));
         assert!(case.message.contains("дважды"), "{}", case.message);
     }
