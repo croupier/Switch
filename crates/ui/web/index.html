@@ -38,7 +38,7 @@
       </button>
     </div>
 
-    <main class="panel" id="panel" role="tabpanel" tabindex="-1">
+    <main class="panel" id="panel" role="tabpanel" tabindex="-1" aria-labelledby="tab-hotkey">
       <p class="current">
         сейчас установлено:
         <b class="now" id="current">…</b>
@@ -141,9 +141,16 @@
       Подтверждение закрытия делаем своим слоем, а не window.confirm: вебвью Tauri молча
       подавляет штатные диалоги страницы, и человек бы увидел «ничего не произошло».
     -->
-    <div class="sheet" id="confirm" hidden>
+    <div
+      class="sheet"
+      id="confirm"
+      hidden
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="confirm-text"
+    >
       <div class="sheet-card">
-        <p class="sheet-text">Изменения не сохранены. Всё равно закрыть?</p>
+        <p class="sheet-text" id="confirm-text">Изменения не сохранены. Всё равно закрыть?</p>
         <div class="sheet-actions">
           <button class="btn" type="button" id="stay">Продолжить запись</button>
           <button class="btn danger" type="button" id="leave">Закрыть без сохранения</button>
