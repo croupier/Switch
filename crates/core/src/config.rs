@@ -160,7 +160,7 @@ pub enum ConfigError {
         path: PathBuf,
         source: serde_json::Error,
     },
-    #[error("поля {field} в конфиге нет: set_flag принимает только булевы поля схемы")]
+    #[error("поля {field} в конфиге нет: set_flag и set_hotkey пишут только поля схемы")]
     UnknownField { field: String },
     #[error("hotkey: {0}")]
     Hotkey(#[source] SpecError),
@@ -335,12 +335,20 @@ pub fn load(explicit: Option<&Path>) -> Result<LoadedConfig, ConfigError> {
 
 /// Меняет только одно поле: файл перечитывается как JSON, поэтому порядок ключей и
 /// остальные настройки сохраняются.
+///
+/// Имя поля проверяется по схеме, как и у [`set_flag`]: [`RuleKind`] на одно значение шире схемы —
+/// `CapsLayout` описывает галочку и порог, а не комбинацию, — а [`set_field`] принимает любое имя.
+/// Замер до правки (2026-12-09): такая запись дописывала в файл ключ `caps_layout`, и следующее
+/// чтение падало с «битый JSON … unknown field `caps_layout`» — один вызов делал конфиг
+/// нечитаемым для самой программы (пункт 2.26 аудита 2026-12-08).
 pub fn set_hotkey(path: &Path, kind: RuleKind, spec: &str) -> Result<(), ConfigError> {
-    set_field(
-        path,
-        kind.as_str(),
-        serde_json::Value::String(spec.to_string()),
-    )
+    let field = kind.as_str();
+    if !rule_fields().iter().any(|known| known == field) {
+        return Err(ConfigError::UnknownField {
+            field: field.to_string(),
+        });
+    }
+    set_field(path, field, serde_json::Value::String(spec.to_string()))
 }
 
 /// То же, но для булева поля-галочки (`caps_switches_layout`, `recode_switches_layout`).
@@ -374,6 +382,22 @@ fn flag_fields() -> Vec<String> {
         .into_iter()
         .flatten()
         .filter(|(_, value)| value.is_boolean())
+        .map(|(key, _)| key.clone())
+        .collect()
+}
+
+/// Строковые поля схемы: единственное, что имеет право писать [`set_hotkey`].
+///
+/// Выводится из сериализованного [`Config::default`] по той же причине, что и [`flag_fields`]:
+/// руками написанный список устаревает вместе с конфигом. Фильтр по строковому значению, а не по
+/// «любому ключу», поэтому под имя правила не может записаться поле-число или поле-объект.
+fn rule_fields() -> Vec<String> {
+    let default = serde_json::to_value(Config::default()).expect("схема Config сериализуется");
+    default
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, value)| value.is_string())
         .map(|(key, _)| key.clone())
         .collect()
 }
@@ -1030,6 +1054,47 @@ mod tests {
             );
             load(Some(&path))
                 .unwrap_or_else(|err| panic!("поле {field} делает конфиг нечитаемым: {err}"));
+            fs::remove_file(&path).ok();
+        }
+    }
+
+    #[test]
+    fn set_hotkey_refuses_a_kind_the_schema_does_not_have() {
+        // Пункт 2.26 аудита: `RuleKind` на одно значение шире схемы — `CapsLayout` описывает галочку
+        // и порог, а не комбинацию. Замер до правки (2026-12-09, проба вне репозитория):
+        // `set_hotkey` с этим видом возвращал `Ok(())`, дописывал в файл ключ `caps_layout`, и
+        // следующее чтение падало с «битый JSON … unknown field `caps_layout`» — один вызов делал
+        // конфиг нечитаемым для самой программы. Отказ обязан приходить до обращения к файлу, как у
+        // [`set_flag`] (пункт 2.3).
+        let path = temp_config(&serde_json::to_string_pretty(&Config::default()).unwrap());
+        let before = fs::read_to_string(&path).unwrap();
+        let err = set_hotkey(&path, RuleKind::CapsLayout, "LCtrl").unwrap_err();
+        assert!(matches!(err, ConfigError::UnknownField { .. }), "{err}");
+        assert!(err.to_string().contains("caps_layout"), "{err}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), before, "файл не тронут");
+        load(Some(&path)).expect("конфиг остаётся читаемым");
+        fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn every_rule_field_of_the_schema_is_writable() {
+        // Обратная сторона той же проверки: виды правила, у которых имя есть в схеме строковым
+        // полем, записываются, и записанное правило остаётся читаемым.
+        for (kind, field) in [
+            (RuleKind::Hotkey, "hotkey"),
+            (RuleKind::DoubleHotkey, "double_hotkey"),
+        ] {
+            let path = temp_config(&serde_json::to_string_pretty(&Config::default()).unwrap());
+            set_hotkey(&path, kind, "LCtrl+RShift")
+                .unwrap_or_else(|err| panic!("поле {field} обязано записываться: {err}"));
+            let loaded = load(Some(&path))
+                .unwrap_or_else(|err| panic!("записанное правило делает конфиг нечитаемым: {err}"));
+            let written = if kind == RuleKind::Hotkey {
+                loaded.config.hotkey
+            } else {
+                loaded.config.double_hotkey
+            };
+            assert_eq!(written, "LCtrl+RShift", "поле {field} записано не тем");
             fs::remove_file(&path).ok();
         }
     }
