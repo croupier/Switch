@@ -292,6 +292,8 @@ function render() {
     el(id).setAttribute("aria-selected", String(name === tab));
     el(id).tabIndex = name === tab ? 0 : -1;
   }
+  // Панель называет выбранную вкладку: без этого экранно-ридер читает «панель» без имени.
+  el("panel").setAttribute("aria-labelledby", TAB_IDS[tab]);
   renderCurrent();
   renderCaps();
   renderActions();
@@ -559,8 +561,24 @@ async function refreshState() {
 }
 
 async function boot() {
+  /*
+    Стрелки по вкладкам: `role="tablist"` обещает их штатно, но без обработчика Tab обходил обе
+    кнопки, и переключить вкладку с клавиатуры было нельзя (пункт 15 раздела 3 аудита 2026-12-08).
+  */
+  const tabOrder = Object.keys(TAB_IDS);
   for (const [name, id] of Object.entries(TAB_IDS)) {
     el(id).addEventListener("click", () => selectTab(name));
+    el(id).addEventListener("keydown", (event) => {
+      // Во время записи стрелки принадлежат рекордеру: они уходят в набор, а не в переключение.
+      if (armed !== null) return;
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      const edge = event.key === "Home" ? 0 : event.key === "End" ? tabOrder.length - 1 : null;
+      if (step === undefined && edge === null) return;
+      event.preventDefault();
+      const next = edge ?? (tabOrder.indexOf(name) + step + tabOrder.length) % tabOrder.length;
+      selectTab(tabOrder[next]);
+      el(TAB_IDS[tabOrder[next]]).focus();
+    });
   }
   nodes.record.addEventListener("click", toggleRecording);
   nodes.caps.addEventListener("click", toggleRecording);
@@ -581,11 +599,13 @@ async function boot() {
   nodes.leave.addEventListener("click", () => invoke("quit"));
   document.addEventListener("keydown", (event) => {
     // Во время записи Escape принадлежит индикатору: он отменяет набор, а не закрывает окно.
-    if (event.key === "Escape" && armed === null) {
-      event.preventDefault();
-      if (!dirty()) invoke("quit");
-      else showConfirm(true);
-    }
+    if (event.key !== "Escape" || armed !== null) return;
+    event.preventDefault();
+    // Открытый слой закрывает Escape тем же, что кнопка «Продолжить запись»: иначе клавиша была
+    // мёртвой (пункт 15 раздела 3 аудита 2026-12-08) — окно не уходило и слой не снимался.
+    if (!nodes.confirm.hidden) return showConfirm(false);
+    if (!dirty()) invoke("quit");
+    else showConfirm(true);
   });
 
   /*

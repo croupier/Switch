@@ -175,9 +175,13 @@ pub fn uninherit_std_handles() {
 
 /// Временная диагностика (пререлиз, 2026-12-05): что видит процесс после [`prepare_stdio`].
 /// Флаг `--stdio-probe` в `main` печатает этот текст в консоль.
+///
+/// Только чтение: память [`PREPARED`] не занимается. Раньше здесь стоял `get_or_init`, и вызов
+/// диагностики раньше подготовки тихо отменял её саму — `prepare_stdio` после такого вызова
+/// выходил бы из `get_or_init` с чужим `(false, 0)` (пункт 11 раздела 3 аудита 2026-12-08).
 pub fn probe() -> String {
     let console = unsafe { GetConsoleWindow() };
-    let (attached, replaced) = *PREPARED.get_or_init(|| (false, 0));
+    let (attached, replaced) = PREPARED.get().copied().unwrap_or((false, 0));
     let mut out = format!(
         "console={} attached={attached} replaced={replaced} ",
         !console.0.is_null()

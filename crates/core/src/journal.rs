@@ -115,11 +115,15 @@ impl Journal {
         if let Ok(mut sink) = self.sink.lock()
             && let Some(file) = sink.file.as_mut()
         {
-            let _ = file.write_all(line.as_bytes());
-            let _ = file.flush();
-            sink.written += line.len() as u64;
-            if self.max_bytes > 0 && sink.written > self.max_bytes {
-                Self::rotate(&mut sink, &self.path);
+            // Байты считает только удачная запись: иначе счётчик обгоняет файл и ротация приходит
+            // раньше срока (пункт 1 раздела 3 аудита 2026-12-08). Сам отказ не чиним — строка всё
+            // равно потеряна, а `file_failed()` смотрит на открытый файл, а не на запись.
+            if file.write_all(line.as_bytes()).is_ok() {
+                let _ = file.flush();
+                sink.written += line.len() as u64;
+                if self.max_bytes > 0 && sink.written > self.max_bytes {
+                    Self::rotate(&mut sink, &self.path);
+                }
             }
         }
         if self.mirror {

@@ -224,6 +224,30 @@ fn strip_bom(text: &str) -> (&str, bool) {
     }
 }
 
+/// Английское «stream did not contain valid UTF-8» заменить русским советом, если файл в UTF-16.
+///
+/// PowerShell 5.1 пишет `Out-File` и `Set-Content` именно в UTF-16 с меткой, и человек, сохранивший
+/// так конфиг, не понимал, что делать (пункт 2 раздела 3 аудита 2026-12-08). Читаются только первые
+/// два байта: метка бывает и little-endian, и big-endian, весь файл здесь не нужен.
+fn utf16_hint(path: &Path, source: std::io::Error) -> std::io::Error {
+    if source.kind() != std::io::ErrorKind::InvalidData {
+        return source;
+    }
+    let Ok(mut file) = fs::File::open(path) else {
+        return source;
+    };
+    let mut head = [0u8; 2];
+    if std::io::Read::read_exact(&mut file, &mut head).is_ok()
+        && (head == [0xff, 0xfe] || head == [0xfe, 0xff])
+    {
+        return std::io::Error::new(
+            source.kind(),
+            "файл в UTF-16: пересохраните в UTF-8 — PowerShell 5.1 пишет Out-File и Set-Content именно в UTF-16",
+        );
+    }
+    source
+}
+
 /// Путь к журналу без создания конфиг-файла: имя читаем из файла, если он существует и
 /// разбирается, иначе берём значение по умолчанию. Нужен оболочкам (`switch.bat`), которые
 /// хотят показать человеку, где легают логи, до первого запуска программы.
@@ -272,7 +296,7 @@ pub fn load(explicit: Option<&Path>) -> Result<LoadedConfig, ConfigError> {
         Err(source) => {
             return Err(ConfigError::Read {
                 path: path.clone(),
-                source,
+                source: utf16_hint(&path, source),
             });
         }
     };
@@ -1329,6 +1353,32 @@ mod tests {
         );
         assert!(raw.contains("\"double_hotkey\": \"RShift\""), "{raw}");
         fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn a_utf16_config_gets_a_plain_instruction_instead_of_rusts_english() {
+        // Пункт 2 раздела 3 аудита 2026-12-08: `Out-File` и `Set-Content` в PowerShell 5.1 пишут
+        // UTF-16 с меткой, и человек получал «stream did not contain valid UTF-8» без совета.
+        let body = r#"{"hotkey": "ctrl+shift"}"#;
+        let mut raw = vec![0xffu8, 0xfe];
+        for unit in body.encode_utf16() {
+            raw.extend_from_slice(&unit.to_le_bytes());
+        }
+        let target = std::env::temp_dir().join(format!(
+            "qex-switch-test-{}-{}.json",
+            std::process::id(),
+            uuid_like()
+        ));
+        fs::write(&target, &raw).expect("запись UTF-16");
+        let Err(error) = load(Some(&target)) else {
+            panic!("UTF-16 разбирать нельзя");
+        };
+        let text = error.to_string();
+        assert!(
+            text.contains("UTF-16") && text.contains("UTF-8"),
+            "в отказе должен быть и диагноз, и что делать: {text}"
+        );
+        fs::remove_file(&target).ok();
     }
 
     #[test]

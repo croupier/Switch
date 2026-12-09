@@ -75,4 +75,7 @@ windows = { version = "0.62", features = [
     # (RegGetValueW). Нужна именно она, чтобы «менять раскладку» означало то же действие, что и
     # нажатие человеком Alt+Shift/Ctrl+Shift/AltGr, а не произвольная активация языка.
     "Win32_System_Registry",
+    # ExpandEnvironmentStringsW: значение `Run`, написанное другим установщиком, приходит с
+    # `%LOCALAPPDATA%`-именами, и сравнивать его с путём к exe надо после раскрытия.
+    "Win32_System_Environment",
 ] }
