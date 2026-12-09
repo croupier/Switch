@@ -294,18 +294,25 @@ impl WinClipboard {
         let owner = crate::window::owner().map_err(|reason| {
             BackendError::Clipboard(format!("окно-владелец буфера не создано: {reason}"))
         })?;
+        let tries = self.tries.max(1);
         let mut last = WinError::empty();
-        for _ in 0..self.tries.max(1) {
+        for attempt in 0..tries {
             // SAFETY: hwnd валиден и живёт до выхода процесса: окно мы не уничтожаем.
             match unsafe { OpenClipboard(Some(owner)) } {
                 Ok(()) => return Ok(()),
-                Err(err) => last = err,
+                Err(err) => {
+                    last = err;
+                    // После последней попытки пауза не нужна: отказ уходит наружу сразу (§7 аудита
+                    // 2026-12-08). На заблокированной станции исчерпание стоило 340 мс, из них
+                    // 300 — двадцать пауз по 15 мс; одна лишняя пауза — это +15 мс впустую.
+                    if attempt + 1 < tries {
+                        sleep(self.pause);
+                    }
+                }
             }
-            sleep(self.pause);
         }
         Err(BackendError::Clipboard(format!(
-            "буфер занят ({} попыток по {} мс): {last}",
-            self.tries,
+            "буфер занят ({tries} попыток по {} мс): {last}",
             self.pause.as_millis()
         )))
     }
@@ -638,6 +645,17 @@ impl WinClipboard {
             sleep(self.pause);
         }
     }
+
+    /// Только текст `CF_UNICODETEXT`: без перечисления форматов и без их имён. Нужен
+    /// [`WinClipboard::wait_change`], который в ожидании ответа на Ctrl+C сравнивает именно текст
+    /// (§7 аудита 2026-12-08: полный `peek` на каждый раунд — это сотни системных вызовов).
+    fn text_now(&self) -> Result<Option<String>, BackendError> {
+        let session = self.session()?;
+        // SAFETY: буфер только что открыт этим потоком.
+        let text = unsafe { Self::read_text() };
+        drop(session);
+        Ok(text)
+    }
 }
 
 impl Clipboard for WinClipboard {
@@ -720,11 +738,12 @@ impl Clipboard for WinClipboard {
             // SAFETY: буфер закрыт выше — владельцу можно рисовать в своё окно.
             let ids: Vec<u32> = pending.iter().map(|(id, _)| *id).collect();
             Self::ensure_com();
-            let rendered = unsafe { Self::render_pending(&ids) };
+            let mut rendered = unsafe { Self::render_pending(&ids) };
             for (id, name) in pending {
-                match rendered.get(&id) {
+                // Блок забираем из карты владением, а не копией: отрисованный `CF_DIB` — мегабайты.
+                match rendered.remove(&id) {
                     Some(bytes) => {
-                        backup.push((id, bytes.clone()));
+                        backup.push((id, bytes));
                         captured.push(name);
                     }
                     // Формат заявлен, но данных не отдаёт ничем: вернуть его мы не сможем.
@@ -794,29 +813,32 @@ impl Clipboard for WinClipboard {
         if !self.snapshot_taken {
             return Ok(());
         }
-        let snapshot = self.backup.clone();
         let session = self.session()?;
         // SAFETY: буфер открыт этим потоком; пишем только свои копии байтов.
+        //
+        // Снимок читаем по ссылке, а не копией: на снимке экрана это 1.5 МБ лишнего переноса на
+        // каждое срабатывание (замер копии — 0.28 мс). `mem::take` вместо ссылки не годится: ядро
+        // зовёт `restore` дважды по одному снимку — на отказе внутри прохода и потом в страховке
+        // `recode_selection`, а пустой снимок означал бы `EmptyClipboard` без записи, то есть
+        // стёртый буфер пользователя при рапорте об успехе.
         let failed = unsafe {
             let mut failed = Vec::new();
             match EmptyClipboard() {
                 Ok(()) => {
-                    for (id, bytes) in &snapshot {
+                    for (id, bytes) in &self.backup {
                         if let Err(err) = Self::put_bytes(*id, bytes) {
                             failed.push(format!("{}: {err}", Self::format_name(*id)));
                         }
                     }
                     let present = Self::format_ids();
-                    for (id, bytes) in &snapshot {
+                    for (id, bytes) in &self.backup {
+                        // Имя спрашиваем один раз на формат: раньше его звали до трёх (§7 аудита).
+                        let name = Self::format_name(*id);
                         if !present.contains(id) {
-                            failed.push(format!("{} пропал после записи", Self::format_name(*id)));
-                        } else if Self::copy_format(*id, &Self::format_name(*id)).as_deref()
-                            != Some(bytes.as_slice())
+                            failed.push(format!("{name} пропал после записи"));
+                        } else if Self::copy_format(*id, &name).as_deref() != Some(bytes.as_slice())
                         {
-                            failed.push(format!(
-                                "{} вернулся другими байтами",
-                                Self::format_name(*id)
-                            ));
+                            failed.push(format!("{name} вернулся другими байтами"));
                         }
                     }
                 }
@@ -839,11 +861,20 @@ impl Clipboard for WinClipboard {
 
     /// Ctrl+C асинхронен: приложение отвечает на него не в той же миллисекунде, поэтому буфер
     /// опрощаем циклом, а не одним чтением.
+    ///
+    /// Раунды дешёвые: перечисление форматов, их имена и метка line-copy нужны только самому
+    /// результату, поэтому полный [`WinClipboard::peek`] строится один раз — когда текст действительно
+    /// изменился (§7 аудита 2026-12-08). Сравнение ведёт тот же `read_text`, что и `peek`, так что
+    /// набор раундов не меняется.
     fn wait_change(&mut self, before: &Option<String>) -> Result<Option<Peek>, BackendError> {
         for round in 0..self.wait_rounds {
-            let now = self.peek()?;
-            if now.text != *before {
-                return Ok(Some(now));
+            if self.text_now()? != *before {
+                let now = self.peek()?;
+                // Буфер успевает измениться и обратно между двумя чтениями: результат отдаём только
+                // когда полный `peek` подтвердил изменение.
+                if now.text != *before {
+                    return Ok(Some(now));
+                }
             }
             if round + 1 < self.wait_rounds {
                 sleep(Duration::from_millis(25));
