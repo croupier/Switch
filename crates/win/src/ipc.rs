@@ -336,7 +336,15 @@ unsafe extern "system" fn wnd_proc(
             // CLI: зарегистрировать то же имя сообщения может любая программа, и в журнале это
             // будет видно по pid 0. Для Pause это pid окна настройки — по нему слушатель потом
             // проверяет, живо ли ещё окно.
-            handler(*signal, lparam.0.max(0) as u32);
+            //
+            // Паника в обработчике не должна раскручиваться сквозь границу `extern "system"`: за
+            // ней контракт Windows без раскрутки, и уход паники означал бы abort с недописанным
+            // журналом и снятым окном приёмника (пункт 2.14 аудита 2026-12-08). Контроль на старом
+            // коде: тест роняет процесс — «thread caused non-unwinding panic», 0xC0000409. О самой
+            // панике пишет хук процесса; приёмник остаётся живым и принимает следующие сигналы.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                handler(*signal, lparam.0.max(0) as u32)
+            }));
         }
         return LRESULT(0);
     }
@@ -420,5 +428,40 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), ALL.len());
+    }
+
+    /// Паника в обработчике сигнала не должна уносить приёмник: за границей `extern "system"`
+    /// раскрутки нет (пункт 2.14 аудита). После паники следующий сигнал должен дойти.
+    #[test]
+    fn a_panicking_signal_handler_leaves_the_receiver_working() {
+        let ids: Vec<(u32, Signal)> = ALL
+            .iter()
+            .filter_map(|signal| signal.message_id().map(|id| (id, *signal)))
+            .collect();
+        *IDS.lock().expect("ids lock poisoned") = Some(ids);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let recorder = Arc::clone(&seen);
+        *HANDLER.lock().expect("handler lock poisoned") = Some(Arc::new(move |signal, from| {
+            if signal == Signal::Reload {
+                panic!("обработчик паникует")
+            }
+            recorder.lock().expect("recorder poisoned").push((signal, from));
+        }));
+        let reload = Signal::Reload.message_id().expect("система дала id");
+        let pause = Signal::Pause.message_id().expect("система дала id");
+        // SAFETY: окно приёмнику не нужно — процедура разбирает только номер сообщения и зовёт
+        // обработчик, HWND она при этом не читает.
+        let null_hwnd = HWND(std::ptr::null_mut());
+        let first = unsafe { wnd_proc(null_hwnd, reload, WPARAM(0), LPARAM(7)) };
+        let second = unsafe { wnd_proc(null_hwnd, pause, WPARAM(0), LPARAM(9)) };
+        *HANDLER.lock().expect("handler lock poisoned") = None;
+        *IDS.lock().expect("ids lock poisoned") = None;
+        assert_eq!(first.0, 0, "сигнал не был принят как обработанный");
+        assert_eq!(second.0, 0, "сигнал после паники не был принят");
+        assert_eq!(
+            *seen.lock().expect("recorder poisoned"),
+            vec![(Signal::Pause, 9u32)],
+            "после паники обработчик должен получать следующие сигналы"
+        );
     }
 }

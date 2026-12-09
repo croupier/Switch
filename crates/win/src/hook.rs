@@ -273,15 +273,39 @@ fn dispatch(event: KeyEvent) -> Control {
         return Control::Pass;
     };
     drop(guard);
-    handler
-        .lock()
-        .map(|mut on_event| on_event(event))
-        .unwrap_or(Control::Pass)
+    // Паника в обработчике отравила мьютекс. Без восстановления хук глох насовсем: каждое
+    // следующее событие получало спокойный `Control::Pass`, и вызывающий видел «никто не
+    // нажимал» вместо падающей перекодировки — тот же ложный успех, ради которого панику здесь
+    // ловят (пункт 2.14 аудита). С восстановлением каждое событие зовёт обработчик снова, и
+    // журнал заполняется его строками, а не тишиной.
+    // Паника в обработчике отравила мьютекс. Без восстановления хук глох насовсем: каждое
+    // следующее событие получало спокойный `Control::Pass`, и вызывающий видел «никто не
+    // нажимал» вместо падающей перекодировки — тот же ложный успех, ради которого панику здесь
+    // ловят (пункт 2.14 аудита). Контроль на старом коде: тест падает на 1 вместо 2.
+    let mut on_event = match handler.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    on_event(event)
 }
 
 /// `LRESULT(1)` — когда событие решено спрятать; `Control::Stop` дополнительно завершает
 /// цикл сообщений этого потока, и хук снимается.
 unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // Паника в обработчике не должна раскручиваться сквозь границу `extern "system"`: за ней
+    // контракт Windows без раскрутки, и уход паники означал бы abort — процесс без дописанного
+    // журнала и с открытым буфером обмена (пункт 2.14 аудита 2026-12-08). Контроль на старом
+    // коде: тест не падает ассертом, а роняет процесс — «thread caused non-unwinding panic»,
+    // код выхода 0xC0000409. О самой панике пишет хук процесса (`install_panic_hook` в
+    // приложении), здесь только не даём ей унести процесс: клавиша уходит дальше по цепочке,
+    // чужой Ctrl+C остаётся чужим.
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+        hook_body(code, wparam, lparam)
+    }));
+    outcome.unwrap_or_else(|_| unsafe { CallNextHookEx(None, code, wparam, lparam) })
+}
+
+unsafe fn hook_body(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION {
         let kb = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
         if let Some(key) = vk::decode(kb.vkCode, kb.flags.contains(LLKHF_EXTENDED)) {
@@ -310,6 +334,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::mpsc;
     use std::time::Duration;
+    use windows::Win32::UI::WindowsAndMessaging::KBDLLHOOKSTRUCT_FLAGS;
 
     /// Просьба выйти, поданная до старта прослушивания, не должна теряться: иначе поток с циклом
     /// сообщений садится в `GetMessageW` навсегда, а вызывающий везёт его вместе с процессом.
@@ -329,5 +354,43 @@ mod tests {
         listener.join().expect("поток слушателя паниковал");
         assert_eq!(HOOK_THREAD.load(Ordering::SeqCst), 0);
         assert_eq!(PUMP_EXIT.load(Ordering::SeqCst), 4);
+    }
+
+    /// Паника в обработчике не должна уносить процесс: за границей `extern "system"` раскрутки
+    /// нет, и уход паники означал бы abort с недописанным журналом (пункт 2.14 аудита). Заодно
+    /// проверяем две вещи: клавиша после паники уходит дальше по цепочке, а следующее событие
+    /// снова доходит до обработчика — отравленный мьютекс раньше глушил хук насовсем.
+    #[test]
+    fn a_panicking_handler_lets_the_key_go_onward() {
+        let seen = Arc::new(AtomicU32::new(0));
+        let counter = Arc::clone(&seen);
+        *HANDLER.lock().expect("handler lock poisoned") = Some(Arc::new(Mutex::new(move |_| {
+            counter.fetch_add(1, Ordering::SeqCst);
+            panic!("обработчик паникует")
+        })));
+        let kb = KBDLLHOOKSTRUCT {
+            vkCode: 0x41,
+            scanCode: 0,
+            flags: KBDLLHOOKSTRUCT_FLAGS(0),
+            time: 0,
+            dwExtraInfo: 0,
+        };
+        let ptr = LPARAM(std::ptr::addr_of!(kb) as isize);
+        // SAFETY: структура живёт до конца всех вызовов, а процедура читает по указателю только
+        // описание клавиши.
+        let first = unsafe { hook_proc(HC_ACTION, WPARAM(0), ptr) };
+        let second = unsafe { hook_proc(HC_ACTION, WPARAM(0), ptr) };
+        let onward = unsafe { CallNextHookEx(None, HC_ACTION, WPARAM(0), ptr) };
+        *HANDLER.lock().expect("handler lock poisoned") = None;
+        assert_eq!(
+            seen.load(Ordering::SeqCst),
+            2,
+            "после паники обработчик должен получать и следующее событие"
+        );
+        assert_eq!(
+            first.0, onward.0,
+            "после паники клавиша должна уйти дальше по цепочке"
+        );
+        assert_eq!(second.0, onward.0, "и следующее событие тоже");
     }
 }
