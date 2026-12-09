@@ -274,14 +274,9 @@ fn dispatch(event: KeyEvent) -> Control {
     };
     drop(guard);
     // Паника в обработчике отравила мьютекс. Без восстановления хук глох насовсем: каждое
-    // следующее событие получало спокойный `Control::Pass`, и вызывающий видел «никто не
-    // нажимал» вместо падающей перекодировки — тот же ложный успех, ради которого панику здесь
-    // ловят (пункт 2.14 аудита). С восстановлением каждое событие зовёт обработчик снова, и
-    // журнал заполняется его строками, а не тишиной.
-    // Паника в обработчике отравила мьютекс. Без восстановления хук глох насовсем: каждое
-    // следующее событие получало спокойный `Control::Pass`, и вызывающий видел «никто не
-    // нажимал» вместо падающей перекодировки — тот же ложный успех, ради которого панику здесь
-    // ловят (пункт 2.14 аудита). Контроль на старом коде: тест падает на 1 вместо 2.
+    // следующее событие получало спокойный `Control::Pass`, и вызывающий видел «никто не нажимал»
+    // вместо падающей перекодировки — тот же ложный успех, ради которого панику здесь ловят
+    // (пункт 2.14 аудита). Контроль на старом коде: тест падает на 1 вместо 2.
     let mut on_event = match handler.lock() {
         Ok(guard) => guard,
         Err(poisoned) => poisoned.into_inner(),
@@ -336,10 +331,23 @@ mod tests {
     use std::time::Duration;
     use windows::Win32::UI::WindowsAndMessaging::KBDLLHOOKSTRUCT_FLAGS;
 
+    /// Очередь на тесты хука: они делят статик `HANDLER`. `listen` записывает в него свой
+    /// обработчик, а на выходе стирает, поэтому без очереди тест паникующего обработчика ловит
+    /// `None` вместо своего и молча получает «клавиша ушла дальше». Замерено 2026-12-09: 3 прогона
+    /// из 6 с `left: 1` вместо 2. Блокировка переживает панику соседа через `into_inner`.
+    static TEST_TURN: Mutex<()> = Mutex::new(());
+
+    fn take_turn() -> std::sync::MutexGuard<'static, ()> {
+        TEST_TURN
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     /// Просьба выйти, поданная до старта прослушивания, не должна теряться: иначе поток с циклом
     /// сообщений садится в `GetMessageW` навсегда, а вызывающий везёт его вместе с процессом.
     #[test]
     fn a_quit_before_the_loop_starts_ends_listen_at_once() {
+        let _turn = take_turn();
         quit();
         let (tx, rx) = mpsc::channel();
         let listener = std::thread::spawn(move || {
@@ -362,6 +370,7 @@ mod tests {
     /// снова доходит до обработчика — отравленный мьютекс раньше глушил хук насовсем.
     #[test]
     fn a_panicking_handler_lets_the_key_go_onward() {
+        let _turn = take_turn();
         let seen = Arc::new(AtomicU32::new(0));
         let counter = Arc::clone(&seen);
         *HANDLER.lock().expect("handler lock poisoned") = Some(Arc::new(Mutex::new(move |_| {
@@ -381,7 +390,9 @@ mod tests {
         let first = unsafe { hook_proc(HC_ACTION, WPARAM(0), ptr) };
         let second = unsafe { hook_proc(HC_ACTION, WPARAM(0), ptr) };
         let onward = unsafe { CallNextHookEx(None, HC_ACTION, WPARAM(0), ptr) };
-        *HANDLER.lock().expect("handler lock poisoned") = None;
+        *HANDLER
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         assert_eq!(
             seen.load(Ordering::SeqCst),
             2,
