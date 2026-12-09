@@ -884,4 +884,28 @@ mod tests {
             None
         );
     }
+
+    /// Лимит клавиш записан в двух местах: константа ядра и число на странице записи. Разойдутся —
+    /// страница даст человеку набрать комбинацию, которую ядро отвергнет уже после записи (пункт 10
+    /// §6 аудита 2026-12-08). Число берётся из файла, а не из памяти: иначе тест проверял бы сам
+    /// себя.
+    #[test]
+    fn the_page_limit_matches_the_core_limit() {
+        let page = include_str!("../web/app.js");
+        const MARKER: &str = "const MAX_KEYS = ";
+        let start = page
+            .find(MARKER)
+            .expect("в странице записи нет константы MAX_KEYS");
+        let rest = &page[start + MARKER.len()..];
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        assert!(
+            !digits.is_empty(),
+            "MAX_KEYS записан не числом: {}",
+            rest.chars().take(20).collect::<String>()
+        );
+        assert_eq!(
+            digits.parse::<usize>().expect("MAX_KEYS — число"),
+            switch_core::hotkey::MAX_TOKENS
+        );
+    }
 }
