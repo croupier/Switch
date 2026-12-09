@@ -358,10 +358,27 @@ function refreshLabels() {
     },
     (error) => {
       if (mine !== asking) return;
-      // Ядро не знает этой клавиши: не берём её в набор, остальное помним.
-      pressed.pop();
-      setStatus(String(error), true);
-      refreshLabels();
+      /*
+        Ядро остановилось на клавише с именем `code` — снимаем именно её. Последняя клавиша в
+        наборе ни при чём: при «Ctrl, A, правый Ctrl» старый `pressed.pop()` терял валидную «A»
+        вместо виновного дубля (пункт 2.19 аудита 2026-12-08).
+      */
+      const culprit = error?.code;
+      const at = typeof culprit === "string" ? pressed.lastIndexOf(culprit) : -1;
+      if (at >= 0) pressed.splice(at, 1);
+      setStatus(String(error?.message ?? error), true);
+      if (at >= 0) {
+        refreshLabels();
+        return;
+      }
+      /*
+        Виновника нет (пустая комбинация или слишком длинная) либо его в наборе уже не осталось:
+        переспрашивать бессмысленно — ядро ответит то же самое, и вызов завернулся бы в цикл.
+        Промис подписи закрываем успехом: `await labels` в завершении записи иначе упал бы на
+        отвергнутом промисе, и комбинация никогда бы не стала готовой.
+      */
+      labels = Promise.resolve();
+      renderCaps();
     },
   );
 }

@@ -47,7 +47,7 @@ use std::time::Duration;
 use serde::Serialize;
 use switch_core::config;
 use switch_core::engine::RuleKind;
-use switch_core::hotkey::Spec;
+use switch_core::hotkey::{Spec, SpecError};
 use switch_core::journal::Journal;
 use switch_core::record;
 use tauri::{AppHandle, Manager, State};
@@ -285,10 +285,38 @@ fn read_state() -> Result<Snapshot, String> {
 /// командной строки. Ошибку страница показывает как есть — она формулирует «клавишу не поддерживаем»,
 /// «слишком длинно», «повтор».
 #[tauri::command]
-fn codes_to_spec(codes: Vec<String>) -> Result<String, String> {
+fn codes_to_spec(codes: Vec<String>) -> Result<String, SpecFailure> {
     Spec::from_web_codes(&codes)
         .map(|spec| spec.display())
-        .map_err(|err| err.to_string())
+        .map_err(|err| SpecFailure {
+            message: err.to_string(),
+            code: culprit_code(&err),
+        })
+}
+
+/// Отказ ядра вместе с именем клавиши-виновника.
+///
+/// Странице мало текста: она обязана снять из набора именно ту клавишу, из-за которой ядро
+/// отказало. Раньше `app.js` снимал последнюю (`pressed.pop()`), и при «Ctrl, A, правый Ctrl»
+/// терял валидную «A» вместо виновного дубля (пункт 2.19 аудита 2026-12-08).
+#[derive(Debug, Serialize)]
+struct SpecFailure {
+    message: String,
+    /// `event.code` клавиши, на которой ядро остановилось. `None` — когда виновник не одна
+    /// клавиша: комбинация пустая или длиннее [`switch_core::hotkey::MAX_TOKENS`].
+    code: Option<String>,
+}
+
+/// Клавиша, из-за которой сборка комбинации не получилась.
+///
+/// [`SpecError::SideOnNonModifier`] сюда не попадает: он возникает только при разборе готовой
+/// строки (`Spec::parse`), а из событий страницы сторона модификатора уже зашита в `code`.
+fn culprit_code(err: &SpecError) -> Option<String> {
+    match err {
+        SpecError::Unknown { name } | SpecError::Duplicate(name) => Some(name.clone()),
+        SpecError::Overlap { b, .. } => Some(b.clone()),
+        SpecError::Empty | SpecError::TooLong(_) | SpecError::SideOnNonModifier(_) => None,
+    }
 }
 
 /// Сырое событие клавиатуры страницы — одной строкой в журнал окна.
@@ -667,4 +695,54 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("switch-ui: окно настройки не запустилось");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Отказ обязан называть клавишу, на которой ядро остановилось: страница снимает из набора
+    /// именно её. Раньше `app.js` снимал последнюю клавишу и терял валидную (пункт 2.19 аудита
+    /// 2026-12-08).
+    #[test]
+    fn a_rejection_names_the_key_that_caused_it() {
+        // «NumpadDivide» ядро не знает вовсе — такой клавиши в таблице `web_code` нет, и это
+        // достижимый случай: человек может нажать «/» на цифровой клавиатуре.
+        let case = codes_to_spec(vec!["ControlLeft".into(), "NumpadDivide".into()])
+            .expect_err("ядро такой клавиши не знает");
+        assert_eq!(case.code.as_deref(), Some("NumpadDivide"));
+        assert!(case.message.contains("NumpadDivide"), "{}", case.message);
+    }
+
+    /// Повтор одной и той же клавиши — отказ с именем клавиши, а не безымянный.
+    #[test]
+    fn a_duplicate_is_named_too() {
+        let case =
+            codes_to_spec(vec!["KeyA".into(), "KeyA".into()]).expect_err("клавиша дважды");
+        assert_eq!(case.code.as_deref(), Some("KeyA"));
+        assert!(case.message.contains("дважды"), "{}", case.message);
+    }
+
+    /// Пересечение сторон называют вторую клавишу — ту, которую страница и должна снять.
+    #[test]
+    fn an_overlap_names_the_second_key() {
+        let err = SpecError::Overlap {
+            a: "LShift".into(),
+            b: "rshift".into(),
+            short: "Shift".into(),
+        };
+        assert_eq!(culprit_code(&err).as_deref(), Some("rshift"));
+    }
+
+    /// У отказа без единственного виновника имени клавиши нет — страница при этом набор не
+    /// трогает и переспрос не запускает (иначе тот же ответ завернулся бы в цикл).
+    #[test]
+    fn a_rejection_without_one_culprit_names_no_key() {
+        assert_eq!(culprit_code(&SpecError::Empty), None);
+        assert_eq!(culprit_code(&SpecError::TooLong(5)), None);
+        assert_eq!(
+            culprit_code(&SpecError::SideOnNonModifier("Delete".into())),
+            None
+        );
+    }
 }
