@@ -222,7 +222,9 @@ fn to_wide(s: &str) -> Vec<u16> {
 mod tests {
     use super::*;
     use std::path::PathBuf;
-    use windows::Win32::System::Registry::RegDeleteKeyW;
+    use windows::Win32::System::Registry::{
+        HKEY, KEY_READ, REG_VALUE_TYPE, RegCloseKey, RegDeleteKeyW, RegOpenKeyExW, RegQueryValueExW,
+    };
 
     #[test]
     fn value_is_always_quoted() {
@@ -269,23 +271,77 @@ mod tests {
         );
     }
 
-    /// Прогон по-настоящему: `cargo test -p switch-win -- --ignored`.
-    ///
-    /// Черновой ключ вместо `CurrentVersion\Run` — чтобы проверка не трогала автозапуск человека.
+    /// Прогон по-настоящему: черновой ключ `HKCU\Software\QEX\autostart-probe`, который тест снимает
+    /// сам — и при успехе, и при панике. Поэтому проверка стоит в обычном наборе, а не за
+    /// `#[ignore]` (пункт §6 аудита 2026-12-08: «очистка ключа на пути паники»).
     #[test]
-    #[ignore = "пишет в реестр этой машины (черновой ключ)"]
     fn round_trip_writes_reads_and_erases() {
         let key = r"Software\QEX\autostart-probe";
+        let _probe = ProbeKey(key);
         let value = value_for(Path::new(r"C:\Program Files\qexSwitcher\switch.exe"));
+        // Старт с зачистки: тест обязан проходить и после чужого аварийного завершения.
+        erase_key(key);
         assert_eq!(read_at(key).expect("пустой ключ читается"), None);
         write_at(key, &value).expect("запись в черновой ключ");
         assert_eq!(
             read_at(key).expect("чтение после записи"),
             Some(value.clone())
         );
+        assert_eq!(
+            value_type_at(key).expect("тип значения читается"),
+            REG_SZ,
+            "write_at обещает REG_SZ: REG_EXPAND_SZ развернул бы %…% в пути автозапуска"
+        );
         assert!(erase_at(key).expect("удаление существующего значения"));
         assert!(!erase_at(key).expect("удаление отсутствующего значения — не ошибка"));
-        erase_key(key);
+    }
+
+    /// Снять черновой ключ при любом выходе из теста, включая панику: без него аварийный прогон
+    /// оставлял бы ключ, и следующий запуск упал бы на первом `assert_eq` с пустым ключом.
+    struct ProbeKey<'a>(&'a str);
+
+    impl Drop for ProbeKey<'_> {
+        fn drop(&mut self) {
+            erase_key(self.0);
+        }
+    }
+
+    /// Тип записанного значения — прямо из реестра, а не по коду ошибки чтения: `read_at` допускает
+    /// и `REG_SZ`, и `REG_EXPAND_SZ`, поэтому подмену типа она не заметит.
+    fn value_type_at(key: &str) -> Result<REG_VALUE_TYPE, String> {
+        let (key_w, name_w) = (to_wide(key), to_wide(VALUE_NAME));
+        let mut opened = HKEY::default();
+        // SAFETY: указатели — на данные живых векторов, `opened` — локальная переменная.
+        let code = unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR(key_w.as_ptr()),
+                None,
+                KEY_READ,
+                &mut opened,
+            )
+        };
+        if code != WIN32_ERROR(0) {
+            return Err(win_err("RegOpenKeyExW", code));
+        }
+        let mut found = REG_VALUE_TYPE::default();
+        // SAFETY: ключ открыт этим потоком; буфер типа — локальная переменная, данные не просим.
+        let code = unsafe {
+            RegQueryValueExW(
+                opened,
+                PCWSTR(name_w.as_ptr()),
+                None,
+                Some(&mut found),
+                None,
+                None,
+            )
+        };
+        // SAFETY: дескриптор открыт этим же потоком и больше не нужен.
+        let _ = unsafe { RegCloseKey(opened) };
+        if code != WIN32_ERROR(0) {
+            return Err(win_err("RegQueryValueExW", code));
+        }
+        Ok(found)
     }
 
     /// Снять и сам черновой ключ: `erase_at` удаляет значение, а подключ оставляет пустой.
