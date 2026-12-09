@@ -727,11 +727,12 @@ impl Clipboard for WinClipboard {
             // SAFETY: буфер закрыт выше — владельцу можно рисовать в своё окно.
             let ids: Vec<u32> = pending.iter().map(|(id, _)| *id).collect();
             Self::ensure_com();
-            let rendered = unsafe { Self::render_pending(&ids) };
+            let mut rendered = unsafe { Self::render_pending(&ids) };
             for (id, name) in pending {
-                match rendered.get(&id) {
+                // Блок забираем из карты владением, а не копией: отрисованный `CF_DIB` — мегабайты.
+                match rendered.remove(&id) {
                     Some(bytes) => {
-                        backup.push((id, bytes.clone()));
+                        backup.push((id, bytes));
                         captured.push(name);
                     }
                     // Формат заявлен, но данных не отдаёт ничем: вернуть его мы не сможем.
@@ -801,29 +802,32 @@ impl Clipboard for WinClipboard {
         if !self.snapshot_taken {
             return Ok(());
         }
-        let snapshot = self.backup.clone();
         let session = self.session()?;
         // SAFETY: буфер открыт этим потоком; пишем только свои копии байтов.
+        //
+        // Снимок читаем по ссылке, а не копией: на снимке экрана это 1.5 МБ лишнего переноса на
+        // каждое срабатывание (замер копии — 0.28 мс). `mem::take` вместо ссылки не годится: ядро
+        // зовёт `restore` дважды по одному снимку — на отказе внутри прохода и потом в страховке
+        // `recode_selection`, а пустой снимок означал бы `EmptyClipboard` без записи, то есть
+        // стёртый буфер пользователя при рапорте об успехе.
         let failed = unsafe {
             let mut failed = Vec::new();
             match EmptyClipboard() {
                 Ok(()) => {
-                    for (id, bytes) in &snapshot {
+                    for (id, bytes) in &self.backup {
                         if let Err(err) = Self::put_bytes(*id, bytes) {
                             failed.push(format!("{}: {err}", Self::format_name(*id)));
                         }
                     }
                     let present = Self::format_ids();
-                    for (id, bytes) in &snapshot {
+                    for (id, bytes) in &self.backup {
+                        // Имя спрашиваем один раз на формат: раньше его звали до трёх (§7 аудита).
+                        let name = Self::format_name(*id);
                         if !present.contains(id) {
-                            failed.push(format!("{} пропал после записи", Self::format_name(*id)));
-                        } else if Self::copy_format(*id, &Self::format_name(*id)).as_deref()
-                            != Some(bytes.as_slice())
+                            failed.push(format!("{name} пропал после записи"));
+                        } else if Self::copy_format(*id, &name).as_deref() != Some(bytes.as_slice())
                         {
-                            failed.push(format!(
-                                "{} вернулся другими байтами",
-                                Self::format_name(*id)
-                            ));
+                            failed.push(format!("{name} вернулся другими байтами"));
                         }
                     }
                 }
