@@ -257,8 +257,9 @@ pub fn main() -> ExitCode {
             }
         };
     }
-    // --start-listener: поднять слушателя отсоединённо и выйти сразу. Конфиг и журнал этому
-    // режиму не нужны: ребёнок откроет их сам, а MSI ждёт только этот короткий процесс.
+    // --start-listener: поднять слушателя отсоединённо и дождаться, пока он подтвердит запуск.
+    // Конфиг и журнал этому режиму не нужны: ребёнок откроет их сам. MSI всё равно ждёт этот
+    // процесс (тип 82), поэтому ожидание ограничено потолком, а не длится сколько нужно.
     if opts.start_listener {
         return match start_listener_cmd(&opts) {
             Ok(text) => {
@@ -819,12 +820,95 @@ fn autostart_cmd(mode: &str) -> Result<String, String> {
     Err("автозапуск через реестр умеет только Windows".into())
 }
 
-/// Поднять слушателя и выйти, не дожидаясь его. Режим для установщика.
+/// Потолок ожидания подтверждения от слушателя. Это потолок, а не расписание: в обычном случае
+/// цикл выходит сразу, как только окно приёмника появится. Ограничение нужно потому, что msiexec
+/// дожидается именно этого процесса (тип 82 — синхронное ожидание прямого ребёнка): неограниченное
+/// ожидание вернуло бы паузу, из-за которой ключ `--start-listener` и был заведён.
+#[cfg(windows)]
+const LISTENER_ACK_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Шаг опроса окна приёмника. Пятьдесят миллисекунд — тот же шаг, что у вежливой фазы
+/// `--stop-listener`: чаще опрашивать смысла нет, окно появляется не раньше, чем дочитается
+/// конфиг, соберётся действие и поднимется трей.
+#[cfg(windows)]
+const LISTENER_ACK_STEP: Duration = Duration::from_millis(50);
+
+/// Чем закончилось ожидание слушателя.
+#[cfg(windows)]
+#[derive(Debug, PartialEq, Eq)]
+enum Ack {
+    /// Окно приёмника принадлежит нашему ребёнку. Это подтверждение запуска, а не перехвата:
+    /// хук ставится позже, в `backend.listen`.
+    Up,
+    /// Ребёнок вышел сам. Так кончается отказ `run()`: нет правил, конфиг не прочитался, имя
+    /// слушателя успел занять конкурент. Код возврата — если система его сохранила.
+    Gone(Option<i32>),
+    /// Потолок пройден: ни нашего окна, и ребёнок ещё жив.
+    Timeout,
+}
+
+/// Один шаг цикла ожидания: `None` — ждать дальше.
+///
+/// Чужое окно того же класса ответом не считается: `FindWindowExW` отдаёт одно из совпадений, и
+/// по нему нельзя утверждать, что нашего слушателя нет. Отказ `run()` всё равно виден — при отказе
+/// ребёнок выходит, и это ловит ветка `Gone`.
+#[cfg(windows)]
+fn ack_step(pid: u32, owner: Option<u32>, exited: bool, code: Option<i32>) -> Option<Ack> {
+    if owner == Some(pid) {
+        return Some(Ack::Up);
+    }
+    exited.then_some(Ack::Gone(code))
+}
+
+/// Цикл ожидания: спрашиваем `probe`, пока не получим ответ или не выйдет потолок.
+#[cfg(windows)]
+fn wait_for_ack(timeout: Duration, step: Duration, mut probe: impl FnMut() -> Option<Ack>) -> Ack {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        if let Some(ack) = probe() {
+            return ack;
+        }
+        if std::time::Instant::now() >= deadline {
+            return Ack::Timeout;
+        }
+        thread::sleep(step);
+    }
+}
+
+/// Текст для человека и журнала установки. Обещает ровно то, что проверено: `Up` — это окно
+/// приёмника, а не установленный хук, поэтому про перехват здесь не говорят.
+#[cfg(windows)]
+fn ack_text(pid: u32, ack: &Ack, timeout: Duration, journal: &Path) -> String {
+    match ack {
+        Ack::Up => format!("слушатель pid {pid} поднят и принял окно сигналов"),
+        Ack::Gone(Some(code)) => format!(
+            "слушатель pid {pid} вышел сразу с кодом {code} — причина в журнале {}",
+            journal.display()
+        ),
+        Ack::Gone(None) => format!(
+            "слушатель pid {pid} вышел сразу — причина в журнале {}",
+            journal.display()
+        ),
+        Ack::Timeout => format!(
+            "слушатель pid {pid} не подтвердил запуск за {} с — процесс жив, окна приёмника нет; \
+             причина в журнале {}",
+            timeout.as_secs(),
+            journal.display()
+        ),
+    }
+}
+
+/// Поднять слушателя и дождаться подтверждения запуска. Режим для установщика.
 ///
 /// Зачем отдельный ключ, а не просто запуск `switch.exe`: Windows Installer ждёт завершения
 /// прямого ребёнка CustomAction даже с `Return="ignore"` (тип 82 — синхронное ожидание, замер
 /// 2026-12-08: msiexec не возвращал управление, пока жил запущенный слушатель). Поэтому здесь
-/// поднимается ОТСОЕДИНЁННАЯ копия себя, а этот процесс живёт миллисекунды.
+/// поднимается ОТСОЕДИНЁННАЯ копия себя, а этот процесс живёт секунды и слушателя не держит.
+///
+/// Ждём подтверждения, а не выходим сразу: раньше ключ отвечал «слушатель поднят» до того, как
+/// ребёнок успевал прочесть конфиг, и отказ `run()` (нет правил, непрочитанный конфиг, занятое
+/// имя) оставался в журнале установки невидимым — тот же класс ложного успеха, что закрывала
+/// очередь 6. Потолок [`LISTENER_ACK_TIMEOUT`] не даёт ожиданию превратиться в паузу.
 ///
 /// Занятое имя слушателя — не ошибка: установщик просит «чтобы программа работала», а не «вытесни
 /// работающую копию». Вытеснение делает обычный запуск, и ему для этого есть `takeover`.
@@ -859,7 +943,29 @@ fn start_listener_cmd(opts: &Options) -> Result<String, String> {
     let child = cmd
         .spawn()
         .map_err(|err| format!("{}: {err}", exe.display()))?;
-    Ok(format!("слушатель поднят (pid {})", child.id()))
+    let pid = child.id();
+
+    #[cfg(windows)]
+    {
+        let mut child = child;
+        let ack = wait_for_ack(LISTENER_ACK_TIMEOUT, LISTENER_ACK_STEP, || {
+            // `try_wait` не блокирует: живому ребёнку отвечает «ещё нет», вышедшему — кодом.
+            match child.try_wait().ok().flatten() {
+                Some(status) => ack_step(pid, switch_win::ipc::owner(), true, status.code()),
+                None => ack_step(pid, switch_win::ipc::owner(), false, None),
+            }
+        });
+        // Путь к журналу считаем сами: в отказе причину ищут именно там, а `--config` мог
+        // указывать на папку, выбранную человеком в диалоге установщика.
+        let journal = config::log_path(opts.config.as_deref());
+        Ok(ack_text(pid, &ack, LISTENER_ACK_TIMEOUT, &journal))
+    }
+
+    // Вне Windows слоя приёмника нет: подтверждать нечем, и молчать об этом нельзя.
+    #[cfg(not(windows))]
+    {
+        Ok(format!("слушатель поднят (pid {pid})"))
+    }
 }
 
 /// Снять работающего слушателя: вежливая просьба, затем принудительно, и выйти только когда
@@ -2492,8 +2598,9 @@ qexSwitcher — переключатель раскладки по горячи�
 Использование:
   switch [--config <файл>]                 слушать клавиши
   switch --help                            эта справка
-  switch --start-listener                  поднять слушателя отсоединённо и выйти сразу (для
-                                           установщика: MSI ждёт завершения прямого ребёнка)
+  switch --start-listener                  поднять слушателя отсоединённо и дождаться, пока он
+                                           подтвердит запуск (для установщика: MSI ждёт завершения
+                                           прямого ребёнка)
   switch --stop-listener                   снять работающего слушателя и выйти только когда
                                            процесса уже нет (для установщика: до InstallValidate)
   switch --set-hotkey                      записать одинарную комбинацию и сохранить в конфиг
@@ -2637,9 +2744,12 @@ mod tests {
 
     use switch_core::journal::Journal;
 
-    use super::{Arc, Options, RuleKind, acquire_listener, guarded, parse_args, takeover_refusal};
     #[cfg(windows)]
-    use super::{Duration, child_restart_counter, worker_restart_plan};
+    use super::{
+        Ack, Duration, Path, ack_step, ack_text, child_restart_counter, wait_for_ack,
+        worker_restart_plan,
+    };
+    use super::{Arc, Options, RuleKind, acquire_listener, guarded, parse_args, takeover_refusal};
 
     fn flags(args: &[&str]) -> Options {
         // разобрать аргументы, упасть с объяснением при ошибке
@@ -2823,6 +2933,95 @@ mod tests {
                 "сообщение про {args:?}: {err}"
             );
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ack_answers_only_for_our_own_window() {
+        let pid = 4242;
+        assert_eq!(
+            ack_step(pid, Some(pid), false, None),
+            Some(Ack::Up),
+            "своё окно приёмника — это подтверждение запуска"
+        );
+        assert_eq!(
+            ack_step(pid, Some(7), false, None),
+            None,
+            "чужое окно того же класса ответа не даёт: FindWindowExW отдаёт одно из совпадений"
+        );
+        assert_eq!(
+            ack_step(pid, None, false, None),
+            None,
+            "окна ещё нет — ждать дальше"
+        );
+        assert_eq!(
+            ack_step(pid, None, true, Some(1)),
+            Some(Ack::Gone(Some(1))),
+            "ребёнок вышел с кодом — это отказ run(), а не успех"
+        );
+        assert_eq!(
+            ack_step(pid, None, true, None),
+            Some(Ack::Gone(None)),
+            "вышел без сохранённого кода"
+        );
+        assert_eq!(
+            ack_step(pid, Some(pid), true, Some(1)),
+            Some(Ack::Up),
+            "своё окно важнее кода возврата: если окно наше, процесс жив и слушает"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ack_wait_ends_at_the_ceiling_or_at_the_first_answer() {
+        let mut calls = 0;
+        let ack = wait_for_ack(
+            Duration::from_millis(200),
+            Duration::from_millis(20),
+            || {
+                calls += 1;
+                None
+            },
+        );
+        assert_eq!(
+            ack,
+            Ack::Timeout,
+            "без ответа потолок обязан закончиться отказом"
+        );
+        assert!(
+            calls >= 2,
+            "опросов должно быть больше одного, было {calls}"
+        );
+
+        let mut calls = 0;
+        let ack = wait_for_ack(Duration::from_secs(5), Duration::from_millis(20), || {
+            calls += 1;
+            (calls == 3).then_some(Ack::Gone(Some(1)))
+        });
+        assert_eq!(ack, Ack::Gone(Some(1)), "ответ на третий опрос");
+        assert_eq!(calls, 3, "после ответа цикл не крутится дальше");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ack_text_does_not_promise_more_than_was_checked() {
+        let journal = Path::new(r"C:\Program Files\qexSwitcher\switch.log");
+        let up = ack_text(4242, &Ack::Up, Duration::from_secs(10), journal);
+        assert!(up.contains("4242") && up.contains("окно сигналов"), "{up}");
+        assert!(
+            !up.contains("хук"),
+            "хук ставится позже окна приёмника, и обещать перехват нельзя: {up}"
+        );
+        let gone = ack_text(4242, &Ack::Gone(Some(1)), Duration::from_secs(10), journal);
+        assert!(
+            gone.contains("кодом 1") && gone.contains("switch.log"),
+            "{gone}"
+        );
+        let timeout = ack_text(4242, &Ack::Timeout, Duration::from_secs(10), journal);
+        assert!(
+            timeout.contains("10 с") && timeout.contains("switch.log"),
+            "{timeout}"
+        );
     }
 
     #[test]
