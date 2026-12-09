@@ -49,20 +49,21 @@ const VK_CONTROL: u16 = 0x11;
 const VK_MENU: u16 = 0x12;
 const VK_CAPITAL: u16 = 0x14;
 
-/// Системный дефолт переключателя: левые Alt+Shift. Применяем, когда параметр в реестре отсутствует
-/// (значит, пользователь ничего не менял) или когда значение нам незнакомо.
+/// Системный дефолт переключателя: левые Alt+Shift. Применяем только когда параметра в реестре нет
+/// вовсе (значит, пользователь ничего не менял и у Windows есть свой дефолт). Для значения, которое
+/// мы не сумели разобрать, запасная комбинация больше не берётся — см. [`toggle_for`].
 pub const DEFAULT_CHORD: [u16; 2] = [VK_MENU, VK_SHIFT];
 
 /// Разобрать значение параметра переключателя в набор нажатий.
 ///
 /// Каждое внутреннее перечисление — одна клавиша комбо; порядок в списке = порядок прижатия
-/// (отпускаем в обратном). Возвращаем `None` для неизвестных значений, чтобы вызывающий честно
-/// написал в журнале про запасной вариант, а не молча переключал не тем.
+/// (отпускаем в обратном). Возвращаем `None` для значений, которых здесь нет: вызывающий обязан
+/// сказать в журнале, что именно он сделал, вместо того чтобы молча нажать не то.
 ///
 /// Значения «3» и «5» здесь сознательно НЕ разобраны: достоверного соответствия у нас нет, а
 /// догадка стоила бы того, что человек с ненастроенным переключателем получил бы в приложение
-/// правый Alt. Такие значения уходят в запасной Alt+Shift и видны в журнале. По той же причине в
-/// `describe` нет имени для правого Alt: комбинация с ним сюда не попадает ниоткуда.
+/// правый Alt. Судьбу таких значений решает [`toggle_for`]. По той же причине в `describe` нет
+/// имени для правого Alt: комбинация с ним сюда не попадает ниоткуда.
 fn hotkey_codes(raw: &str) -> Option<Vec<u16>> {
     let chord: &[u16] = match raw.trim() {
         // Left ALT + SHIFT
@@ -113,9 +114,47 @@ fn read_string(subkey: &str, value_name: &str) -> Option<String> {
 /// `note` обязана попасть в журнал: по замеру 2026-12-06 на машине проекта параметр лежит в
 /// современном ключе, а legacy-ключа `Control\Keyboard Layout` вообще нет. Если на другой машине
 /// окажется иначе, человек увидит источник строкой журнала, а не последствиями неверной клавиши.
+///
+/// Пустой `chord` — это отказ, а не «нажимать ничего не надо»: [`switch_layout_with`] по нему
+/// возвращает `note` и не трогает ввод. Признак намеренно не тип-перечисление, потому что `Toggle`
+/// собирается из реестра и живёт только внутри модуля.
 struct Toggle {
     chord: Vec<u16>,
     note: String,
+}
+
+/// Решение по одному значению параметра: что нажать и что сказать в журнале.
+///
+/// Чистая функция — ни реестра, ни ввода; [`toggle_chord`] зовёт её для каждого найденного значения.
+///
+/// Правило с 2026-12-09 (пункт 2.9 аудита): впрыскиваем только ту комбинацию, которую можем назвать.
+/// Раньше любое незнакомое значение уходило в запасной Alt+Shift, и человек, выключивший
+/// переключатель в панели Windows, получал модификаторы в своём окне: до приложения доходят и
+/// Alt, и Shift, и вместо переключения раскладки, например, выделяется текст.
+fn toggle_for(raw: &str, label: &str, name: &str) -> Toggle {
+    let source = format!("{label}\\{name} = {raw}");
+    match hotkey_codes(raw) {
+        Some(chord) => Toggle {
+            chord,
+            note: source,
+        },
+        // «3» — единственный незнакомый вариант, смысл которого нам известен: в том же ключе
+        // `Keyboard Layout\Toggle` он значит «переключатель выключен»
+        // (gist.github.com/taina0407/2b81e6499bcef998e48723138b6cafa9, Windows 8.1:
+        // «3 = Key Sequences disabled»). Источник о соседних параметрах `Language Hotkey` и
+        // `Layout Hotkey`, поэтому формулировка журнала — «не назначен», а не «выключен».
+        None if raw.trim() == "3" => Toggle {
+            chord: Vec::new(),
+            note: format!("{source} — переключатель не назначен, ничего не отправляем"),
+        },
+        // Всё остальное (в том числе «0», «5» и мусор) смысла не устанавливаем: не отправляем
+        // ничего и говорим, что значение не распознано. Запасной Alt+Shift здесь был бы догадкой,
+        // которая доходит до чужого окна.
+        None => Toggle {
+            chord: Vec::new(),
+            note: format!("{source} (знакомо только 1/2/4 — ничего не отправляем)"),
+        },
+    }
 }
 
 /// Комбинация, которой система переключает раскладку на этой машине.
@@ -126,26 +165,11 @@ fn toggle_chord() -> Toggle {
         (TOGGLE_SUBKEY, TOGGLE_VALUE, r"Keyboard Layout\Toggle"),
         (LEGACY_SUBKEY, LEGACY_VALUE, r"Control\Keyboard Layout"),
     ] {
-        let Some(raw) = read_string(subkey, name) else {
-            continue;
-        };
-        match hotkey_codes(&raw) {
-            Some(chord) => {
-                return Toggle {
-                    chord,
-                    note: format!("{label}\\{name} = {raw}"),
-                };
-            }
-            None => {
-                return Toggle {
-                    chord: DEFAULT_CHORD.to_vec(),
-                    note: format!(
-                        "{label}\\{name} = {raw} (знакомо только 1/2/4 — берём Alt+Shift)"
-                    ),
-                };
-            }
+        if let Some(raw) = read_string(subkey, name) {
+            return toggle_for(&raw, label, name);
         }
     }
+    // Параметра нет вовсе — это не «значение не распознано», а дефолт самой Windows.
     Toggle {
         chord: DEFAULT_CHORD.to_vec(),
         note: String::from("параметра переключателя нет — берём Alt+Shift"),
@@ -357,6 +381,11 @@ fn layout_note(toggle: &Toggle, wanted: u32, sent: u32, before: u32, after: u32)
 /// То же, что [`switch_layout`], но с уже известной комбинацией: тап по Caps читает реестр один раз
 /// и тут же проверяет, не является ли переключателем сама Caps.
 fn switch_layout_with(toggle: &Toggle) -> String {
+    // Пустая комбинация — отказ: ни одного события мы не отправляли, поэтому и строки о раскладке
+    // до и после быть не может. См. [`Toggle`].
+    if toggle.chord.is_empty() {
+        return toggle.note.clone();
+    }
     if layout_count() < 2 {
         return String::from("раскладка одна — переключать нечего");
     }
@@ -444,13 +473,84 @@ mod tests {
     #[test]
     fn whitespace_and_unknown_values_are_rejected() {
         // Пробелы допустимы (реестр иногда хранит "1 "), мусор — нет: вызывающий должен узнать об
-        // этом и взять системный дефолт. «3» и «5» отвергаем намеренно — см. докстринг функции.
+        // этом и отказаться от инъекции. «3» и «5» отвергаем намеренно — см. докстринг функции.
         assert_eq!(hotkey_codes(" 1 "), Some(vec![VK_MENU, VK_SHIFT]));
         assert_eq!(hotkey_codes("3"), None);
         assert_eq!(hotkey_codes("5"), None);
         assert_eq!(hotkey_codes("9"), None);
         assert_eq!(hotkey_codes(""), None);
         assert_eq!(hotkey_codes("alt"), None);
+    }
+
+    #[test]
+    fn an_unrecognised_toggle_value_no_longer_borrows_the_default_chord() {
+        // Пункт 2.9 аудита 2026-12-08. Контроль на старом коде: обе строки ниже содержали бы
+        // «берём Alt+Shift», и `chord` был бы непустым — то есть модификаторы ушли бы в окно человека
+        // с выключенным переключателем.
+        for raw in ["0", "3", "5", "9", "alt", ""] {
+            let toggle = toggle_for(raw, r"Keyboard Layout\Toggle", "Hotkey");
+            assert!(
+                toggle.chord.is_empty(),
+                "значение {raw:?} не должно давать комбинацию: {:?}",
+                toggle.chord
+            );
+            assert!(
+                toggle.note.contains("ничего не отправляем"),
+                "{raw}: {}",
+                toggle.note
+            );
+        }
+        // Смысл значения «3» известен («переключатель выключен»), поэтому журнал говорит точнее.
+        let disabled = toggle_for("3", r"Keyboard Layout\Toggle", "Hotkey");
+        assert!(disabled.note.contains("не назначен"), "{}", disabled.note);
+        // Источник значения обязан остаться в журнале: по нему человек найдёт свой переключатель.
+        assert!(
+            disabled
+                .note
+                .starts_with(r"Keyboard Layout\Toggle\Hotkey = 3"),
+            "{}",
+            disabled.note
+        );
+    }
+
+    #[test]
+    fn a_recognised_toggle_value_still_gives_its_chord() {
+        // Регрессия на отказ: разбор найденных комбинаций не должен пострадать от нового правила.
+        for (raw, chord) in [
+            ("1", vec![VK_MENU, VK_SHIFT]),
+            ("2", vec![VK_CONTROL, VK_SHIFT]),
+            ("4", vec![VK_CAPITAL]),
+        ] {
+            let toggle = toggle_for(raw, r"Keyboard Layout\Toggle", "Hotkey");
+            assert_eq!(toggle.chord, chord, "{raw}");
+            assert!(
+                !toggle.note.contains("ничего не отправляем"),
+                "{raw}: {}",
+                toggle.note
+            );
+        }
+        // Пробел вокруг значения не меняет решения.
+        assert_eq!(
+            toggle_for(" 2 ", r"Keyboard Layout\Toggle", "Hotkey").chord,
+            vec![VK_CONTROL, VK_SHIFT]
+        );
+    }
+
+    #[test]
+    fn switch_layout_with_an_unassigned_toggle_sends_nothing() {
+        // Отказ обязан доходить до журнала готовой строкой и не трогать ввод: здесь нет ни
+        // `SendInput`, ни чтения реестра — иначе тест бил бы по живой системе.
+        let toggle = toggle_for("3", r"Keyboard Layout\Toggle", "Hotkey");
+        let line = switch_layout_with(&toggle);
+        assert_eq!(line, toggle.note);
+        assert!(line.contains("ничего не отправляем"), "{line}");
+        assert!(
+            !line.contains("раскладка"),
+            "событий не было, значит и раскладки не меняли: {line}"
+        );
+        // То же через точку входа тапа по Caps: пустая комбинация не совпадает с `[VK_CAPITAL]`.
+        let by_caps = switch_layout_with(&toggle_for("0", r"Keyboard Layout\Toggle", "Hotkey"));
+        assert!(by_caps.contains("ничего не отправляем"), "{by_caps}");
     }
 
     #[test]
@@ -462,13 +562,21 @@ mod tests {
     }
 
     #[test]
-    fn toggle_choice_is_always_usable() {
-        // Комбинация обязана быть непустой и подписанной при любом содержимом реестра: пустой
-        // список означал бы «SendInput с нулём записей», а пустая подпись — молчание в журнале.
+    fn a_toggle_is_either_a_named_chord_or_an_explicit_refusal() {
+        // При любом содержимом реестра решение обязано быть либо непустой и подписанной комбинацией,
+        // либо явным отказом с подписью: пустая комбинация без подписи означала бы молчание в
+        // журнале, непустая при выключенном переключателе — SendInput в чужое окно.
         let toggle = toggle_chord();
-        assert!(!toggle.chord.is_empty());
         assert!(!toggle.note.is_empty());
-        assert!(!describe(&toggle.chord).contains('?'));
+        if toggle.chord.is_empty() {
+            assert!(
+                toggle.note.contains("ничего не отправляем"),
+                "{}",
+                toggle.note
+            );
+        } else {
+            assert!(!describe(&toggle.chord).contains('?'), "{}", toggle.note);
+        }
     }
 
     #[test]
