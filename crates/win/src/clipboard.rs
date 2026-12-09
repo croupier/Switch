@@ -294,18 +294,25 @@ impl WinClipboard {
         let owner = crate::window::owner().map_err(|reason| {
             BackendError::Clipboard(format!("окно-владелец буфера не создано: {reason}"))
         })?;
+        let tries = self.tries.max(1);
         let mut last = WinError::empty();
-        for _ in 0..self.tries.max(1) {
+        for attempt in 0..tries {
             // SAFETY: hwnd валиден и живёт до выхода процесса: окно мы не уничтожаем.
             match unsafe { OpenClipboard(Some(owner)) } {
                 Ok(()) => return Ok(()),
-                Err(err) => last = err,
+                Err(err) => {
+                    last = err;
+                    // После последней попытки пауза не нужна: отказ уходит наружу сразу (§7 аудита
+                    // 2026-12-08). На заблокированной станции исчерпание стоило 340 мс, из них
+                    // 300 — двадцать пауз по 15 мс; одна лишняя пауза — это +15 мс впустую.
+                    if attempt + 1 < tries {
+                        sleep(self.pause);
+                    }
+                }
             }
-            sleep(self.pause);
         }
         Err(BackendError::Clipboard(format!(
-            "буфер занят ({} попыток по {} мс): {last}",
-            self.tries,
+            "буфер занят ({tries} попыток по {} мс): {last}",
             self.pause.as_millis()
         )))
     }
