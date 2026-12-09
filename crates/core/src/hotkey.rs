@@ -303,7 +303,11 @@ impl Spec {
         let mut tokens = Vec::new();
         for part in raw.split('+').map(str::trim).filter(|p| !p.is_empty()) {
             if tokens.len() >= MAX_TOKENS {
-                return Err(SpecError::TooLong(raw.split('+').count()));
+                // Считать нужно клавиши, а не сегменты `split('+')`: пустые (`a++b`, хвостовой `+`)
+                // в клавиши не превращаются, и человек должен увидеть своё число нажатых.
+                return Err(SpecError::TooLong(
+                    raw.split('+').filter(|p| !p.trim().is_empty()).count(),
+                ));
             }
             let token = parse_token(part).map_err(|e| match e {
                 TokenError::Unknown => SpecError::Unknown {
@@ -604,6 +608,26 @@ mod tests {
             Spec::parse("a+b+c+d+e"),
             Err(SpecError::TooLong(_))
         ));
+    }
+
+    #[test]
+    fn too_long_counts_keys_not_empty_segments() {
+        // Пункт 4 раздела 3 аудита 2026-12-08: в сообщение уходило число сегментов `split('+')`,
+        // а не клавиш, поэтому «a+b+c+d+e+» отвечало «6 клавиш» при пяти набранных.
+        for (raw, keys) in [
+            ("a+b+c+d+e", 5),
+            ("a+b+c+d+e+", 5),
+            ("a++b+c+d+e", 5),
+            ("a + b + c + d + e", 5),
+        ] {
+            match Spec::parse(raw) {
+                Err(SpecError::TooLong(got)) => assert_eq!(got, keys, "для {raw:?}"),
+                other => panic!("{raw:?} должна быть слишком длинной: {other:?}"),
+            }
+        }
+        // Пустой сегмент клавишей не считается: четыре клавиши и хвостовой `+` — нормальная строка.
+        let spec = Spec::parse("ctrl+shift+a+").expect("пустой сегмент не клавиша");
+        assert_eq!(spec.display(), "Ctrl+Shift+A");
     }
 
     #[test]
