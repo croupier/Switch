@@ -47,7 +47,7 @@ use std::time::Duration;
 use serde::Serialize;
 use switch_core::config;
 use switch_core::engine::RuleKind;
-use switch_core::hotkey::Spec;
+use switch_core::hotkey::{Spec, SpecError};
 use switch_core::journal::Journal;
 use switch_core::record;
 use tauri::{AppHandle, Manager, State};
@@ -285,10 +285,39 @@ fn read_state() -> Result<Snapshot, String> {
 /// командной строки. Ошибку страница показывает как есть — она формулирует «клавишу не поддерживаем»,
 /// «слишком длинно», «повтор».
 #[tauri::command]
-fn codes_to_spec(codes: Vec<String>) -> Result<String, String> {
+fn codes_to_spec(codes: Vec<String>) -> Result<String, SpecFailure> {
     Spec::from_web_codes(&codes)
         .map(|spec| spec.display())
-        .map_err(|err| err.to_string())
+        .map_err(|err| SpecFailure {
+            message: err.to_string(),
+            code: culprit_code(&err),
+        })
+}
+
+/// Отказ ядра вместе с именем клавиши-виновника.
+///
+/// Странице мало текста: она обязана снять из набора именно ту клавишу, из-за которой ядро
+/// отказало. Раньше `app.js` угадывал её позицией (`pressed.pop()`) и переспрашивал после каждого
+/// отказа: при «слишком длинной» комбинации виновника нет вовсе, пятая клавиша снималась — и набор
+/// сохранялся четвёркой, тогда как текст отказа говорил обратное (пункт 2.19 аудита 2026-12-08).
+#[derive(Debug, Serialize)]
+struct SpecFailure {
+    message: String,
+    /// `event.code` клавиши, на которой ядро остановилось. `None` — когда виновник не одна
+    /// клавиша: комбинация пустая или длиннее [`switch_core::hotkey::MAX_TOKENS`].
+    code: Option<String>,
+}
+
+/// Клавиша, из-за которой сборка комбинации не получилась.
+///
+/// [`SpecError::SideOnNonModifier`] сюда не попадает: он возникает только при разборе готовой
+/// строки (`Spec::parse`), а из событий страницы сторона модификатора уже зашита в `code`.
+fn culprit_code(err: &SpecError) -> Option<String> {
+    match err {
+        SpecError::Unknown { name } | SpecError::Duplicate(name) => Some(name.clone()),
+        SpecError::Overlap { b, .. } => Some(b.clone()),
+        SpecError::Empty | SpecError::TooLong(_) | SpecError::SideOnNonModifier(_) => None,
+    }
 }
 
 /// Сырое событие клавиатуры страницы — одной строкой в журнал окна.
@@ -316,6 +345,18 @@ struct Ui {
     /// След окна настройки — см. [`open_journal`]. `None`, если файл не открылся: окно обязано
     /// работать и без журнала, человеку нечего пугать отказом записи в чужую папку.
     journal: Option<Arc<Journal>>,
+}
+
+/// Что страница получает событием `ui:settings-request`: вкладка и просьба начать запись.
+///
+/// Пришёл он из второй копии `switch-ui.exe`, которая не подняла своё окно, а передала просьбу
+/// работающему (пункт 2.17 аудита 2026-12-08). Имена полей — те же, что у аргументов запуска
+/// (`--tab double-hotkey`, `--record`), чтобы страница не заводила третью систему названий.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UiRequest {
+    double: bool,
+    record: bool,
 }
 
 /// Журнал окна: `switch-ui.log` рядом с исполняемым файлом — там же, где лежит `config.json`.
@@ -498,52 +539,139 @@ fn notify_reload(_path: &Path) -> String {
     "на лету не применилось: перезапустите switch вручную".to_string()
 }
 
-/// Сказать слушателю «замри» (окно в фокусе) или «живи» (фокус ушёл).
-///
-/// `Pause` уходит сразу, `Resume` — только если за [`BLUR_SETTLE_MS`] окно не вернули себе:
-/// WebView2 шумит ложной деактивацией, а проснувшийся на мгновение слушатель успевает запустить
-/// перекодировку прямо под набираемой комбинацией.
-///
-/// Смена вкладки, «Сохранить» и перезапуск слушателя паузы не касаются: `Reload` передаёт её новой
-/// копии вместе с нашим pid.
+/// Исход передачи состояния паузы слушателю.
 #[cfg(windows)]
-fn send_pause(ui: &Ui, on: bool) {
+enum PauseOutcome {
+    /// Слушатель получил сигнал; в круглых скобках — его pid.
+    Sent(u32),
+    /// Передавать было нечего: [`PAUSE_SENT`] уже совпадал с запрошенным состоянием.
+    Unchanged,
+    /// Слушатель не ответил: его нет (перезапуск после «Сохранить») или окно не зарегистрировано.
+    Failed(String),
+}
+
+/// Передать слушателю «замри» (`on = true`) или «живи» (`on = false`).
+///
+/// Флаг [`PAUSE_SENT`] при отказе откатывается: он описывает состояние СЛУШАТЕЛЯ, а мы его не
+/// изменили. Без отката следующее «в окно» промолчало бы (`was == on`), и запущенный позже
+/// слушатель так и остался бы живым под набираемой комбинацией.
+#[cfg(windows)]
+fn post_pause_state(on: bool) -> PauseOutcome {
     let was = PAUSE_SENT.swap(on, Ordering::SeqCst);
     if was == on {
-        return;
+        return PauseOutcome::Unchanged;
     }
     let signal = if on {
         switch_win::ipc::Signal::Pause
     } else {
         switch_win::ipc::Signal::Resume
     };
+    match switch_win::ipc::post(signal) {
+        Ok(listener) => PauseOutcome::Sent(listener),
+        Err(err) => {
+            PAUSE_SENT.store(was, Ordering::SeqCst);
+            PauseOutcome::Failed(err)
+        }
+    }
+}
+
+/// Сказать слушателю «замри» (окно в фокусе) или «живи» (фокус ушёл) и записать исход в журнал.
+///
+/// `Pause` уходит сразу, `Resume` при уходе из окна — с повтором, см. [`resume_with_retry`].
+///
+/// Смена вкладки, «Сохранить» и перезапуск слушателя паузы не касаются: `Reload` передаёт её новой
+/// копии вместе с нашим pid.
+#[cfg(windows)]
+fn send_pause(ui: &Ui, on: bool) {
+    let signal = if on { "Pause" } else { "Resume" };
     let verb = if on {
         "перекодировка замерла"
     } else {
         "перекодировка снова работает"
     };
-    match switch_win::ipc::post(signal) {
-        Ok(listener) => say(
+    match post_pause_state(on) {
+        PauseOutcome::Sent(listener) => say(
             ui,
-            &format!("ui: ipc: {signal:?} слушателю (pid {listener}) — {verb}"),
+            &format!("ui: ipc: {signal} слушателю (pid {listener}) — {verb}"),
         ),
         // Слушателя нет — значит настраиваемся до запуска программы или после её выключения.
         // Окно от этого не сломается, но в журнале должно быть видно, почему пауза не встала.
-        // Флаг откатываем: он описывает состояние СЛУШАТЕЛЯ, а мы его не изменили. Без отката
-        // следующее «в окно» промолчало бы (`was == on`), и запущенный позже слушатель так и
-        // остался бы живым под набираемой комбинацией.
-        Err(err) => {
-            PAUSE_SENT.store(was, Ordering::SeqCst);
-            say(ui, &format!("ui: ipc: {signal:?} не прошёл — {err}"));
-        }
+        PauseOutcome::Failed(err) => say(ui, &format!("ui: ipc: {signal} не прошёл — {err}")),
+        PauseOutcome::Unchanged => {}
     }
 }
 
 /// Не-Windows: сигналам ещё некуда идти, окно живёт само по себе.
 #[cfg(not(windows))]
-fn send_pause(ui: &Ui, on: bool) {
-    let _ = (ui, on);
+fn send_pause(_ui: &Ui, _on: bool) {}
+
+/// Пауза между попытками «разбуди слушателя» и их предел.
+///
+/// Пункт 2.18 аудита 2026-12-08: после «Сохранить» слушатель перезапускается, и пока новый процесс
+/// не поднял своё окно, `PostMessageW` отваливается. Одна попытка теряла сигнал молча: новую копию
+/// она подняла притуплённой (`Reload` передаёт ей `--pause` с нашим pid), а снять паузу было некому,
+/// кроме закрытия окна, — перекодировка оставалась мёртвой при открытом, но уже не активном окне.
+///
+/// Замер 2026-12-09 на стенде: от `--signal reload` до первой строки журнала нового слушателя
+/// 147/161/150 мс (три прогона), то есть на практике хватает первой-второй попытки. Предел
+/// [`RESUME_TRIES`] × [`RESUME_RETRY_MS`] = 6 с взят с запасом на холодный старт и проверку
+/// защитника: дольше слушатель не поднимается, и слать сигнал в пустоту бессмысленно.
+#[cfg(windows)]
+const RESUME_TRIES: u32 = 12;
+#[cfg(windows)]
+const RESUME_RETRY_MS: u64 = 500;
+
+/// Разбудить слушателя с повтором: пока новая копия поднимается после «Сохранить», сигнал
+/// отваливается.
+///
+/// Повтор обрывается, если фокус вернулось окну ([`FOCUS_GEN`]) — тогда «замри» уже ушло и будить
+/// нечего. В журнал пишем первую неудачу и исход последней попытки: двенадцать одинаковых строк о
+/// поднимающемся слушателе читались бы как поломка, а не как ожидание.
+#[cfg(windows)]
+fn resume_with_retry(app: &AppHandle, epoch: u64) {
+    for attempt in 1..=RESUME_TRIES {
+        if FOCUS_GEN.load(Ordering::SeqCst) != epoch {
+            return;
+        }
+        match post_pause_state(false) {
+            // Слушатель уже разбужен (или паузы перед ним не было) — повторять нечего.
+            PauseOutcome::Unchanged => return,
+            PauseOutcome::Sent(listener) => {
+                let tried = if attempt == 1 {
+                    String::new()
+                } else {
+                    format!(" (попытка {attempt} из {RESUME_TRIES})")
+                };
+                say(
+                    &app.state::<Ui>(),
+                    &format!(
+                        "ui: ipc: Resume слушателю (pid {listener}) — перекодировка снова работает{tried}"
+                    ),
+                );
+                return;
+            }
+            PauseOutcome::Failed(err) if attempt == 1 => say(
+                &app.state::<Ui>(),
+                &format!("ui: ipc: Resume не прошёл — {err}"),
+            ),
+            PauseOutcome::Failed(err) if attempt == RESUME_TRIES => say(
+                &app.state::<Ui>(),
+                &format!(
+                    "ui: ipc: Resume не прошёл за {RESUME_TRIES} попыток через {RESUME_RETRY_MS} мс — \
+                     {err}; слушатель остался притуплённым, паузу снимет закрытие окна"
+                ),
+            ),
+            PauseOutcome::Failed(_) => {}
+        }
+        if attempt < RESUME_TRIES {
+            std::thread::sleep(Duration::from_millis(RESUME_RETRY_MS));
+        }
+    }
 }
+
+/// Не-Windows: будить некого, окно живёт само по себе.
+#[cfg(not(windows))]
+fn resume_with_retry(_app: &AppHandle, _epoch: u64) {}
 
 /// Окно получило фокус или отдало его.
 fn on_focus(app: &AppHandle, focused: bool) {
@@ -563,7 +691,7 @@ fn on_focus(app: &AppHandle, focused: bool) {
                 // Фокус вернулся — Pause уже ушёл, будить слушателя не надо.
                 return;
             }
-            send_pause(&app.state::<Ui>(), false);
+            resume_with_retry(&app, epoch);
         });
 }
 
@@ -598,6 +726,17 @@ fn main() {
             .unwrap_or_default()
     ));
 
+    // Аргументы читаем ДО охраны: отказ второй копии — не повод потерять `--tab` и `--record`
+    // (пункт 2.17 аудита 2026-12-08).
+    let (tab, path, record) = read_args();
+    tell(&format!(
+        "ui: вкладка {}, конфиг {}, запись при старте: {record}",
+        tab.as_str(),
+        path.as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "рядом с exe".to_string())
+    ));
+
     // Окно одно на сессию. Трей тоже бережёт слот ребёнка, но слушатель после «Сохранить»
     // перезапускает себя (сигнал Reload) и слот забывает: без охраны следующий клик поставил бы
     // второе окно со вторым рекордером, и человек не понял бы, какое окно что записало.
@@ -608,26 +747,31 @@ fn main() {
     let _single = match switch_win::instance::acquire(switch_win::instance::SETTINGS) {
         Ok(guard) => guard,
         Err(_) => {
-            // Отказ = «такое окно уже есть». Поднимаем его и выходим: держать процесс, который
-            // вечно слушал бы клавиатуру, нельзя.
-            tell("ui: второй экземпляр: поднимаю открытое окно и выхожу");
+            // Отказ = «такое окно уже есть». Передаём ему вкладку и просьбу начать запись,
+            // поднимаем окно и выходим: держать процесс, который вечно слушал бы клавиатуру,
+            // нельзя. Без передачи запрос человек получал бы поднятое окно на прежней вкладке и
+            // не понимал, почему пункт меню «двойной хоткей» не сработал.
+            tell(&format!(
+                "ui: второй экземпляр: передаю открытому окну вкладку {} и запись {record}",
+                tab.as_str()
+            ));
+            match switch_win::ui_ipc::post(tab == Tab::Double, record) {
+                Ok(pid) => tell(&format!("ui: запрос принят окном настройки (pid {pid})")),
+                Err(err) => tell(&format!("ui: запрос окну не дошёл — {err}")),
+            }
             switch_win::window::raise_by_title(WINDOW_TITLE);
             return;
         }
     };
-    let (tab, path, record) = read_args();
-    tell(&format!(
-        "ui: вкладка {}, конфиг {}, запись при старте: {record}",
-        tab.as_str(),
-        path.as_ref()
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "рядом с exe".to_string())
-    ));
     // `set` вернёт ошибку, если значение уже задано, — повториться здесь нечему, один процесс это
     // один запуск.
     let _ = TAB.set(tab);
     let _ = CONFIG_PATH.set(path);
     let _ = AUTO_RECORD.set(record);
+
+    // Журнал нужен и приёмнику запросов: без него отказ приёмника человеку не увидеть.
+    #[cfg(windows)]
+    let ui_journal = journal.clone();
 
     tauri::Builder::default()
         .manage(Ui { journal })
@@ -641,6 +785,27 @@ fn main() {
             quit
         ])
         .setup(|app| {
+            // Вторая копия `switch-ui.exe` (пункт меню трея, ручной запуск) не поднимает второе
+            // окно, а передаёт запрос работающему этому: принимаем его своей нитью сообщений и
+            // пересылаем странице событием (пункт 2.17 аудита 2026-12-08). Событие, а не `eval`:
+            // вкладку и запись выбирает сама страница, и чужой код в разметку не внедряем.
+            #[cfg(windows)]
+            {
+                use tauri::Emitter;
+                let handle = app.handle().clone();
+                switch_win::ui_ipc::spawn(
+                    move |request| {
+                        let _ = handle.emit(
+                            "ui:settings-request",
+                            UiRequest {
+                                double: request.double,
+                                record: request.record,
+                            },
+                        );
+                    },
+                    ui_journal,
+                );
+            }
             // Окно создаётся видимым и, как правило, сразу получает активацию — но гарантировать
             // это нельзя (трей просит систему пустить его в передний план, а система может и
             // отказать). Поэтому спрашиваем реальное состояние: `Focused(true` придёт позже, если
@@ -667,4 +832,54 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("switch-ui: окно настройки не запустилось");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Отказ обязан называть клавишу, на которой ядро остановилось: страница снимает из набора
+    /// именно её. Раньше `app.js` снимал клавишу вслепую и при отказе без виновника терял валидную
+    /// (пункт 2.19 аудита 2026-12-08).
+    #[test]
+    fn a_rejection_names_the_key_that_caused_it() {
+        // «NumpadDivide» ядро не знает вовсе — такой клавиши в таблице `web_code` нет, и это
+        // достижимый случай: человек может нажать «/» на цифровой клавиатуре.
+        let case = codes_to_spec(vec!["ControlLeft".into(), "NumpadDivide".into()])
+            .expect_err("ядро такой клавиши не знает");
+        assert_eq!(case.code.as_deref(), Some("NumpadDivide"));
+        assert!(case.message.contains("NumpadDivide"), "{}", case.message);
+    }
+
+    /// Повтор одной и той же клавиши — отказ с именем клавиши, а не безымянный.
+    #[test]
+    fn a_duplicate_is_named_too() {
+        let case =
+            codes_to_spec(vec!["KeyA".into(), "KeyA".into()]).expect_err("клавиша дважды");
+        assert_eq!(case.code.as_deref(), Some("KeyA"));
+        assert!(case.message.contains("дважды"), "{}", case.message);
+    }
+
+    /// Пересечение сторон называют вторую клавишу — ту, которую страница и должна снять.
+    #[test]
+    fn an_overlap_names_the_second_key() {
+        let err = SpecError::Overlap {
+            a: "LShift".into(),
+            b: "rshift".into(),
+            short: "Shift".into(),
+        };
+        assert_eq!(culprit_code(&err).as_deref(), Some("rshift"));
+    }
+
+    /// У отказа без единственного виновника имени клавиши нет — страница при этом набор не
+    /// трогает и переспрос не запускает (иначе тот же ответ завернулся бы в цикл).
+    #[test]
+    fn a_rejection_without_one_culprit_names_no_key() {
+        assert_eq!(culprit_code(&SpecError::Empty), None);
+        assert_eq!(culprit_code(&SpecError::TooLong(5)), None);
+        assert_eq!(
+            culprit_code(&SpecError::SideOnNonModifier("Delete".into())),
+            None
+        );
+    }
 }

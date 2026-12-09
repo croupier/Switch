@@ -85,6 +85,13 @@ let live = [];
 let labels = Promise.resolve();
 let asking = 0;
 
+/*
+  Поколение записи: растёт при каждом начале и каждом конце. `armed` — это имя вкладки, и после
+  «Esc → Записать» оно повторяется, поэтому сравнения вкладки мало: итог предыдущей записи глушил
+  бы только что начатую (пункт 2.20 аудита 2026-12-08).
+*/
+let recordGen = 0;
+
 /* Столько клавиш принимает ядро (`hotkey::MAX_TOKENS`); пятую показываем, но в набор не берём. */
 const MAX_KEYS = 4;
 
@@ -121,6 +128,12 @@ function modifierGroup(code) {
 }
 
 function field() {
+  /*
+    Снимок мог не прийти вовсе: конфиг не прочитался, и тогда показывать нечего. Без этой проверки
+    клик по вкладке или Esc ронял бы рендер `TypeError`'ом, и человек не получал бы ни ошибки, ни
+    возможности что-либо исправить (пункт 2.20 аудита 2026-12-08).
+  */
+  if (state === null) return { empty: true, parses: false, display: "", stored: "" };
   return tab === "hotkey" ? state.hotkey : state.doubleHotkey;
 }
 
@@ -177,6 +190,14 @@ function renderCaps() {
 }
 
 function renderCurrent() {
+  // Снимок не пришёл вовсе — врать «ничего не записано» нельзя: человек обязан увидеть, что окно
+  // не прочитало конфиг, а не что поля пусты.
+  if (state === null) {
+    nodes.current.classList.add("bad");
+    nodes.current.classList.remove("none");
+    nodes.current.textContent = "настройки не прочитаны";
+    return;
+  }
   const value = field();
   nodes.current.classList.toggle("bad", !value.parses);
   nodes.current.classList.toggle("none", value.empty);
@@ -246,16 +267,23 @@ async function onFlagChange(name) {
 
 function renderActions() {
   const recording = armed !== null;
+  // Без снимка конфига записывать и сохранять нечем: окно не знает, что уже лежит в файле.
+  const noState = state === null;
   nodes.record.textContent = recording ? "Отмена" : "Записать хоткей";
-  nodes.record.title = recording
-    ? "прервать запись — набранное не сохраняется"
-    : "начать запись: страница слушает клавиши, пока комбинация не готова";
-  nodes.save.disabled = !dirty() || recording;
-  nodes.save.title = recording
-    ? "сначала завершите запись"
-    : dirty()
-      ? "записать в конфиг и применить к слушателю"
-      : "нет изменений — сохранять нечего";
+  nodes.record.disabled = noState;
+  nodes.record.title = noState
+    ? "настройки не прочитаны — записывать нечего"
+    : recording
+      ? "прервать запись — набранное не сохраняется"
+      : "начать запись: страница слушает клавиши, пока комбинация не готова";
+  nodes.save.disabled = noState || !dirty() || recording;
+  nodes.save.title = noState
+    ? "настройки не прочитаны — сохранять нечего"
+    : recording
+      ? "сначала завершите запись"
+      : dirty()
+        ? "записать в конфиг и применить к слушателю"
+        : "нет изменений — сохранять нечего";
 }
 
 function render() {
@@ -291,12 +319,16 @@ function detachKeys() {
 
 /* Кнопка «Записать хоткей» / «Отмена» и клик по индикатору. */
 function toggleRecording() {
+  // Индикатор капсул кликабелен и зовёт то же самое, а кнопка при непрочитанном снимке выключена —
+  // без этой проверки запись началась бы вслепую.
+  if (state === null) return;
   if (armed !== null) return cancelRecording("кнопка «Отмена»");
   armed = tab;
   pressed = [];
   live = [];
   labels = Promise.resolve();
   asking += 1;
+  recordGen += 1;
   setStatus("");
   render();
   document.addEventListener("keydown", onPageKey, true);
@@ -311,6 +343,7 @@ function stopRecording(note, warning) {
   pressed = [];
   live = [];
   asking += 1;
+  recordGen += 1;
   if (note) setStatus(note, warning);
   render();
 }
@@ -358,10 +391,28 @@ function refreshLabels() {
     },
     (error) => {
       if (mine !== asking) return;
-      // Ядро не знает этой клавиши: не берём её в набор, остальное помним.
-      pressed.pop();
-      setStatus(String(error), true);
-      refreshLabels();
+      /*
+        Ядро остановилось на клавише с именем `code` — снимаем именно её, а не угадываем позицию.
+        Раньше здесь стоял слепой `pressed.pop()` с переспросом: при отказе без единственного
+        виновника («слишком длинная» комбинация) он снимал валидную клавишу, и набор сохранялся
+        короче, чем показывал текст отказа (пункт 2.19 аудита 2026-12-08).
+      */
+      const culprit = error?.code;
+      const at = typeof culprit === "string" ? pressed.lastIndexOf(culprit) : -1;
+      if (at >= 0) pressed.splice(at, 1);
+      setStatus(String(error?.message ?? error), true);
+      if (at >= 0) {
+        refreshLabels();
+        return;
+      }
+      /*
+        Виновника нет (пустая комбинация или слишком длинная) либо его в наборе уже не осталось:
+        переспрашивать бессмысленно — ядро ответит то же самое, и вызов завернулся бы в цикл.
+        Промис подписи закрываем успехом: `await labels` в завершении записи иначе упал бы на
+        отвергнутом промисе, и комбинация никогда бы не стала готовой.
+      */
+      labels = Promise.resolve();
+      renderCaps();
     },
   );
 }
@@ -445,12 +496,14 @@ async function onPageKey(event) {
 
   // Все клавиши отпущены — комбинация готова. Ждём подпись последнего нажатия: человек отпускает
   // быстрее, чем приходит IPC, и без ожидания итогом стала бы комбинация на клавишу короче.
-  const armedTab = armed;
+  const session = recordGen;
   await labels;
-  if (armed !== armedTab) return; // за время ожидания запись отменили
+  // Сверяем поколение записи, а не вкладку: после «Esc → Записать» вкладка та же, а запись уже
+  // другая, и старый фильтр её пропускал (пункт 2.20 аудита 2026-12-08).
+  if (recordGen !== session) return;
   const ready = live.join("+");
   if (!ready) return stopRecording("ни одной поддерживаемой клавиши — не записываем", true);
-  recorded[armedTab] = ready;
+  recorded[armed] = ready;
   stopRecording(`набрано: ${ready} — нажмите «Сохранить»`);
 }
 
@@ -463,12 +516,18 @@ function showConfirm(show) {
 async function save() {
   const spec = recorded[tab];
   if (spec === null) return;
+  /*
+    Вкладку фиксируем до ожидания: пока идёт IPC, человек может щёлкнуть другую вкладку, и старый
+    код гасил `recorded` уже НЕСЁЙ вкладки — её незаписанный набор пропадал молча (пункт 2.20
+    аудита 2026-12-08).
+  */
+  const savedTab = tab;
   nodes.save.disabled = true;
   setStatus("сохраняем…");
   try {
-    const result = await invoke("save", { kind: tab, spec });
+    const result = await invoke("save", { kind: savedTab, spec });
     state = result.snapshot;
-    recorded[tab] = null;
+    recorded[savedTab] = null;
     const parts = [`настройка сохранена (${spec})`, result.applied];
     if (result.advice) parts.push(result.advice);
     const bad = result.applied.startsWith("на лету") || Boolean(result.advice);
@@ -529,6 +588,20 @@ async function boot() {
     }
   });
 
+  /*
+    Вторая копия `switch-ui.exe` (пункт меню трея, ручной запуск) не поднимает второе окно, а
+    передаёт запрос работающему этому. Раньше аргументы терялись молча: окно поднималось и
+    оставалось на прежней вкладке — человек видел «ничего не произошло» (пункт 2.17 аудита
+    2026-12-08).
+  */
+  window.__TAURI__.event.listen("ui:settings-request", (event) => {
+    const request = event.payload ?? {};
+    selectTab(request.double ? "double-hotkey" : "hotkey");
+    // При смене вкладки `selectTab` прерывает запись, поэтому после него набора уже нет; проверка
+    // нужна для случая, когда вкладка не менялась и запись идёт.
+    if (request.record && armed === null) toggleRecording();
+  });
+
   try {
     state = await invoke("read_state");
     tab = TAB_IDS[state.tab] ? state.tab : "hotkey";
@@ -540,8 +613,11 @@ async function boot() {
       setStatus(state.warnings.join(" · "), true);
     }
   } catch (error) {
-    setStatus(String(error), true);
+    // Кадр рисуем и без снимка: иначе поле комбинации осталось бы каким нашло разметка, а кнопки
+    // — активными, и человек нажал бы «Записать» в окне, которое не прочитало конфиг.
+    render();
     nodes.hint.textContent = "не удалось прочитать настройки";
+    setStatus(String(error), true);
   }
 }
 
