@@ -444,10 +444,16 @@ impl WinClipboard {
 
     /// Строка из блока `CF_UNICODETEXT`: UTF-16 little-endian, завершающиеся нули отбрасываем.
     fn utf16_text(bytes: &[u8]) -> Option<String> {
-        let units = bytes.len() / size_of::<u16>();
-        let raw = bytes.as_ptr() as *const u16;
-        // SAFETY: берём ровно `units` элементов, не выходя за границу вектора.
-        let text = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(raw, units) })
+        // Разбор по байтам, а не срез по `u16`: `bytes` приходит из `Vec<u8>` с выравниванием 1,
+        // а `u16` требует 2, и `from_raw_parts` с таким адресом формально UB (пункт 10 раздела 3
+        // аудита 2026-12-08). Блок `GlobalLock` выровнен, но полагаться на это код не обязан.
+        let units: Vec<u16> = bytes
+            .as_chunks::<{ size_of::<u16>() }>()
+            .0
+            .iter()
+            .map(|pair| u16::from_le_bytes(*pair))
+            .collect();
+        let text = String::from_utf16_lossy(&units)
             .trim_end_matches('\0')
             .to_string();
         (!text.is_empty()).then_some(text)
@@ -1187,6 +1193,35 @@ mod tests {
         );
         cb.restore().unwrap();
         assert_eq!(cb.peek().unwrap().text, before.text);
+    }
+
+    /// Разбор блока `CF_UNICODETEXT` без буфера: чистая функция, поэтому работает и на
+    /// заблокированной станции, где буферные тесты красны.
+    #[test]
+    fn utf16_text_decodes_le_bytes_without_a_u16_slice() {
+        let le = |text: &str| -> Vec<u8> {
+            text.encode_utf16()
+                .flat_map(|unit| unit.to_le_bytes())
+                .collect()
+        };
+        assert_eq!(
+            WinClipboard::utf16_text(&le("любовь")).as_deref(),
+            Some("любовь")
+        );
+        // Завершающий ноль формата отбрасывается, нечётный хвостовой байт — как и раньше.
+        let mut with_nul = le("abc");
+        with_nul.extend_from_slice(&[0, 0]);
+        assert_eq!(WinClipboard::utf16_text(&with_nul).as_deref(), Some("abc"));
+        let mut odd = le("abc");
+        odd.push(0x41);
+        assert_eq!(WinClipboard::utf16_text(&odd).as_deref(), Some("abc"));
+        // Одиночный суррогат — знак замены, ровно как у `from_utf16_lossy`.
+        assert_eq!(
+            WinClipboard::utf16_text(&[0x38, 0xd8, 0x00, 0x00]).as_deref(),
+            Some("\u{fffd}")
+        );
+        assert_eq!(WinClipboard::utf16_text(&[]), None);
+        assert_eq!(WinClipboard::utf16_text(&[0x41]), None);
     }
 
     #[test]
