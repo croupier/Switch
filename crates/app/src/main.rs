@@ -2672,9 +2672,10 @@ mod tests {
             ["--selftest", "rctrl", "--restarts", "1"].as_slice(),
             ["--init", "--restarts", "1"].as_slice(),
         ] {
-            let err = parse_args(args.iter().map(|s| s.to_string()))
-                .err()
-                .expect(&format!("{args:?}: --restarts только слушателю"));
+            let err = match parse_args(args.iter().map(|s| s.to_string())) {
+                Ok(_) => panic!("{args:?}: --restarts только слушателю"),
+                Err(err) => err,
+            };
             assert!(err.contains("--restarts"), "{err}");
         }
     }
@@ -2861,8 +2862,7 @@ mod tests {
         let live =
             acquire_listener(&journal, name, false).expect("свободное имя режим берёт на себя");
         let err = acquire_listener(&journal, name, false)
-            .err()
-            .expect("занятое имя обязано отказать, а не вытеснять хозяина");
+            .expect_err("занятое имя обязано отказать, а не вытеснять хозяина");
         assert!(err.contains("selftest"), "причина помечена режимом: {err}");
         // Хозяин не пострадал: имя всё ещё занято тем же охранником, а не снято из вежливости.
         assert!(
