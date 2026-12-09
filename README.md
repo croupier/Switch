@@ -152,9 +152,9 @@ switch.bat        :: 1 слушать, 2 записать hotkey, 3 записа
 Проверки: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets`, `cargo test --workspace`.
 Здесь `--workspace` уместен, в отличие от сборки: общий прогон ломает только собранный им
 `switch.exe` (именно поэтому релиз — двумя командами выше), а тестам объединение фич не мешает.
-Замер 2026-12-09: fmt — код 0; clippy — код 0 и ноль предупреждений; тесты — 256 проверок
-(core 168, win 54, app 16, `switch-ui` 9, `stub` 0), из них 4 под `#[ignore]`; пять буферных тестов
-`switch-win` красны на заблокированной станции (`OpenClipboard` → `0x80070005`).
+Замер 2026-12-09: fmt — код 0; clippy — код 0 и ноль предупреждений; тесты — 256 проверок всего:
+247 прошли (core 168, win 54, app 16, `switch-ui` 9, `stub` 0), 4 под `#[ignore]` (core 1, win 3)
+и 5 красных — буферные тесты `switch-win` на заблокированной станции (`OpenClipboard` → `0x80070005`).
 
 Те же проверки гоняет `.github\workflows\test.yml` на `windows-latest`: задача «fmt, clippy и
 тесты» (fmt, clippy с `-D warnings` и пять отдельных `cargo test -p …`) и задача «Сборка пакета и
