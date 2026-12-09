@@ -149,11 +149,17 @@ switch.bat        :: 1 слушать, 2 записать hotkey, 3 записа
 ```
 
 Или напрямую: `app\switch.exe` (слушать), `app\switch.exe --set-hotkey` (записать комбинацию).
-Проверки: `cargo fmt --all`, `cargo clippy --workspace --all-targets`, `cargo test --workspace`.
+Проверки: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets`, `cargo test --workspace`.
 Здесь `--workspace` уместен, в отличие от сборки: общий прогон ломает только собранный им
 `switch.exe` (именно поэтому релиз — двумя командами выше), а тестам объединение фич не мешает.
-Замер 2026-12-08: `cargo test --workspace` — код выхода 0 и 190 проверок (core 153, win 30, app 7, у
-`switch-ui` и `stub` своих тестов нет); `cargo clippy --workspace --all-targets` — без предупреждений.
+Замер 2026-12-09: fmt — код 0; clippy — код 0 и ноль предупреждений; тесты — 256 проверок
+(core 168, win 54, app 16, `switch-ui` 9, `stub` 0), из них 4 под `#[ignore]`; пять буферных тестов
+`switch-win` красны на заблокированной станции (`OpenClipboard` → `0x80070005`).
+
+Те же проверки гоняет `.github\workflows\test.yml` на `windows-latest`: задача «fmt, clippy и
+тесты» (fmt, clippy с `-D warnings` и пять отдельных `cargo test -p …`) и задача «Сборка пакета и
+smoke таблиц» (`installer\build.ps1`, затем `installer\smoke.ps1`, сверяющий таблицы собранного MSI
+с `installer\product.wxs`).
 
 MSI собирается тем же порядком рук, что и релиз — скриптом (нужен dotnet-инструмент `wix` 7 и
 расширение `WixToolset.UI.wixext`):

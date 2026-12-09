@@ -122,8 +122,10 @@
 
 ## Этап 5. Регресс и тесты
 
-1. Юнит-тесты остаются обязательными перед каждым пушем: сейчас app 4 / core 107 / win 26
-   (+1 ignored), clippy `--workspace --all-targets` без предупреждений.
+1. Юнит-тесты остаются обязательными перед каждым пушем: сейчас (замер 2026-12-09) core 168 /
+   win 54 / app 16 / `switch-ui` 9 / `stub` 0, из них 4 под `#[ignore]`; fmt и clippy
+   `--workspace --all-targets` — код 0 и ноль предупреждений. То же гоняет
+   `.github\workflows\test.yml` на `windows-latest`.
 2. Живой чек-лист приложений (покрывать каждый релиз вручную, 15–20 минут):
    обычный `Edit` (Блокнот), Notepad++, Word, поле браузера (Chromium), Telegram Desktop,
    консоль `cmd`/Windows Terminal (гейт: не должны перекодироваться), PowerShell ISE,
