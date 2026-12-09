@@ -124,7 +124,7 @@ fn register_class() -> Result<(), String> {
             // SAFETY: модуль — это мы сами.
             let Ok(module) = (unsafe { GetModuleHandleW(None) }) else {
                 return Err(
-                    "GetModuleHandleW отказался — класс окна не зарегистрирован".to_string(),
+                    "GetModuleHandleW отказался — класс окна не зарегистрирован".to_string()
                 );
             };
             let template = WNDCLASSW {

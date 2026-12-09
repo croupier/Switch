@@ -331,7 +331,7 @@ pub fn hint(spec: &str) -> Option<String> {
     // `None`, если строка не разбирается. `.then(|| ...)` возвращает `Some` при истинном условии.
     let parsed = Spec::parse(spec).ok()?;
     parsed.tokens.iter().all(|t| t.id.is_modifier()).then(|| {
-        "одинокий модификатор: правило hotkey сработает на каждое нажатие; \
+        "только модификаторы: правило hotkey сработает на каждое нажатие; \
              для двойного нажатия это нормально"
             .to_string()
     })
@@ -658,6 +658,10 @@ mod tests {
         assert!(hint("LCtrl+LShift").is_some());
         assert!(hint("LCtrl+F13").is_none());
         assert!(hint("не клавиша").is_none(), "битую строку не комментируем");
+        // Формулировка не имеет права говорить «одинокий»: предупреждение приходит и паре
+        // модификаторов, а `LShift+RShift` — значение по умолчанию двойного правила.
+        let text = hint("LShift+RShift").expect("пара модификаторов предупреждается");
+        assert!(text.starts_with("только модификаторы"), "{text}");
     }
 
     #[test]

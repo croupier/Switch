@@ -767,12 +767,12 @@ fn run(journal: Arc<Journal>, engine: Arc<Mutex<Engine>>, config: PathBuf, first
     // при следующем старте, иначе человек остаётся без окна навсегда.
     if first_run {
         journal.line("tray: окна настройки ещё не открывали — это первый запуск");
-        if open_settings(TAB_SINGLE, &config, &journal) {
-            if let Err(err) = config::set_flag(&config, "settings_seen", true) {
-                journal.line(&format!(
-                    "tray error: флаг первого запуска не записать: {err}"
-                ));
-            }
+        if open_settings(TAB_SINGLE, &config, &journal)
+            && let Err(err) = config::set_flag(&config, "settings_seen", true)
+        {
+            journal.line(&format!(
+                "tray error: флаг первого запуска не записать: {err}"
+            ));
         }
     }
 
