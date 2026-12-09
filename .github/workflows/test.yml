@@ -1,0 +1,90 @@
+name: Tests
+
+# Те же проверки, что прогоняются руками перед коммитом: расхождения fmt и clippy, провал тестов и
+# непроверенный MSI должны падать здесь, а не находиться уже в master.
+#
+# job `msi` отдельный от `lint-and-test`: сборка пакета тянет WiX и .NET, и её краснота не должна
+# прятать красноту тестов.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-test:
+    name: fmt, clippy и тесты
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Кэш cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: fmt
+        run: cargo fmt --all --check
+
+      # Крейты Windows и clippy — одной командой, switch-ui — отдельной: объединение features
+      # крейта windows тянет в switch.exe импорт TaskDialogIndirect, и слушатель умирает в
+      # загрузчике с 0xC0000139 (см. комментарий в Cargo.toml и installer/build.ps1).
+      - name: clippy (крейты по умолчанию)
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: clippy (switch-ui)
+        run: cargo clippy -p switch-ui --all-targets -- -D warnings
+
+      - name: Тесты switch-core
+        run: cargo test -p switch-core
+
+      - name: Тесты switch-win
+        run: cargo test -p switch-win
+
+      - name: Тесты switch-app
+        run: cargo test -p switch-app
+
+      - name: Тесты switch-stub
+        run: cargo test -p switch-stub
+
+      - name: Тесты switch-ui
+        run: cargo test -p switch-ui
+
+  msi:
+    name: Сборка пакета и smoke таблиц
+    runs-on: windows-latest
+    needs: lint-and-test
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Кэш cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: WiX
+        run: dotnet tool install --global wix
+
+      - name: Собрать MSI и проверить его таблицы
+        shell: pwsh
+        # PATH на .dotnet\tools нужен в этом же шаге: build.ps1 ищет wix через Get-Command.
+        run: |
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          ./installer/build.ps1
+          ./installer/smoke.ps1
