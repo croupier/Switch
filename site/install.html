@@ -259,7 +259,7 @@ switch --send "ctrl+shift" [--count 2]   отправить комбинацию
           <summary class="flex cursor-pointer items-center gap-4 font-display text-[1.05rem] font-semibold">Как удалить
             <svg class="faq-chevron ml-auto shrink-0 text-mint-deep" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           </summary>
-          <div class="leading-relaxed text-muted"><p>Правый клик по значку → «Выход» (или <span class="font-mono">switch --signal takeover</span>), затем стереть папку. Записей в реестре и следов в системных каталогах программа не оставляет; если ярлык автозагрузки создавали сами — уберите его отдельно.</p></div>
+          <div class="leading-relaxed text-muted"><p>Правый клик по значку → «Выход» (или <span class="font-mono">switch --signal takeover</span>), затем стереть папку. Включённый автозапуск снимите заранее — галкой «Запускать при входе в систему» или командой <span class="font-mono">switch.exe --autostart off</span>: при ручном удалении папки запись в <span class="font-mono">HKCU\...\Run</span> останется, а удаление через MSI убирает её само. Ярлык в «Пуске» создаёт установщик — при ручном удалении его тоже уберите. Других записей в реестре программа не делает: <span class="font-mono">LowLevelHooksTimeout</span> она только читает.</p></div>
         </details>
       </div>
 
