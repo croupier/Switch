@@ -908,4 +908,84 @@ mod tests {
             switch_core::hotkey::MAX_TOKENS
         );
     }
+
+    /// Неизвестная вкладка — не ошибка, а повод открыть первую: трей не должен из-за опечатки
+    /// остаться без окна.
+    #[test]
+    fn an_unknown_tab_opens_the_first_one() {
+        assert_eq!(tab_of(TAB_DOUBLE), Tab::Double);
+        assert_eq!(tab_of(TAB_SINGLE), Tab::Single);
+        assert_eq!(tab_of(""), Tab::Single);
+        assert_eq!(tab_of("hotkey-2"), Tab::Single);
+    }
+
+    /// Пустое поле и нераспознанное — разные случаи: окно обязано их различать, а не показывать
+    /// мусор из файла как валидный хоткей.
+    #[test]
+    fn a_field_tells_empty_from_unparsable() {
+        let empty = field("   ");
+        assert!(empty.empty && empty.parses, "пусто — это пустое поле");
+        assert!(empty.stored.is_empty() && empty.display.is_empty());
+
+        let trimmed = field("  LCtrl+RShift  ");
+        assert!(trimmed.parses && !trimmed.empty);
+        assert_eq!(
+            trimmed.stored, "LCtrl+RShift",
+            "пробелы вокруг значения сняты"
+        );
+        assert_eq!(trimmed.display, "LCtrl+RShift");
+
+        let lower = field("lctrl+rshift");
+        assert_eq!(lower.stored, "lctrl+rshift");
+        assert_eq!(lower.display, "LCtrl+RShift", "человеку показываем канон");
+
+        let junk = field("hf,jnftn");
+        assert!(!junk.parses && !junk.empty);
+        assert_eq!(junk.display, junk.stored, "нераспознанное отдаём как есть");
+    }
+
+    /// Подсказка зависит от вкладки: на одиночной говорит про смысл модификатора, на двойной — про
+    /// число клавиш. Пара взята с буквой: у пары из двух модификаторов `record::hint` тоже даёт
+    /// своё предупреждение, и проверять здесь его формулировку не наше дело.
+    #[test]
+    fn advice_depends_on_the_tab() {
+        let lone = Spec::parse("LCtrl").expect("одинокий модификатор разбирается");
+        assert!(advice(Tab::Single, &lone).is_some());
+        assert_eq!(
+            advice(Tab::Double, &lone),
+            None,
+            "одна клавиша — предупреждать не о чем"
+        );
+
+        let pair = Spec::parse("LCtrl+A").expect("пара с буквой разбирается");
+        assert_eq!(advice(Tab::Single, &pair), None);
+        let note = advice(Tab::Double, &pair).expect("две клавиши — предупреждаем");
+        assert!(note.contains('2'), "{}", note);
+    }
+
+    /// Галки берутся из конфига, автозапуск — из реестра отдельным чтением: отказ реестра не
+    /// роняет снимок, но и молча нарисовать «выключено» нельзя.
+    #[test]
+    fn flags_read_the_checkboxes_from_the_config() {
+        let loaded = config::LoadedConfig {
+            path: PathBuf::from("config.json"),
+            dir: PathBuf::new(),
+            config: config::Config {
+                caps_switches_layout: true,
+                recode_switches_layout: false,
+                smart_replace: true,
+                ..Default::default()
+            },
+            created: false,
+            warnings: Vec::new(),
+        };
+        let flags = flags(&loaded);
+        assert!(flags.caps_switches_layout);
+        assert!(!flags.recode_switches_layout);
+        assert!(flags.smart_replace);
+        assert!(
+            flags.autostart.is_some() || flags.autostart_note.is_some(),
+            "про автозапуск окно либо знает состояние, либо говорит, что не знает"
+        );
+    }
 }
