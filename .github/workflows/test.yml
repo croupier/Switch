@@ -79,7 +79,14 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: WiX
-        run: dotnet tool install --global wix
+        shell: pwsh
+        # Расширение ставится в кэш явно: `wix build` ищет его только в кэше и сам не докачивает
+        # (прогон 48207679121 на ранере: WIX0144 «could not be found»). У меня на машине оно лежит
+        # в кэше с прошлых сборок, поэтому локальная репетиция этого не показывала.
+        run: |
+          dotnet tool install --global wix
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          wix extension add WixToolset.UI.wixext -g
 
       - name: Собрать MSI и проверить его таблицы
         shell: pwsh
