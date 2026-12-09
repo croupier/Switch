@@ -12,6 +12,8 @@ pub mod ipc;
 /// Эмуляция системного переключателя раскладки (нужна движку для Caps-тапа и перекодировки).
 pub mod layout;
 pub mod process;
+/// Запрос к работающему окну настройки из второй копии `switch-ui.exe` (вкладка и `--record`).
+pub mod ui_ipc;
 pub mod vk;
 pub mod window;
 

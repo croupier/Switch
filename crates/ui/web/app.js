@@ -587,6 +587,20 @@ async function boot() {
     }
   });
 
+  /*
+    Вторая копия `switch-ui.exe` (пункт меню трея, ручной запуск) не поднимает второе окно, а
+    передаёт запрос работающему этому. Раньше аргументы терялись молча: окно поднималось и
+    оставалось на прежней вкладке — человек видел «ничего не произошло» (пункт 2.17 аудита
+    2026-12-08).
+  */
+  window.__TAURI__.event.listen("ui:settings-request", (event) => {
+    const request = event.payload ?? {};
+    selectTab(request.double ? "double-hotkey" : "hotkey");
+    // При смене вкладки `selectTab` прерывает запись, поэтому после него набора уже нет; проверка
+    // нужна для случая, когда вкладка не менялась и запись идёт.
+    if (request.record && armed === null) toggleRecording();
+  });
+
   try {
     state = await invoke("read_state");
     tab = TAB_IDS[state.tab] ? state.tab : "hotkey";
