@@ -840,6 +840,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     /// Отказ обязан называть клавишу, на которой ядро остановилось: страница снимает из набора
     /// именно её. Раньше `app.js` снимал клавишу вслепую и при отказе без виновника терял валидную
@@ -987,5 +988,108 @@ mod tests {
             flags.autostart.is_some() || flags.autostart_note.is_some(),
             "про автозапуск окно либо знает состояние, либо говорит, что не знает"
         );
+    }
+
+    /// Граница «несуществующий путь»: отказ обязан быть назван, иначе человек видит «не сохранилось»
+    /// без ответа, где искать причину. Родитель — файл, а не каталог, поэтому `config::load` не может
+    /// ни прочитать, ни создать файл и возвращает `ConfigError::Write`.
+    ///
+    /// Путь ставится через тот же `OnceLock`, из которого его читает `explicit_path`: у `snapshot()` нет
+    /// аргументов, а в тестовом процессе аргументов командной строки нет вовсе. Ставится он здесь один
+    /// раз за прогон — другие тесты `explicit_path()` не читают.
+    #[test]
+    fn snapshot_names_a_path_that_cannot_be_written() {
+        let dir = temp_dir("snapshot-bad-path");
+        let blocker = dir.join("blocker");
+        fs::write(&blocker, "").expect("записать файл-препятствие");
+
+        CONFIG_PATH
+            .set(Some(blocker.join("config.json")))
+            .expect("путь к конфигу ставится в тестовом процессе один раз");
+
+        let err = snapshot().expect_err("путь не читается и не создаётся");
+        assert!(
+            err.contains("записать"),
+            "отказ обязан называть действие: {err}"
+        );
+        assert!(
+            err.contains("blocker"),
+            "отказ обязан называть место, где не вышло: {err}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Граница «неизвестный вид правила»: вкладка обязана писать поле, которое есть в схеме. `set_field`
+    /// принимает любое имя, а `Config` идёт с `deny_unknown_fields`, поэтому ключ вне схемы сломал бы не
+    /// только сохранение, но и последующий запуск слушателя.
+    #[test]
+    fn a_tab_writes_a_field_the_schema_knows() {
+        let dir = temp_dir("tab-fields");
+        for raw in [TAB_SINGLE, TAB_DOUBLE, "", "hotkey-2"] {
+            let tab = tab_of(raw);
+            let path = dir.join(format!("cfg-{}.json", tab.as_str()));
+            let _ = fs::remove_file(&path);
+            config::load(Some(&path)).expect("первое чтение создаёт конфиг по умолчанию");
+            config::set_hotkey(&path, tab.kind(), "LCtrl").unwrap_or_else(|err| {
+                panic!(
+                    "вкладка «{raw}» обязана уметь записать {}: {err}",
+                    tab.kind().as_str()
+                )
+            });
+
+            let loaded = config::load(Some(&path)).unwrap_or_else(|err| {
+                panic!("конфиг, записанный вкладкой «{raw}», обязан читаться: {err}")
+            });
+            let written = if tab == Tab::Single {
+                loaded.config.hotkey
+            } else {
+                loaded.config.double_hotkey
+            };
+            assert_eq!(written, "LCtrl", "вкладка «{raw}» записала не то поле");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Граница «лишний пробел»: строка уходит в конфиг как есть, а слушатель читает её через
+    /// `Spec::parse`, который пробелы снимает. Значит окно и слушатель говорят об одном значении, даже
+    /// если пробелы в конфиге человек поставил руками.
+    #[test]
+    fn a_padded_rule_written_by_the_window_is_read_back_by_the_listener() {
+        let dir = temp_dir("padded-rule");
+        let path = dir.join("config.json");
+        let _ = fs::remove_file(&path);
+        config::load(Some(&path)).expect("первое чтение создаёт конфиг по умолчанию");
+        config::set_hotkey(&path, RuleKind::Hotkey, "  LCtrl+RShift  ")
+            .expect("записать комбинацию с пробелами");
+
+        let loaded = config::load(Some(&path)).expect("конфиг читается");
+        assert_eq!(
+            loaded.config.hotkey, "  LCtrl+RShift  ",
+            "записываем так, как прислали: канонизация — на чтении"
+        );
+        let spec =
+            Spec::parse(&loaded.config.hotkey).expect("слушатель разбирает то, что записало окно");
+        assert_eq!(spec.display(), "LCtrl+RShift");
+        assert_eq!(field(&loaded.config.hotkey).display, "LCtrl+RShift");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Временный каталог с уникальным именем: тесты не должны мешать друг другу и пользователю.
+    fn temp_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "qex-switch-ui-{label}-{}-{}",
+            std::process::id(),
+            unique_tail()
+        ));
+        fs::create_dir_all(&dir).expect("создать временный каталог");
+        dir
+    }
+
+    fn unique_tail() -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (std::time::SystemTime::now(), std::thread::current().id()).hash(&mut hasher);
+        hasher.finish()
     }
 }
